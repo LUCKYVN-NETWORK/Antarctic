@@ -1,0 +1,122 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 18:01:25 +0700
+Subject: [PATCH 12/12] fix: raise SnakeYAML LoaderOptions limits for large
+ legacy YAML files
+
+
+diff --git a/main/java/org/bukkit/configuration/file/YamlConfiguration.java b/main/java/org/bukkit/configuration/file/YamlConfiguration.java
+index 60eecf4..a9de5f6 100644
+--- a/main/java/org/bukkit/configuration/file/YamlConfiguration.java
++++ b/main/java/org/bukkit/configuration/file/YamlConfiguration.java
+@@ -13,6 +13,7 @@ import org.bukkit.configuration.Configuration;
+ import org.bukkit.configuration.ConfigurationSection;
+ import org.bukkit.configuration.InvalidConfigurationException;
+ import org.yaml.snakeyaml.DumperOptions;
++import org.yaml.snakeyaml.LoaderOptions;
+ import org.yaml.snakeyaml.Yaml;
+ import org.yaml.snakeyaml.error.YAMLException;
+ import org.yaml.snakeyaml.representer.Representer;
+@@ -25,8 +26,16 @@ public class YamlConfiguration extends FileConfiguration {
+     protected static final String COMMENT_PREFIX = "# ";
+     protected static final String BLANK_CONFIG = "{}\n";
+     private final DumperOptions yamlOptions = new DumperOptions();
++    private final LoaderOptions loaderOptions = new LoaderOptions();
+     private final Representer yamlRepresenter = new YamlRepresenter();
+-    private final Yaml yaml = new Yaml(new YamlConstructor(), yamlRepresenter, yamlOptions);
++    private final Yaml yaml;
++
++    {
++        loaderOptions.setMaxAliasesForCollections(Integer.MAX_VALUE);
++        loaderOptions.setCodePointLimit(Integer.MAX_VALUE);
++        loaderOptions.setNestingDepthLimit(100);
++        yaml = new Yaml(new YamlConstructor(loaderOptions), yamlRepresenter, yamlOptions, loaderOptions);
++    }
+ 
+     @Override
+     public String saveToString() {
+diff --git a/main/java/org/bukkit/configuration/file/YamlConstructor.java b/main/java/org/bukkit/configuration/file/YamlConstructor.java
+index 73ad722..d41d95b 100644
+--- a/main/java/org/bukkit/configuration/file/YamlConstructor.java
++++ b/main/java/org/bukkit/configuration/file/YamlConstructor.java
+@@ -3,6 +3,7 @@ package org.bukkit.configuration.file;
+ import java.util.LinkedHashMap;
+ import java.util.Map;
+ 
++import org.yaml.snakeyaml.LoaderOptions;
+ import org.yaml.snakeyaml.nodes.Node;
+ import org.yaml.snakeyaml.constructor.SafeConstructor;
+ import org.yaml.snakeyaml.error.YAMLException;
+@@ -13,6 +14,11 @@ import org.bukkit.configuration.serialization.ConfigurationSerialization;
+ public class YamlConstructor extends SafeConstructor {
+ 
+     public YamlConstructor() {
++        this(new LoaderOptions());
++    }
++
++    public YamlConstructor(LoaderOptions loadingConfig) {
++        super(loadingConfig);
+         this.yamlConstructors.put(Tag.MAP, new ConstructCustomObject());
+     }
+ 
+diff --git a/test/java/org/bukkit/configuration/file/YamlConfigurationTest.java b/test/java/org/bukkit/configuration/file/YamlConfigurationTest.java
+index aa83af3..58749b6 100644
+--- a/test/java/org/bukkit/configuration/file/YamlConfigurationTest.java
++++ b/test/java/org/bukkit/configuration/file/YamlConfigurationTest.java
+@@ -1,5 +1,7 @@
+ package org.bukkit.configuration.file;
+ 
++import java.util.Map;
++import org.bukkit.util.Vector;
+ import org.junit.Test;
+ import static org.junit.Assert.*;
+ 
+@@ -53,4 +55,48 @@ public class YamlConfigurationTest extends FileConfigurationTest {
+ 
+         assertEquals(expected, result);
+     }
++
++    @Test
++    public void testLoadsDocumentExceedingThreeMegabyteCodePointLimit() throws Exception {
++        StringBuilder sb = new StringBuilder(3_600_000);
++        String payload = "abcdefghijklmnopqrstuvwxyz0123456789";
++        int entries = 80_000;
++        for (int i = 0; i < entries; i++) {
++            sb.append("k").append(i).append(": ").append(payload).append('\n');
++        }
++        assertTrue("Document should exceed SnakeYAML 1.33 default 3145728 code point limit", sb.length() > 3_145_728);
++
++        YamlConfiguration config = getConfig();
++        config.loadFromString(sb.toString());
++
++        assertEquals(payload, config.getString("k0"));
++        assertEquals(payload, config.getString("k" + (entries - 1)));
++    }
++
++    @Test
++    public void testLoadsMoreThanFiftyAliases() throws Exception {
++        StringBuilder sb = new StringBuilder();
++        sb.append("base: &base_anchor\n");
++        sb.append("  enabled: true\n");
++        sb.append("  value: 42\n");
++        for (int i = 0; i < 65; i++) {
++            sb.append("copy").append(i).append(": *base_anchor\n");
++        }
++
++        YamlConfiguration config = getConfig();
++        config.loadFromString(sb.toString());
++
++        assertTrue(config.getBoolean("copy0.enabled"));
++        assertEquals(42, config.getInt("copy64.value"));
++    }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testZeroArgYamlConstructorRemainsCompatible() {
++        YamlConstructor constructor = new YamlConstructor();
++        org.yaml.snakeyaml.Yaml direct = new org.yaml.snakeyaml.Yaml(constructor);
++        Map<String, Object> map = (Map<String, Object>) direct.load("vec:\n  ==: Vector\n  x: 1.5\n  y: 2.5\n  z: 3.5\nscalar: hello\n");
++        assertEquals(new Vector(1.5, 2.5, 3.5), map.get("vec"));
++        assertEquals("hello", map.get("scalar"));
++    }
+ }
