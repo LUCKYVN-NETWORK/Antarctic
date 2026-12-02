@@ -1,0 +1,253 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 19:23:09 +0700
+Subject: [PATCH 242/242] fix: validate PacketDecompressor stream completion
+ and cap LegacyPingHandler buffer
+
+
+diff --git a/main/java/net/minecraft/server/LegacyPingHandler.java b/main/java/net/minecraft/server/LegacyPingHandler.java
+index 2762bcc..4db973d 100644
+--- a/main/java/net/minecraft/server/LegacyPingHandler.java
++++ b/main/java/net/minecraft/server/LegacyPingHandler.java
+@@ -14,6 +14,7 @@ import com.destroystokyo.paper.network.PaperLegacyStatusClient; // Paper
+ public class LegacyPingHandler extends ChannelInboundHandlerAdapter {
+ 
+     private static final Logger a = LogManager.getLogger();
++    private static final int MAX_LEGACY_1_6_BUFFER_BYTES = 1024; // Antarctic - bound legacy ping accumulation buffer
+     private final ServerConnection b;
+     private ByteBuf buf; // Paper
+ 
+@@ -55,7 +56,7 @@ public class LegacyPingHandler extends ChannelInboundHandlerAdapter {
+                     }
+                     s = String.format("%s\u00a7%d\u00a7%d", PaperLegacyStatusClient.getUnformattedMotd(event), event.getNumPlayers(), event.getMaxPlayers());
+                     // Paper end
+-                    this.a(channelhandlercontext, this.a(s));
++                    this.a(channelhandlercontext, this.a(channelhandlercontext, s));
+                     break;
+ 
+                 case 1:
+@@ -73,7 +74,7 @@ public class LegacyPingHandler extends ChannelInboundHandlerAdapter {
+                     s = String.format("\u00a71\u0000%d\u0000%s\u0000%s\u0000%d\u0000%d", event.getProtocolVersion(), event.getVersion(),
+                             PaperLegacyStatusClient.getMotd(event), event.getNumPlayers(), event.getMaxPlayers());
+                     // Paper end
+-                    this.a(channelhandlercontext, this.a(s));
++                    this.a(channelhandlercontext, this.a(channelhandlercontext, s));
+                     break;
+ 
+                 default:
+@@ -141,10 +142,20 @@ public class LegacyPingHandler extends ChannelInboundHandlerAdapter {
+         ByteBuf buf = this.buf;
+ 
+         if (buf == null) {
++            if (part.readableBytes() > MAX_LEGACY_1_6_BUFFER_BYTES) {
++                ctx.close();
++                return;
++            }
+             this.buf = buf = ctx.alloc().buffer();
+             buf.markReaderIndex();
+         } else {
+             buf.resetReaderIndex();
++            if (buf.readableBytes() + part.readableBytes() > MAX_LEGACY_1_6_BUFFER_BYTES) {
++                buf.release();
++                this.buf = null;
++                ctx.close();
++                return;
++            }
+         }
+ 
+         buf.writeBytes(part);
+@@ -196,7 +207,7 @@ public class LegacyPingHandler extends ChannelInboundHandlerAdapter {
+ 
+         String response = String.format("\u00a71\u0000%d\u0000%s\u0000%s\u0000%d\u0000%d", event.getProtocolVersion(), event.getVersion(),
+                 PaperLegacyStatusClient.getMotd(event), event.getNumPlayers(), event.getMaxPlayers());
+-        this.a(ctx, this.a(response));
++        this.a(ctx, this.a(ctx, response));
+     }
+ 
+     private void removeHandler(ChannelHandlerContext ctx) {
+@@ -221,20 +232,21 @@ public class LegacyPingHandler extends ChannelInboundHandlerAdapter {
+         channelhandlercontext.pipeline().firstContext().writeAndFlush(bytebuf).addListener(ChannelFutureListener.CLOSE);
+     }
+ 
++    private ByteBuf a(ChannelHandlerContext ctx, String s) {
++        return writeLegacyResponse(ctx.alloc().buffer(3 + s.length() * 2), s);
++    }
++
+     private ByteBuf a(String s) {
+-        ByteBuf bytebuf = Unpooled.buffer();
++        return writeLegacyResponse(Unpooled.buffer(3 + s.length() * 2), s);
++    }
+ 
++    private static ByteBuf writeLegacyResponse(ByteBuf bytebuf, String s) {
+         bytebuf.writeByte(255);
+         char[] achar = s.toCharArray();
+ 
+         bytebuf.writeShort(achar.length);
+-        char[] achar1 = achar;
+-        int i = achar.length;
+-
+-        for (int j = 0; j < i; ++j) {
+-            char c0 = achar1[j];
+-
+-            bytebuf.writeChar(c0);
++        for (int j = 0; j < achar.length; ++j) {
++            bytebuf.writeChar(achar[j]);
+         }
+ 
+         return bytebuf;
+diff --git a/main/java/net/minecraft/server/PacketDecompressor.java b/main/java/net/minecraft/server/PacketDecompressor.java
+index f0c577a..6cbc45e 100644
+--- a/main/java/net/minecraft/server/PacketDecompressor.java
++++ b/main/java/net/minecraft/server/PacketDecompressor.java
+@@ -70,10 +70,10 @@ public class PacketDecompressor extends ByteToMessageDecoder {
+                         this.a.setInput(abyte);
+                     }
+ 
++                    int total = 0;
+                     if (out.hasArray()) {
+                         byte[] outArr = out.array();
+                         int outOff = out.arrayOffset() + out.writerIndex();
+-                        int total = 0;
+                         while (total < i && !this.a.finished() && !this.a.needsInput()) {
+                             int inflated = this.a.inflate(outArr, outOff + total, i - total);
+                             if (inflated == 0) {
+@@ -84,7 +84,6 @@ public class PacketDecompressor extends ByteToMessageDecoder {
+                         out.writerIndex(out.writerIndex() + total);
+                     } else if (out.nioBufferCount() == 1) {
+                         ByteBuffer outNio = out.nioBuffer(out.writerIndex(), i);
+-                        int total = 0;
+                         while (total < i && !this.a.finished() && !this.a.needsInput()) {
+                             int inflated = this.a.inflate(outNio);
+                             if (inflated == 0) {
+@@ -95,7 +94,6 @@ public class PacketDecompressor extends ByteToMessageDecoder {
+                         out.writerIndex(out.writerIndex() + total);
+                     } else {
+                         byte[] abyte1 = new byte[i];
+-                        int total = 0;
+                         while (total < i && !this.a.finished() && !this.a.needsInput()) {
+                             int inflated = this.a.inflate(abyte1, total, i - total);
+                             if (inflated == 0) {
+@@ -106,6 +104,10 @@ public class PacketDecompressor extends ByteToMessageDecoder {
+                         out.writeBytes(abyte1, 0, total);
+                     }
+ 
++                    if (this.a.needsDictionary() || !this.a.finished() || total != i) {
++                        throw new DecoderException("Badly compressed packet - inflated " + total + " bytes, expected " + i);
++                    }
++
+                     list.add(out);
+                     success = true;
+                 } finally {
+diff --git a/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java b/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java
+new file mode 100644
+index 0000000..ff834f5
+--- /dev/null
++++ b/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java
+@@ -0,0 +1,107 @@
++package net.minecraft.server;
++
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import io.netty.channel.embedded.EmbeddedChannel;
++import io.netty.handler.codec.DecoderException;
++import java.nio.charset.StandardCharsets;
++import java.util.zip.Deflater;
++import org.junit.Assert;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++public class NetworkCodecSecurityParityTest {
++
++    @BeforeClass
++    public static void init() {
++        DispenserRegistry.c();
++    }
++
++    @Test
++    public void testPacketDecompressorRejectsTruncatedAndDictionaryZlibWithoutBufferLeak() {
++        EmbeddedChannel channel = new EmbeddedChannel(new PacketDecompressor(8));
++        try {
++            byte[] plain = "antarctic-network-test-payload-0123456789".getBytes(StandardCharsets.UTF_8);
++            Deflater deflater = new Deflater();
++            byte[] compressed = new byte[256];
++            int compressedLen;
++            try {
++                deflater.setInput(plain);
++                deflater.finish();
++                compressedLen = deflater.deflate(compressed);
++            } finally {
++                deflater.end();
++            }
++
++            // 1. Valid stream must decode cleanly
++            ByteBuf valid = Unpooled.buffer();
++            new PacketDataSerializer(valid).d(plain.length);
++            valid.writeBytes(compressed, 0, compressedLen);
++            Assert.assertTrue(channel.writeInbound(valid));
++            ByteBuf out = channel.readInbound();
++            byte[] actual = new byte[out.readableBytes()];
++            out.readBytes(actual);
++            out.release();
++            Assert.assertArrayEquals(plain, actual);
++
++            // 2. Truncated/under-inflated zlib stream claiming larger uncompressed length must fail
++            ByteBuf truncated = Unpooled.buffer();
++            new PacketDataSerializer(truncated).d(plain.length + 128);
++            truncated.writeBytes(compressed, 0, compressedLen);
++            try {
++                channel.writeInbound(truncated);
++                Assert.fail("Expected DecoderException for inflated size mismatch");
++            } catch (DecoderException expected) {
++                Assert.assertTrue(expected.getMessage().contains("Badly compressed packet"));
++            }
++
++            // 3. Zlib stream with FDICT (preset dictionary) bit set must fail cleanly
++            ByteBuf dictStream = Unpooled.buffer();
++            new PacketDataSerializer(dictStream).d(64);
++            // Zlib header 0x78 0xBB (CM=8, CINFO=7, FDICT=1, FLEVEL=2, FCHECK valid: (0x78BB % 31) == 0) + dict Adler32
++            dictStream.writeByte(0x78).writeByte(0xBB).writeInt(0x12345678);
++            try {
++                channel.writeInbound(dictStream);
++                Assert.fail("Expected DecoderException for preset dictionary zlib stream");
++            } catch (DecoderException expected) {
++                Assert.assertTrue(expected.getMessage().contains("Badly compressed packet"));
++            }
++        } finally {
++            channel.finishAndReleaseAll();
++        }
++    }
++
++    @Test
++    public void testLegacyPingHandlerCapsOversizedFragmented16Ping() throws Exception {
++        ServerConnection serverConnection = new ServerConnection(null);
++        LegacyPingHandler handler = new LegacyPingHandler(serverConnection);
++        EmbeddedChannel channel = new EmbeddedChannel() {
++            @Override
++            protected java.net.SocketAddress remoteAddress0() {
++                return new java.net.InetSocketAddress("127.0.0.1", 25565);
++            }
++        };
++        channel.pipeline().addLast("legacy_query", handler);
++        try {
++            // Initial FE 01 FA + "MC|PingHost" (UTF-16BE) + declared length 900 + 600 bytes (stays incomplete in this.buf)
++            ByteBuf first = Unpooled.buffer();
++            first.writeByte(0xFE).writeByte(0x01).writeByte(0xFA);
++            String channelName = "MC|PingHost";
++            first.writeShort(channelName.length());
++            first.writeCharSequence(channelName, StandardCharsets.UTF_16BE);
++            first.writeShort(900);
++            first.writeBytes(new byte[600]);
++            Assert.assertFalse(channel.writeInbound(first));
++            Assert.assertTrue(channel.isOpen());
++
++            // Second chunk exceeding MAX_LEGACY_1_6_BUFFER_BYTES (1024) must close channel & release buf
++            ByteBuf second = Unpooled.buffer();
++            second.writeBytes(new byte[500]);
++            channel.writeInbound(second);
++            Assert.assertFalse("Oversized legacy 1.6 ping must close channel", channel.isOpen());
++            Assert.assertEquals(0, second.refCnt());
++        } finally {
++            channel.finishAndReleaseAll();
++        }
++    }
++}
