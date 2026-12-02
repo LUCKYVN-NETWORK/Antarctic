@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 19:32:47 +0700
+Subject: [PATCH 244/245] fix: populate EnumProtocol outboundIdTable after
+ registration
+
+
+diff --git a/main/java/net/minecraft/server/EnumProtocol.java b/main/java/net/minecraft/server/EnumProtocol.java
+index 986ff70..0545e68 100644
+--- a/main/java/net/minecraft/server/EnumProtocol.java
++++ b/main/java/net/minecraft/server/EnumProtocol.java
+@@ -188,15 +188,8 @@ public enum EnumProtocol {
+         } else {
+             int id = bimap.size();
+             bimap.put(Integer.valueOf(id), oclass);
+-            int dirOrdinal = enumprotocoldirection.ordinal();
+-            it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<Class<? extends Packet<?>>> outMap = this.outboundIdTable.get(dirOrdinal);
+-            if (outMap == null) {
+-                outMap = new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>(32);
+-                outMap.defaultReturnValue(-1);
+-                this.outboundIdTable.set(dirOrdinal, outMap);
+-            }
+-            outMap.put(oclass, id);
+             if (supplier != null) {
++                int dirOrdinal = enumprotocoldirection.ordinal();
+                 Supplier<? extends Packet<?>>[] row = this.supplierTable.get(dirOrdinal);
+                 if (row == null) {
+                     row = new Supplier[Math.max(16, id + 1)];
+@@ -593,14 +586,18 @@ public enum EnumProtocol {
+ 
+             while (iterator.hasNext()) {
+                 EnumProtocolDirection enumprotocoldirection = (EnumProtocolDirection) iterator.next();
++                BiMap<Integer, Class<? extends Packet<?>>> dirMap = enumprotocol.h.get(enumprotocoldirection);
++                it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<Class<? extends Packet<?>>> outMap =
++                        new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>(Math.max(16, dirMap.size()));
++                outMap.defaultReturnValue(-1);
+ 
+-                Class oclass;
+-
+-                for (Iterator iterator1 = ((BiMap) enumprotocol.h.get(enumprotocoldirection)).values().iterator(); iterator1.hasNext(); EnumProtocol.f.put(oclass, enumprotocol)) {
+-                    oclass = (Class) iterator1.next();
++                for (Map.Entry<Integer, Class<? extends Packet<?>>> entry : dirMap.entrySet()) {
++                    Class oclass = entry.getValue();
++                    outMap.put(oclass, entry.getKey().intValue());
+                     if (EnumProtocol.f.containsKey(oclass) && EnumProtocol.f.get(oclass) != enumprotocol) {
+                         throw new Error("Packet " + oclass + " is already assigned to protocol " + EnumProtocol.f.get(oclass) + " - can\'t reassign to " + enumprotocol);
+                     }
++                    EnumProtocol.f.put(oclass, enumprotocol);
+ 
+                     try {
+                         oclass.newInstance();
+@@ -608,6 +605,7 @@ public enum EnumProtocol {
+                         throw new Error("Packet " + oclass + " fails instantiation checks! " + oclass);
+                     }
+                 }
++                enumprotocol.outboundIdTable.set(enumprotocoldirection.ordinal(), outMap);
+             }
+         }
+ 
