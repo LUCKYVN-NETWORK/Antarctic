@@ -1,0 +1,386 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 11:13:06 +0700
+Subject: [PATCH 235/235] fix: harden review findings across chunk memory,
+ relight pool, and NMS views
+
+
+diff --git a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
+index 7acdfaf..1240bce 100644
+--- a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
++++ b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
+@@ -54,6 +54,7 @@ public final class PendingLightRegistry {
+     private int total;
+     private long dropped;
+     private int[] buffer = new int[256];
++    private boolean readyNeedsTrim;
+ 
+     public PendingLightRegistry(int maxEntries) {
+         this.maxEntries = Math.max(0, maxEntries);
+@@ -118,6 +119,7 @@ public final class PendingLightRegistry {
+             this.queued.put(chunkKey, seq);
+             this.ready.enqueue(chunkKey);
+             this.readySeq.enqueue(seq);
++            this.readyNeedsTrim = true;
+         }
+     }
+ 
+@@ -204,9 +206,10 @@ public final class PendingLightRegistry {
+     public void trim() {
+         this.pending.trim(Math.max(16, this.pending.size() * 2));
+         this.queued.trim(Math.max(16, this.queued.size() * 2));
+-        if (this.ready.isEmpty()) {
++        if (this.readyNeedsTrim && this.ready.isEmpty()) {
+             this.ready.trim();
+             this.readySeq.trim();
++            this.readyNeedsTrim = false;
+         }
+     }
+ }
+diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
+index 0807c7f..0c61f9c 100644
+--- a/main/java/net/minecraft/server/Chunk.java
++++ b/main/java/net/minecraft/server/Chunk.java
+@@ -1132,6 +1132,7 @@ public class Chunk {
+         }
+         if (this.antarcticPhysicsGuardStamp == null) {
+             this.antarcticPhysicsGuardStamp = new int[16];
++            Arrays.fill(this.antarcticPhysicsGuardStamp, Integer.MIN_VALUE);
+         }
+         this.antarcticPhysicsGuardStamp[sliceY] = currentTick;
+         me.stella.antarctic.spatial.CellDensityScratch scratch = PHYSICS_SCRATCH.get();
+diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
+index c5d1d42..1ff76e5 100644
+--- a/main/java/net/minecraft/server/ChunkProviderServer.java
++++ b/main/java/net/minecraft/server/ChunkProviderServer.java
+@@ -761,6 +761,10 @@ public class ChunkProviderServer implements IChunkProvider {
+             this.delayedUnloads.remove(chunk.chunkKey);
+         }
+     }
++
++    public boolean isQueuedForUnload(long chunkKey) {
++        return this.antarcticUnloadQueue.contains(chunkKey);
++    }
+     // Antarctic end
+ 
+     // CraftBukkit start
+diff --git a/main/java/net/minecraft/server/NibbleArray.java b/main/java/net/minecraft/server/NibbleArray.java
+index 886c6cb..d0f9f6e 100644
+--- a/main/java/net/minecraft/server/NibbleArray.java
++++ b/main/java/net/minecraft/server/NibbleArray.java
+@@ -82,7 +82,7 @@ public class NibbleArray {
+ 
+     public void a(int i, int j) {
+         int nibble = j & 15;
+-        if ((this.a == ZERO_BYTES && nibble == 0) || (this.a == FULL_BYTES && nibble == 15)) {
++        if ((i & ~4095) == 0 && ((this.a == ZERO_BYTES && nibble == 0) || (this.a == FULL_BYTES && nibble == 15))) {
+             return;
+         }
+         this.ensureMutable();
+@@ -125,7 +125,10 @@ public class NibbleArray {
+                 return;
+             }
+         }
+-        this.ensureMutable();
+-        System.arraycopy(src, 0, this.a, 0, 2048);
++        if (this.a == ZERO_BYTES || this.a == FULL_BYTES) {
++            this.a = src.clone();
++        } else {
++            System.arraycopy(src, 0, this.a, 0, 2048);
++        }
+     }
+ }
+diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
+index 8cb20f9..3e29d35 100644
+--- a/main/java/net/minecraft/server/RelightService.java
++++ b/main/java/net/minecraft/server/RelightService.java
+@@ -215,21 +215,28 @@ public final class RelightService {
+                 continue;
+             }
+             this.inFlightTiles++;
+-            getSharedWorkers().execute(() -> {
+-                if (this.shutdown) {
+-                    return;
+-                }
+-                LightResult result = null;
+-                Throwable error = null;
+-                try {
+-                    result = this.engine.relight(snapshot.region, WORKER_SCRATCH.get());
+-                } catch (Throwable t) {
+-                    error = t;
+-                }
++            try {
++                getSharedWorkers().execute(() -> {
++                    if (this.shutdown) {
++                        return;
++                    }
++                    LightResult result = null;
++                    Throwable error = null;
++                    try {
++                        result = this.engine.relight(snapshot.region, WORKER_SCRATCH.get());
++                    } catch (Throwable t) {
++                        error = t;
++                    }
++                    if (!this.shutdown) {
++                        this.completedQueue.add(new TileResult(tile, snapshot, result, error));
++                    }
++                });
++            } catch (java.util.concurrent.RejectedExecutionException e) {
++                this.inFlightTiles = Math.max(0, this.inFlightTiles - 1);
+                 if (!this.shutdown) {
+-                    this.completedQueue.add(new TileResult(tile, snapshot, result, error));
++                    this.completedQueue.add(new TileResult(tile, snapshot, null, e));
+                 }
+-            });
++            }
+         }
+     }
+ 
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index dc4a772..b10b7a6 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -2027,5 +2027,99 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+             }
+             throw new IndexOutOfBoundsException("Index: " + index);
+         }
++
++        @Override
++        public Object[] toArray() {
++            return this.backing != null ? this.backing.toArray() : super.toArray();
++        }
++
++        @Override
++        public <T> T[] toArray(T[] a) {
++            return this.backing != null ? this.backing.toArray(a) : super.toArray(a);
++        }
++
++        @Override
++        public void forEach(java.util.function.Consumer<? super BlockActionData> action) {
++            if (this.backing != null) {
++                this.backing.forEach(action);
++            } else {
++                super.forEach(action);
++            }
++        }
++
++        @Override
++        public java.util.Spliterator<BlockActionData> spliterator() {
++            return this.backing != null ? this.backing.spliterator() : super.spliterator();
++        }
++
++        @Override
++        public int indexOf(Object o) {
++            if (this.backing == null) {
++                return super.indexOf(o);
++            }
++            int i = 0;
++            for (BlockActionData data : this.backing) {
++                if (java.util.Objects.equals(o, data)) {
++                    return i;
++                }
++                i++;
++            }
++            return -1;
++        }
++
++        @Override
++        public int lastIndexOf(Object o) {
++            if (this.backing == null) {
++                return super.lastIndexOf(o);
++            }
++            int i = 0;
++            int found = -1;
++            for (BlockActionData data : this.backing) {
++                if (java.util.Objects.equals(o, data)) {
++                    found = i;
++                }
++                i++;
++            }
++            return found;
++        }
++
++        @Override
++        public boolean addAll(Collection<? extends BlockActionData> c) {
++            return this.backing != null ? this.backing.addAll(c) : super.addAll(c);
++        }
++
++        @Override
++        public boolean removeAll(Collection<?> c) {
++            return this.backing != null ? this.backing.removeAll(c) : super.removeAll(c);
++        }
++
++        @Override
++        public boolean retainAll(Collection<?> c) {
++            return this.backing != null ? this.backing.retainAll(c) : super.retainAll(c);
++        }
++
++        @Override
++        public boolean removeIf(java.util.function.Predicate<? super BlockActionData> filter) {
++            return this.backing != null ? this.backing.removeIf(filter) : super.removeIf(filter);
++        }
++
++        @Override
++        public BlockActionData remove(int index) {
++            if (this.backing == null) {
++                return super.remove(index);
++            }
++            if (index < 0 || index >= this.backing.size()) {
++                throw new IndexOutOfBoundsException("Index: " + index);
++            }
++            Iterator<BlockActionData> it = this.backing.iterator();
++            for (int i = 0; it.hasNext(); i++) {
++                BlockActionData data = it.next();
++                if (i == index) {
++                    it.remove();
++                    return data;
++                }
++            }
++            throw new IndexOutOfBoundsException("Index: " + index);
++        }
+     }
+ }
+diff --git a/main/java/org/bukkit/craftbukkit/CraftWorld.java b/main/java/org/bukkit/craftbukkit/CraftWorld.java
+index 61a9bbd..46fd2f8 100644
+--- a/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -1671,7 +1671,7 @@ public class CraftWorld implements World {
+             }
+ 
+             // Already unloading?
+-            if (cps.unloadQueue.contains(ChunkCoordIntPair.a(chunk.locX, chunk.locZ))) {
++            if (cps.isQueuedForUnload(ChunkCoordIntPair.a(chunk.locX, chunk.locZ))) {
+                 continue;
+             }
+ 
+diff --git a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
+index cc8c7b5..425bc8e 100644
+--- a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
++++ b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
+@@ -115,9 +115,30 @@ public class ChunkMemoryAndNibbleParityIntegrityTest {
+             f1Mutable[0] = 0x00;
+             assertEquals(15, f2.a(0, 0, 0));
+ 
+-            // copyFrom uniform re-canonicalizes back to shared buffer
++            // copyFrom uniform re-canonicalizes back to shared buffer, and non-uniform detaches cleanly
+             z1.copyFrom(new byte[2048]);
+             assertSame(z1.asBytesReadOnly(), z2.asBytesReadOnly());
++            byte[] nonUniform = new byte[2048];
++            nonUniform[7] = 0x34;
++            NibbleArray f3 = NibbleArray.ofCanonical(allFF.clone());
++            f3.copyFrom(nonUniform);
++            assertNotSame(f3.asBytesReadOnly(), f2.asBytesReadOnly());
++            assertEquals(0x34, f3.asBytesReadOnly()[7]);
++            assertEquals(15, f2.a(0, 0, 0));
++
++            // Out-of-range write parity on shared ZERO_BYTES must still throw
++            try {
++                new NibbleArray().a(-1, 0);
++                fail("Expected ArrayIndexOutOfBoundsException for index -1");
++            } catch (ArrayIndexOutOfBoundsException expected) {
++                // expected
++            }
++            try {
++                new NibbleArray().a(4096, 0);
++                fail("Expected ArrayIndexOutOfBoundsException for index 4096");
++            } catch (ArrayIndexOutOfBoundsException expected) {
++                // expected
++            }
+ 
+             // Disabled toggle allocates distinct arrays immediately
+             com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.shareUniformNibbleArrays = false;
+@@ -159,6 +180,25 @@ public class ChunkMemoryAndNibbleParityIntegrityTest {
+         assertEquals(0, c.scanDenseSliceIfNeeded(0, 1));
+         assertNull("Idle slice checks must not allocate guard arrays", sCulled.get(c));
+         assertNull("Idle physics check must not allocate guard arrays", pStamp.get(c));
++
++        // Tick-0 edge case: lazy antarcticPhysicsGuardStamp must initialize to Integer.MIN_VALUE so tick 0 runs
++        boolean prevPhysEnabled = com.destroystokyo.paper.config.toml.modules.optimizations.EntityPhysicsGuard.enabled;
++        int prevPhysThreshold = com.destroystokyo.paper.config.toml.modules.optimizations.EntityPhysicsGuard.sliceCheckThreshold;
++        try {
++            com.destroystokyo.paper.config.toml.modules.optimizations.EntityPhysicsGuard.enabled = true;
++            com.destroystokyo.paper.config.toml.modules.optimizations.EntityPhysicsGuard.sliceCheckThreshold = 1;
++            EntityArmorStand stand = (EntityArmorStand) unsafe.allocateInstance(EntityArmorStand.class);
++            stand.dead = true;
++            c.entitySlices[0].add(stand);
++            c.scanDenseSliceIfNeeded(0, 0);
++            int[] stamps = (int[]) pStamp.get(c);
++            assertNotNull(stamps);
++            assertEquals(0, stamps[0]);
++            assertEquals(Integer.MIN_VALUE, stamps[1]);
++        } finally {
++            com.destroystokyo.paper.config.toml.modules.optimizations.EntityPhysicsGuard.enabled = prevPhysEnabled;
++            com.destroystokyo.paper.config.toml.modules.optimizations.EntityPhysicsGuard.sliceCheckThreshold = prevPhysThreshold;
++        }
+     }
+ 
+     @Test
+diff --git a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
+index 9cd99da..71bdf3f 100644
+--- a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
++++ b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
+@@ -229,11 +229,13 @@ public class ChunkSustenanceAndLifecycleIntegrityTest {
+         cps.unloadQueue.add(c1.chunkKey);
+         cps.unloadQueue.add(c2.chunkKey);
+         assertTrue(privQueue.contains(c1.chunkKey));
++        assertTrue(cps.isQueuedForUnload(c1.chunkKey));
+         assertTrue(privQueue.contains(c2.chunkKey));
+         assertEquals(2, privQueue.size());
+ 
+         cps.unloadQueue.remove(c1.chunkKey);
+         assertFalse(privQueue.contains(c1.chunkKey));
++        assertFalse(cps.isQueuedForUnload(c1.chunkKey));
+         assertEquals(1, cps.unloadQueue.size());
+     }
+ 
+@@ -466,6 +468,19 @@ public class ChunkSustenanceAndLifecycleIntegrityTest {
+                     delayed.scheduledForUnload);
+             assertTrue("Drained delayed unload must move into unloadQueue",
+                     cps.unloadQueue.contains(delayed.chunkKey));
++
++            // PendingLightRegistry.readyNeedsTrim guards empty LongArrayFIFOQueue.trim() allocations
++            Field readyNeedsTrimField = PendingLightRegistry.class.getDeclaredField("readyNeedsTrim");
++            readyNeedsTrimField.setAccessible(true);
++            plr.trim();
++            assertFalse("Idle PendingLightRegistry must keep readyNeedsTrim=false", readyNeedsTrimField.getBoolean(plr));
++            long pKey = ChunkCoordIntPair.a(5, 5);
++            plr.add(pKey, PendingLightRegistry.pack(1, 64, 1, false));
++            plr.markReady(pKey);
++            assertTrue("markReady must set readyNeedsTrim=true", readyNeedsTrimField.getBoolean(plr));
++            plr.drain(10, k -> PendingLightRegistry.Gate.GONE, (k, x, y, z, sky) -> {});
++            plr.trim();
++            assertFalse("trim() on drained queue must reset readyNeedsTrim=false", readyNeedsTrimField.getBoolean(plr));
+         } finally {
+             com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity = prevInitCap;
+             com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.trimIntervalTicks = prevTrimInterval;
+diff --git a/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java b/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
+index 20a106f..eb882f3 100644
+--- a/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
++++ b/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
+@@ -236,9 +236,26 @@ public class NmsBaseFieldCompatibilityTest {
+         ObjectLinkedOpenHashSet<BlockActionData> set0 = new ObjectLinkedOpenHashSet<>();
+         WorldServer.BlockActionDataList list0 = new WorldServer.BlockActionDataList(set0);
+         BlockActionData action = new BlockActionData(new BlockPosition(1, 64, 2), Blocks.NOTEBLOCK, 0, 1);
++        BlockActionData action2 = new BlockActionData(new BlockPosition(2, 64, 2), Blocks.NOTEBLOCK, 0, 2);
++        BlockActionData action3 = new BlockActionData(new BlockPosition(3, 64, 2), Blocks.NOTEBLOCK, 0, 3);
+         assertTrue(list0.add(action));
+         assertEquals(1, set0.size());
+         assertSame(action, list0.get(0));
++
++        assertTrue(list0.addAll(java.util.Arrays.asList(action2, action3)));
++        assertEquals(3, list0.toArray().length);
++        assertEquals(3, list0.toArray(new BlockActionData[0]).length);
++        assertEquals(3L, list0.stream().count());
++        assertEquals(1, list0.indexOf(action2));
++        assertEquals(1, list0.lastIndexOf(action2));
++        int[] visited = { 0 };
++        list0.forEach(d -> visited[0]++);
++        assertEquals(3, visited[0]);
++        assertSame(action2, list0.remove(1));
++        assertEquals(2, set0.size());
++        assertTrue(list0.removeIf(d -> d == action3));
++        assertEquals(1, set0.size());
++
+         list0.clear();
+         assertTrue(set0.isEmpty());
+     }
