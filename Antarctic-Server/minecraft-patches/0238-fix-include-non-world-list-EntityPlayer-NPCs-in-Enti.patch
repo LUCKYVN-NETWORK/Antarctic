@@ -1,0 +1,182 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 15:15:38 +0700
+Subject: [PATCH 238/238] fix: include non-world-list EntityPlayer NPCs in
+ EntityTracker chunk queries
+
+
+diff --git a/main/java/net/minecraft/server/EntityTracker.java b/main/java/net/minecraft/server/EntityTracker.java
+index 4ae10df..2d390f9 100644
+--- a/main/java/net/minecraft/server/EntityTracker.java
++++ b/main/java/net/minecraft/server/EntityTracker.java
+@@ -263,11 +263,14 @@ public class EntityTracker {
+             final List<Entity> slice = slices[s];
+             for (int i = 0, len = slice.size(); i < len; ++i) {
+                 Entity entity = slice.get(i);
+-                if (entity instanceof EntityPlayer) {
++                if (entity == entityplayer) {
+                     continue;
+                 }
+                 EntityTrackerEntry entry = entity.tracker;
+-                if (entry != null && this.trackedEntities.get(entity.getId()) == entry && entity.ab == chunk.locX && entity.ad == chunk.locZ) {
++                if (entry == null || this.trackedEntities.get(entity.getId()) != entry) {
++                    entry = (EntityTrackerEntry) this.trackedEntities.get(entity.getId());
++                }
++                if (entry != null && entity.ab == chunk.locX && entity.ad == chunk.locZ) {
+                     entry.updatePlayer(entityplayer);
+                     if (entity instanceof EntityInsentient && ((EntityInsentient) entity).getLeashHolder() != null) {
+                         if (leashList == null) {
+@@ -289,6 +292,10 @@ public class EntityTracker {
+         for (int i = 0, len = players.size(); i < len; ++i) {
+             EntityHuman human = players.get(i);
+             if (human != entityplayer && human.ab == chunk.locX && human.ad == chunk.locZ) {
++                int sliceY = MathHelper.clamp(human.ac, 0, slices.length - 1);
++                if (human.entitySlice == slices[sliceY] || slices[sliceY].contains(human)) {
++                    continue;
++                }
+                 EntityTrackerEntry entry = (EntityTrackerEntry) this.trackedEntities.get(human.getId());
+                 if (entry != null) {
+                     entry.updatePlayer(entityplayer);
+diff --git a/test/java/net/minecraft/server/EntityTrackerPerfTest.java b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
+index 58f7644..a6f4c9d 100644
+--- a/test/java/net/minecraft/server/EntityTrackerPerfTest.java
++++ b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
+@@ -282,4 +282,138 @@ public class EntityTrackerPerfTest {
+         Assert.assertEquals("Optimized path should allocate 0 bytes", 0L, optBytes);
+         Assert.assertTrue("Expected >= 5.0x speedup, got " + speedup, speedup > 5.0D);
+     }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testEntityTrackerChunkQueryIncludesCitizensStylePlayerNpc() throws Exception {
++        TestWorld world = createWorld();
++        EntityTracker tracker = (EntityTracker) unsafe.allocateInstance(EntityTracker.class);
++        unsafe.putObject(tracker, unsafe.objectFieldOffset(EntityTracker.class.getDeclaredField("world")), world);
++        unsafe.putObject(tracker, unsafe.objectFieldOffset(EntityTracker.class.getDeclaredField("c")), new HashSet<>());
++        IntHashMap<EntityTrackerEntry> trackedMap = new IntHashMap<>();
++        unsafe.putObject(tracker, unsafe.objectFieldOffset(EntityTracker.class.getDeclaredField("trackedEntities")), trackedMap);
++        unsafe.putInt(tracker, unsafe.objectFieldOffset(EntityTracker.class.getDeclaredField("e")), 64);
++
++        Chunk chunk = world.getChunkIfLoaded(0, 0);
++        long passengersOffset = unsafe.objectFieldOffset(Entity.class.getDeclaredField("passengers"));
++
++        EntityPlayer viewer = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++        viewer.h(9001);
++        viewer.aa = true;
++        viewer.ab = 0;
++        viewer.ac = 4;
++        viewer.ad = 0;
++        unsafe.putObject(viewer, passengersOffset, Collections.emptyList());
++        viewer.setCurrentChunk(chunk);
++        chunk.getEntitySlices()[4].add(viewer);
++        int[] viewerCalls = { 0 };
++        EntityTrackerEntry viewerEntry = new EntityTrackerEntry(viewer, 512, 512, 2, false) {
++            @Override
++            public void updatePlayer(EntityPlayer p) {
++                viewerCalls[0]++;
++            }
++        };
++        viewer.tracker = viewerEntry;
++        trackedMap.a(viewer.getId(), viewerEntry);
++
++        // 1. Citizens-style EntityPlayer NPC: in chunk.entitySlices, NOT in world.players, tracker replaced
++        EntityPlayer npcPlayer = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++        npcPlayer.h(9002);
++        npcPlayer.aa = true;
++        npcPlayer.ab = 0;
++        npcPlayer.ac = 4;
++        npcPlayer.ad = 0;
++        unsafe.putObject(npcPlayer, passengersOffset, Collections.emptyList());
++        npcPlayer.setCurrentChunk(chunk);
++        chunk.getEntitySlices()[4].add(npcPlayer);
++        int[] npcOldCalls = { 0 };
++        int[] npcNewCalls = { 0 };
++        EntityTrackerEntry npcOldEntry = new EntityTrackerEntry(npcPlayer, 512, 512, 2, false) {
++            @Override
++            public void updatePlayer(EntityPlayer p) {
++                npcOldCalls[0]++;
++            }
++        };
++        npcPlayer.tracker = npcOldEntry;
++        EntityTrackerEntry npcReplacementEntry = new EntityTrackerEntry(npcPlayer, 512, 512, 2, false) {
++            @Override
++            public void updatePlayer(EntityPlayer p) {
++                npcNewCalls[0]++;
++            }
++        };
++        trackedMap.a(npcPlayer.getId(), npcReplacementEntry);
++
++        // 2. Real player in BOTH chunk.entitySlices and world.players -> called exactly once
++        EntityPlayer bothPlayer = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++        bothPlayer.h(9003);
++        bothPlayer.aa = true;
++        bothPlayer.ab = 0;
++        bothPlayer.ac = 4;
++        bothPlayer.ad = 0;
++        unsafe.putObject(bothPlayer, passengersOffset, Collections.emptyList());
++        bothPlayer.setCurrentChunk(chunk);
++        chunk.getEntitySlices()[4].add(bothPlayer);
++        world.players.add(bothPlayer);
++        int[] bothCalls = { 0 };
++        EntityTrackerEntry bothEntry = new EntityTrackerEntry(bothPlayer, 512, 512, 2, false) {
++            @Override
++            public void updatePlayer(EntityPlayer p) {
++                bothCalls[0]++;
++            }
++        };
++        bothPlayer.tracker = bothEntry;
++        trackedMap.a(bothPlayer.getId(), bothEntry);
++
++        // 3. Real player ONLY in world.players (not in chunk.entitySlices) -> fallback still updates once
++        EntityPlayer worldOnlyPlayer = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++        worldOnlyPlayer.h(9004);
++        worldOnlyPlayer.aa = false;
++        worldOnlyPlayer.ab = 0;
++        worldOnlyPlayer.ac = 4;
++        worldOnlyPlayer.ad = 0;
++        unsafe.putObject(worldOnlyPlayer, passengersOffset, Collections.emptyList());
++        world.players.add(worldOnlyPlayer);
++        int[] worldOnlyCalls = { 0 };
++        EntityTrackerEntry worldOnlyEntry = new EntityTrackerEntry(worldOnlyPlayer, 512, 512, 2, false) {
++            @Override
++            public void updatePlayer(EntityPlayer p) {
++                worldOnlyCalls[0]++;
++            }
++        };
++        worldOnlyPlayer.tracker = worldOnlyEntry;
++        trackedMap.a(worldOnlyPlayer.getId(), worldOnlyEntry);
++
++        // 4. Non-player entity whose trackedEntities entry was replaced while entity.tracker still points to old entry
++        EntityZombie replacedMob = new EntityZombie(world);
++        replacedMob.ab = 0;
++        replacedMob.ac = 4;
++        replacedMob.ad = 0;
++        chunk.getEntitySlices()[4].add(replacedMob);
++        int[] mobOldCalls = { 0 };
++        int[] mobNewCalls = { 0 };
++        EntityTrackerEntry mobOldEntry = new EntityTrackerEntry(replacedMob, 80, 80, 3, true) {
++            @Override
++            public void updatePlayer(EntityPlayer p) {
++                mobOldCalls[0]++;
++            }
++        };
++        replacedMob.tracker = mobOldEntry;
++        EntityTrackerEntry mobNewEntry = new EntityTrackerEntry(replacedMob, 80, 80, 3, true) {
++            @Override
++            public void updatePlayer(EntityPlayer p) {
++                mobNewCalls[0]++;
++            }
++        };
++        trackedMap.a(replacedMob.getId(), mobNewEntry);
++
++        tracker.a(viewer, chunk);
++
++        Assert.assertEquals("Viewer must never update itself", 0, viewerCalls[0]);
++        Assert.assertEquals("Replaced old NPC entry must not be called", 0, npcOldCalls[0]);
++        Assert.assertEquals("Citizens-style EntityPlayer NPC must be updated once", 1, npcNewCalls[0]);
++        Assert.assertEquals("Real player in both slices and world.players must be updated once", 1, bothCalls[0]);
++        Assert.assertEquals("World-list-only EntityPlayer fallback must be updated once", 1, worldOnlyCalls[0]);
++        Assert.assertEquals("Replaced old mob entry must not be called", 0, mobOldCalls[0]);
++        Assert.assertEquals("Replacement mob entry must be updated once", 1, mobNewCalls[0]);
++    }
+ }
