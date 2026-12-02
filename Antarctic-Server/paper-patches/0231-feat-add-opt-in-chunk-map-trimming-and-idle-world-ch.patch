@@ -1,0 +1,352 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 10:45:23 +0700
+Subject: [PATCH 231/235] feat: add opt-in chunk map trimming and idle-world
+ chunk sustenance
+
+
+diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
+index 0890b1b..2b7c4f6 100644
+--- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
++++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
+@@ -26,6 +26,7 @@ import com.destroystokyo.paper.config.toml.modules.misc.VanillaUsernameCheck;
+ import com.destroystokyo.paper.config.toml.modules.network.Deflate;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.ArmourStands;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.ChunkLoading;
++import com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.Dab;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.DontSaveEntity;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.EntityGoal;
+@@ -76,7 +77,7 @@ public final class AntarcticTomlConfig {
+             new Rebrand(), new Privacy(), new DisableWorldDataSaving(), new VanillaUsernameCheck(), new Tps(),
+             new Deflate(),
+             new VirtualThreads(), new AsyncPlayerDataSaving(),
+-            new Pathfinder(), new Suffocation(), new Projectiles(), new ArmourStands(), new WorldBorder(), new ChunkLoading(), new MobSpawning(), new Dab(), new FarmAiCulling(), new EntityPhysicsGuard(), new DontSaveEntity(), new EntityGoal(), new ReducePackets(), new Growth(), new Hopper(), new Inventory(), new SunBurn(), new Rails(), new Redstone(), new RedstoneGuard(), new Physics(), new Lighting(),
++            new Pathfinder(), new Suffocation(), new Projectiles(), new ArmourStands(), new WorldBorder(), new ChunkLoading(), new ChunkMemory(), new MobSpawning(), new Dab(), new FarmAiCulling(), new EntityPhysicsGuard(), new DontSaveEntity(), new EntityGoal(), new ReducePackets(), new Growth(), new Hopper(), new Inventory(), new SunBurn(), new Rails(), new Redstone(), new RedstoneGuard(), new Physics(), new Lighting(),
+             new MergeChecks(), new ChunkOverloadDupe(), new Collisions(), new Player(), new SpawnerSettings(), new Knockback(), new DeathItemDropKnockback(), new World(), new Tripwire(),
+             new MapDecorations(), new Books(), new VanillaBugFix(), new PistonDuplication());
+     private static final YamlConfiguration yamlFacade = new YamlConfiguration();
+diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
+new file mode 100644
+index 0000000..6daa12c
+--- /dev/null
++++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
+@@ -0,0 +1,56 @@
++package com.destroystokyo.paper.config.toml.modules.optimizations;
++
++import com.destroystokyo.paper.config.toml.EnumConfigCategory;
++import com.destroystokyo.paper.config.toml.IConfigModule;
++import com.destroystokyo.paper.config.toml.annotations.ConfigInfo;
++import com.electronwill.nightconfig.core.file.CommentedFileConfig;
++
++public class ChunkMemory implements IConfigModule {
++
++    @ConfigInfo(
++        baseName = "initial-chunk-map-capacity",
++        comments = "Initial capacity for per-world ChunkProviderServer.chunks maps. Lowering from vanilla/Paper's 8192 saves ~5.5 MB across 30 mostly-idle Multiverse worlds. Default: 256."
++    )
++    public static int initialChunkMapCapacity = 256;
++
++    @ConfigInfo(
++        baseName = "trim-interval-ticks",
++        comments = "Interval in ticks between periodic backing-table .trim() checks on chunk maps and queues. Set to 0 to disable. Default: 600."
++    )
++    public static int trimIntervalTicks = 600;
++
++    @ConfigInfo(
++        baseName = "idle-world-unload-immediately",
++        comments = "When true, worlds with zero online players bypass delay-chunk-unloads-by and chunk-gc.load-threshold so unpinned chunks unload promptly. Honors keepSpawnInMemory and ChunkUnloadEvent. Default: false (vanilla/Paper parity)."
++    )
++    public static boolean idleWorldUnloadImmediately = false;
++
++    @ConfigInfo(
++        baseName = "idle-world-gc-period",
++        comments = "Chunk GC interval in ticks for empty worlds when idle-world-unload-immediately is enabled. Default: 200."
++    )
++    public static int idleWorldGcPeriod = 200;
++
++    @Override
++    public EnumConfigCategory getCategory() {
++        return EnumConfigCategory.OPTIMIZATIONS;
++    }
++
++    @Override
++    public String getBaseName() {
++        return "chunk-memory";
++    }
++
++    @Override
++    public void onLoaded(CommentedFileConfig config) {
++        if (initialChunkMapCapacity < 16) {
++            throw new IllegalArgumentException("optimizations.chunk-memory.initial-chunk-map-capacity must be >= 16");
++        }
++        if (trimIntervalTicks < 0) {
++            throw new IllegalArgumentException("optimizations.chunk-memory.trim-interval-ticks must be >= 0");
++        }
++        if (idleWorldGcPeriod < 0) {
++            throw new IllegalArgumentException("optimizations.chunk-memory.idle-world-gc-period must be >= 0");
++        }
++    }
++}
+diff --git a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
+index ec3e0d1..7acdfaf 100644
+--- a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
++++ b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
+@@ -200,4 +200,13 @@ public final class PendingLightRegistry {
+     public long dropped() {
+         return this.dropped;
+     }
++
++    public void trim() {
++        this.pending.trim(Math.max(16, this.pending.size() * 2));
++        this.queued.trim(Math.max(16, this.queued.size() * 2));
++        if (this.ready.isEmpty()) {
++            this.ready.trim();
++            this.readySeq.trim();
++        }
++    }
+ }
+diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
+index c1c62b9..c5d1d42 100644
+--- a/main/java/net/minecraft/server/ChunkProviderServer.java
++++ b/main/java/net/minecraft/server/ChunkProviderServer.java
+@@ -40,7 +40,8 @@ public class ChunkProviderServer implements IChunkProvider {
+     // Paper end
+     // Paper start
+     protected Chunk lastChunkByPos = null;
+-    public Long2ObjectOpenHashMap<Chunk> chunks = new Long2ObjectOpenHashMap<Chunk>(8192) {
++    private int antarcticTrimTickCounter = 0; // Antarctic
++    public Long2ObjectOpenHashMap<Chunk> chunks = new Long2ObjectOpenHashMap<Chunk>(Math.max(16, com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity)) {
+ 
+         @Override
+         public Chunk get(long key) {
+@@ -699,8 +700,10 @@ public class ChunkProviderServer implements IChunkProvider {
+             }
+             // Paper start - delayed chunk unloads
+             // Antarctic start - iterate only indexed delayedUnloads instead of scanning all loaded chunks every tick
+-            long unloadAfter = world.paperConfig.delayChunkUnloadsBy;
+-            if (unloadAfter > 0 && !this.delayedUnloads.isEmpty()) {
++            final boolean immediateIdle = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldUnloadImmediately
++                    && this.world.players != null && this.world.players.isEmpty();
++            long unloadAfter = immediateIdle ? 0L : world.paperConfig.delayChunkUnloadsBy;
++            if ((unloadAfter > 0 || immediateIdle) && !this.delayedUnloads.isEmpty()) {
+                 long now = System.currentTimeMillis();
+                 ObjectIterator<it.unimi.dsi.fastutil.longs.Long2LongMap.Entry> delayedIter = this.delayedUnloads.long2LongEntrySet().fastIterator();
+                 while (delayedIter.hasNext()) {
+@@ -710,7 +713,7 @@ public class ChunkProviderServer implements IChunkProvider {
+                         delayedIter.remove();
+                         continue;
+                     }
+-                    if (now - entry.getLongValue() > unloadAfter) {
++                    if (immediateIdle || now - entry.getLongValue() > unloadAfter) {
+                         chunk.scheduledForUnload = null;
+                         delayedIter.remove();
+                         unload(chunk);
+@@ -725,16 +728,34 @@ public class ChunkProviderServer implements IChunkProvider {
+             }
+         }
+ 
++        final int trimInterval = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.trimIntervalTicks;
++        if (trimInterval > 0 && ++this.antarcticTrimTickCounter >= trimInterval) {
++            this.antarcticTrimTickCounter = 0;
++            this.trimIfOversized();
++        }
++
+         return false;
+     }
+ 
++    // Antarctic start - trim oversized chunk maps and queues after load bursts
++    void trimIfOversized() {
++        int minCap = Math.max(16, com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity);
++        this.chunks.trim(Math.max(minCap, this.chunks.size() * 2));
++        this.antarcticUnloadQueue.trim(Math.max(64, this.antarcticUnloadQueue.size() * 2));
++        this.delayedUnloads.trim(Math.max(64, this.delayedUnloads.size() * 2));
++        if (this.world != null) {
++            this.world.trimAuxMaps();
++        }
++    }
++    // Antarctic end
++
+     // Antarctic start - maintain delayedUnloads index in sync with chunk.scheduledForUnload
+     void scheduleDelayedUnload(Chunk chunk, long now) {
+         chunk.scheduledForUnload = now;
+         this.delayedUnloads.put(chunk.chunkKey, now);
+     }
+ 
+-    void cancelDelayedUnload(Chunk chunk) {
++    public void cancelDelayedUnload(Chunk chunk) {
+         if (chunk.scheduledForUnload != null) {
+             chunk.scheduledForUnload = null;
+             this.delayedUnloads.remove(chunk.chunkKey);
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index 323064d..dc4a772 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -1661,6 +1661,21 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         return this.portalTravelAgent;
+     }
+ 
++    void trimAuxMaps() {
++        if (this.antarcticBlockActionChunkCounts != null) {
++            this.antarcticBlockActionChunkCounts.trim(Math.max(16, this.antarcticBlockActionChunkCounts.size() * 2));
++        }
++        if (this.antarcticDeferredNoteCounts != null) {
++            this.antarcticDeferredNoteCounts.trim(Math.max(16, this.antarcticDeferredNoteCounts.size() * 2));
++        }
++        if (this.antarcticScheduledTickChunkCounts != null) {
++            this.antarcticScheduledTickChunkCounts.trim(Math.max(16, this.antarcticScheduledTickChunkCounts.size() * 2));
++        }
++        if (this.pendingLight != null) {
++            this.pendingLight.trim();
++        }
++    }
++
+     public DefinedStructureManager y() {
+         return this.dataManager.h();
+     }
+diff --git a/main/java/org/bukkit/craftbukkit/CraftWorld.java b/main/java/org/bukkit/craftbukkit/CraftWorld.java
+index 7ac78ff..61a9bbd 100644
+--- a/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -1643,7 +1643,12 @@ public class CraftWorld implements World {
+     public void processChunkGC() {
+         chunkGCTickCount++;
+ 
+-        if (chunkLoadCount >= server.chunkGCLoadThresh && server.chunkGCLoadThresh > 0) {
++        final boolean immediateIdle = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldUnloadImmediately
++                && world.players.isEmpty();
++        final int idleGcPeriod = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldGcPeriod;
++        if (immediateIdle && idleGcPeriod > 0 && chunkGCTickCount >= idleGcPeriod) {
++            chunkGCTickCount = 0;
++        } else if (chunkLoadCount >= server.chunkGCLoadThresh && server.chunkGCLoadThresh > 0) {
+             chunkLoadCount = 0;
+         } else if (chunkGCTickCount >= server.chunkGCPeriod && server.chunkGCPeriod > 0) {
+             chunkGCTickCount = 0;
+@@ -1654,9 +1659,16 @@ public class CraftWorld implements World {
+         ChunkProviderServer cps = world.getChunkProviderServer();
+         for (net.minecraft.server.Chunk chunk : cps.chunks.values()) {
+             // If in use, skip it
+-            if (isChunkInUse(chunk.locX, chunk.locZ) || chunk.scheduledForUnload != null) { // Paper - delayed chunk unloads
++            if (isChunkInUse(chunk.locX, chunk.locZ)) {
+                 continue;
+             }
++            if (chunk.scheduledForUnload != null) { // Paper - delayed chunk unloads
++                if (immediateIdle) {
++                    cps.cancelDelayedUnload(chunk);
++                } else {
++                    continue;
++                }
++            }
+ 
+             // Already unloading?
+             if (cps.unloadQueue.contains(ChunkCoordIntPair.a(chunk.locX, chunk.locZ))) {
+diff --git a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
+index 484b094..9cd99da 100644
+--- a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
++++ b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
+@@ -375,6 +375,105 @@ public class ChunkSustenanceAndLifecycleIntegrityTest {
+         assertTrue("Expected Int2IntMap.getOrDefault(int, int)", hasInt2IntGetOrDefault);
+     }
+ 
++    @Test
++    public void testChunkMemoryConfigTrimmingAndIdleWorldDrain() throws Exception {
++        int prevInitCap = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity;
++        int prevTrimInterval = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.trimIntervalTicks;
++        boolean prevIdleUnload = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldUnloadImmediately;
++        int prevIdleGc = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldGcPeriod;
++        try {
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory mod =
++                    new com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory();
++            mod.onLoaded(null);
++            assertEquals(256, com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity);
++
++            // Invalid config guard
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity = 8;
++            try {
++                mod.onLoaded(null);
++                fail("Expected IllegalArgumentException for initialChunkMapCapacity < 16");
++            } catch (IllegalArgumentException expected) {
++                // expected
++            }
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity = 256;
++
++            WorldServer ws = createMinimalWorld("trim_idle_test");
++            MinecraftServer mcServer = (MinecraftServer) UNSAFE.allocateInstance(DedicatedServer.class);
++            Field saaField = MinecraftServer.class.getDeclaredField("slackActivityAccountant");
++            saaField.setAccessible(true);
++            saaField.set(mcServer, new SlackActivityAccountant());
++            Field mcServerField = WorldServer.class.getDeclaredField("server");
++            mcServerField.setAccessible(true);
++            mcServerField.set(ws, mcServer);
++            Field wpField = World.class.getDeclaredField("worldProvider");
++            wpField.setAccessible(true);
++            wpField.set(ws, new WorldProviderNormal() {
++                @Override
++                public boolean c(int x, int z) {
++                    return true;
++                }
++            });
++            Field playersField = World.class.getDeclaredField("players");
++            playersField.setAccessible(true);
++            playersField.set(ws, new ArrayList<EntityHuman>());
++            Field plField = World.class.getDeclaredField("pendingLight");
++            plField.setAccessible(true);
++            PendingLightRegistry plr = new PendingLightRegistry(1024);
++            plField.set(ws, plr);
++            Field pwcField = World.class.getDeclaredField("paperConfig");
++            pwcField.setAccessible(true);
++            com.destroystokyo.paper.PaperWorldConfig pwc = (com.destroystokyo.paper.PaperWorldConfig)
++                    UNSAFE.allocateInstance(com.destroystokyo.paper.PaperWorldConfig.class);
++            pwc.delayChunkUnloadsBy = 60_000L;
++            pwcField.set(ws, pwc);
++
++            ChunkProviderServer cps = ws.getChunkProviderServer();
++            Field keyField = Long2ObjectOpenHashMap.class.getDeclaredField("key");
++            keyField.setAccessible(true);
++            assertTrue("New ChunkProviderServer.chunks must start <= 513 slots at init=256",
++                    ((long[]) keyField.get(cps.chunks)).length <= 513);
++
++            // Burst and drain
++            for (int i = 0; i < 4000; i++) {
++                Chunk c = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++                c.chunkKey = ChunkCoordIntPair.a(i, 0);
++                cps.chunks.put(c.chunkKey, c);
++                cps.unloadQueue.add(c.chunkKey);
++            }
++            for (int i = 20; i < 4000; i++) {
++                long k = ChunkCoordIntPair.a(i, 0);
++                cps.chunks.remove(k);
++                cps.unloadQueue.remove(k);
++            }
++            cps.trimIfOversized();
++            assertEquals(20, cps.chunks.size());
++            assertTrue("trimIfOversized must shrink chunks backing array",
++                    ((long[]) keyField.get(cps.chunks)).length <= 513);
++
++            // Idle world delayed unload drain: false keeps delayed chunk, true drains immediately
++            cps.unloadQueue.clear();
++            Chunk delayed = cps.chunks.get(ChunkCoordIntPair.a(0, 0));
++            cps.scheduleDelayedUnload(delayed, System.currentTimeMillis());
++
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldUnloadImmediately = false;
++            cps.unloadChunks();
++            assertNotNull("When idleWorldUnloadImmediately=false, delayChunkUnloadsBy must hold chunk",
++                    delayed.scheduledForUnload);
++
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldUnloadImmediately = true;
++            cps.unloadChunks();
++            assertNull("When idleWorldUnloadImmediately=true, empty world must drain delayed unload immediately",
++                    delayed.scheduledForUnload);
++            assertTrue("Drained delayed unload must move into unloadQueue",
++                    cps.unloadQueue.contains(delayed.chunkKey));
++        } finally {
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity = prevInitCap;
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.trimIntervalTicks = prevTrimInterval;
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldUnloadImmediately = prevIdleUnload;
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.idleWorldGcPeriod = prevIdleGc;
++        }
++    }
++
+     private static boolean hasMethod(Class<?> type, String name, Class<?>... params) {
+         try {
+             type.getMethod(name, params);

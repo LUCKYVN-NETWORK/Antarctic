@@ -54,6 +54,7 @@ public final class PendingLightRegistry {
     private int total;
     private long dropped;
     private int[] buffer = new int[256];
+    private boolean readyNeedsTrim;
 
     public PendingLightRegistry(int maxEntries) {
         this.maxEntries = Math.max(0, maxEntries);
@@ -118,6 +119,7 @@ public final class PendingLightRegistry {
             this.queued.put(chunkKey, seq);
             this.ready.enqueue(chunkKey);
             this.readySeq.enqueue(seq);
+            this.readyNeedsTrim = true;
         }
     }
 
@@ -199,5 +201,15 @@ public final class PendingLightRegistry {
 
     public long dropped() {
         return this.dropped;
+    }
+
+    public void trim() {
+        this.pending.trim(Math.max(16, this.pending.size() * 2));
+        this.queued.trim(Math.max(16, this.queued.size() * 2));
+        if (this.readyNeedsTrim && this.ready.isEmpty()) {
+            this.ready.trim();
+            this.readySeq.trim();
+            this.readyNeedsTrim = false;
+        }
     }
 }
