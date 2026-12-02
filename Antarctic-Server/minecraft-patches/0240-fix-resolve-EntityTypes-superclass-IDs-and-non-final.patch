@@ -1,0 +1,227 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 18:05:29 +0700
+Subject: [PATCH 240/240] fix: resolve EntityTypes superclass IDs and non-final
+ bY for Java 21 NPCs
+
+
+diff --git a/main/java/net/minecraft/server/EntityPlayer.java b/main/java/net/minecraft/server/EntityPlayer.java
+index fe6da1e..e18df52 100644
+--- a/main/java/net/minecraft/server/EntityPlayer.java
++++ b/main/java/net/minecraft/server/EntityPlayer.java
+@@ -41,7 +41,7 @@ public class EntityPlayer extends EntityHuman implements ICrafting {
+     public double d;
+     public double e;
+     public final Deque<Integer> removeQueue = new ArrayDeque<>(); // Paper
+-    private final AdvancementDataPlayer bY;
++    private AdvancementDataPlayer bY; // Antarctic - non-final for Java 21 NPC advancement-tracker replacement (Citizens)
+     private final ServerStatisticManager bZ;
+     private float ca = Float.MIN_VALUE;
+     private int cb = Integer.MIN_VALUE;
+diff --git a/main/java/net/minecraft/server/EntityTypes.java b/main/java/net/minecraft/server/EntityTypes.java
+index e6130d0..7fe752c 100644
+--- a/main/java/net/minecraft/server/EntityTypes.java
++++ b/main/java/net/minecraft/server/EntityTypes.java
+@@ -24,12 +24,64 @@ public class EntityTypes {
+     // Antarctic start - direct lambda factories for vanilla entities + cached constructor fallback for custom subclasses
+     private static final Map<Class<? extends Entity>, Function<World, Entity>> FACTORY_MAP = new IdentityHashMap<>(128);
+     private static final ConcurrentHashMap<Class<? extends Entity>, Constructor<? extends Entity>> CUSTOM_CONSTRUCTOR_CACHE = new ConcurrentHashMap<>();
++    private static final ConcurrentHashMap<Class<?>, Integer> CUSTOM_CLASS_ID_CACHE = new ConcurrentHashMap<>();
++    private static final Object UNMAPPED_KEY = new Object();
++    private static final ConcurrentHashMap<Class<?>, Object> CUSTOM_CLASS_KEY_CACHE = new ConcurrentHashMap<>();
+     // Antarctic end
+ 
+     public static final MinecraftKey a = new MinecraftKey("lightning_bolt");
+     private static final MinecraftKey e = new MinecraftKey("player");
+     private static final Logger f = LogManager.getLogger();
+-    public static final RegistryMaterials<MinecraftKey, Class<? extends Entity>> b = new RegistryMaterials();
++    public static final RegistryMaterials<MinecraftKey, Class<? extends Entity>> b = new RegistryMaterials<MinecraftKey, Class<? extends Entity>>() {
++        @Override
++        public int a(@Nullable Class<? extends Entity> oclass) {
++            int id = super.a(oclass);
++            if (id != -1 || oclass == null) {
++                return id;
++            }
++            Integer cached = CUSTOM_CLASS_ID_CACHE.get(oclass);
++            if (cached != null) {
++                return cached.intValue();
++            }
++            Class<?> parent = oclass.getSuperclass();
++            while (parent != null && Entity.class.isAssignableFrom(parent)) {
++                @SuppressWarnings("unchecked")
++                int parentId = super.a((Class<? extends Entity>) parent);
++                if (parentId != -1) {
++                    CUSTOM_CLASS_ID_CACHE.putIfAbsent(oclass, Integer.valueOf(parentId));
++                    return parentId;
++                }
++                parent = parent.getSuperclass();
++            }
++            CUSTOM_CLASS_ID_CACHE.putIfAbsent(oclass, Integer.valueOf(-1));
++            return -1;
++        }
++
++        @Override
++        @Nullable
++        public MinecraftKey b(Class<? extends Entity> oclass) {
++            MinecraftKey key = super.b(oclass);
++            if (key != null || oclass == null) {
++                return key;
++            }
++            Object cached = CUSTOM_CLASS_KEY_CACHE.get(oclass);
++            if (cached != null) {
++                return cached == UNMAPPED_KEY ? null : (MinecraftKey) cached;
++            }
++            Class<?> parent = oclass.getSuperclass();
++            while (parent != null && Entity.class.isAssignableFrom(parent)) {
++                @SuppressWarnings("unchecked")
++                MinecraftKey parentKey = super.b((Class<? extends Entity>) parent);
++                if (parentKey != null) {
++                    CUSTOM_CLASS_KEY_CACHE.putIfAbsent(oclass, parentKey);
++                    return parentKey;
++                }
++                parent = parent.getSuperclass();
++            }
++            CUSTOM_CLASS_KEY_CACHE.putIfAbsent(oclass, UNMAPPED_KEY);
++            return null;
++        }
++    };
+     public static final Map<MinecraftKey, EntityTypes.MonsterEggInfo> eggInfo = Maps.newLinkedHashMap();
+     public static final Set<MinecraftKey> d = Sets.newHashSet();
+     private static final List<String> g = Lists.newArrayList();
+diff --git a/test/java/net/minecraft/server/CitizensNpcJava21CompatibilityTest.java b/test/java/net/minecraft/server/CitizensNpcJava21CompatibilityTest.java
+new file mode 100644
+index 0000000..8c460a4
+--- /dev/null
++++ b/test/java/net/minecraft/server/CitizensNpcJava21CompatibilityTest.java
+@@ -0,0 +1,131 @@
++package net.minecraft.server;
++
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import java.lang.reflect.Field;
++import java.lang.reflect.Modifier;
++import java.util.UUID;
++import org.junit.Assert;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import sun.misc.Unsafe;
++
++public class CitizensNpcJava21CompatibilityTest {
++
++    private static Unsafe unsafe;
++
++    private static class CustomVillagerNpc extends EntityVillager {
++        public CustomVillagerNpc(World world) {
++            super(world);
++        }
++    }
++
++    private static class NestedVillagerNpc extends CustomVillagerNpc {
++        public NestedVillagerNpc(World world) {
++            super(world);
++        }
++    }
++
++    private static class CustomArmorStandNpc extends EntityArmorStand {
++        public CustomArmorStandNpc(World world) {
++            super(world);
++        }
++    }
++
++    private static abstract class CustomHumanNpc extends EntityPlayer {
++        private CustomHumanNpc(MinecraftServer server, WorldServer world, com.mojang.authlib.GameProfile profile, PlayerInteractManager pim) {
++            super(server, world, profile, pim);
++        }
++    }
++
++    @BeforeClass
++    public static void setupRegistries() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        unsafe = (Unsafe) f.get(null);
++    }
++
++    private static void setField(Class<?> owner, Object target, String name, Object value) throws Exception {
++        Field field = owner.getDeclaredField(name);
++        field.setAccessible(true);
++        field.set(target, value);
++    }
++
++    @Test
++    public void testCustomEntitySubclassesResolveVanillaTypeIdAndKeyForSpawnPackets() throws Exception {
++        Assert.assertEquals(120, EntityTypes.b.a(CustomVillagerNpc.class));
++        Assert.assertEquals(120, EntityTypes.b.a(NestedVillagerNpc.class));
++        Assert.assertEquals(30, EntityTypes.b.a(CustomArmorStandNpc.class));
++        Assert.assertEquals(-1, EntityTypes.b.a(CustomHumanNpc.class));
++        Assert.assertEquals(0, EntityTypes.b.a((Class<? extends Entity>) null));
++
++        MinecraftKey villagerKey = new MinecraftKey("villager");
++        Assert.assertEquals(villagerKey, EntityTypes.getName(CustomVillagerNpc.class));
++        Assert.assertEquals(EntityVillager.class, EntityTypes.b.get(villagerKey));
++
++        CustomVillagerNpc customVillager = (CustomVillagerNpc) unsafe.allocateInstance(CustomVillagerNpc.class);
++        setField(Entity.class, customVillager, "id", 4242);
++        setField(Entity.class, customVillager, "uniqueID", UUID.randomUUID());
++        setField(Entity.class, customVillager, "datawatcher", new DataWatcher(customVillager));
++
++        Assert.assertEquals("minecraft:villager", customVillager.getMinecraftKeyString());
++
++        PacketPlayOutSpawnEntityLiving outbound = new PacketPlayOutSpawnEntityLiving(customVillager);
++        ByteBuf buf = Unpooled.buffer();
++        try {
++            PacketDataSerializer serializer = new PacketDataSerializer(buf);
++            outbound.b(serializer);
++
++            PacketPlayOutSpawnEntityLiving inbound = new PacketPlayOutSpawnEntityLiving();
++            inbound.a(serializer);
++
++            Field cField = PacketPlayOutSpawnEntityLiving.class.getDeclaredField("c");
++            cField.setAccessible(true);
++            Assert.assertEquals(120, cField.getInt(inbound));
++        } finally {
++            buf.release();
++        }
++    }
++
++    @Test
++    public void testEntityPlayerAdvancementFieldIsMutableViaReflectionOnJava21() throws Exception {
++        Field advField = EntityPlayer.class.getDeclaredField("bY");
++        advField.setAccessible(true);
++        Assert.assertFalse("EntityPlayer.bY must be non-final for Java 21 NPC compatibility", Modifier.isFinal(advField.getModifiers()));
++
++        EntityPlayer dummyPlayer = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++        advField.set(dummyPlayer, null);
++        Assert.assertNull(advField.get(dummyPlayer));
++    }
++
++    @Test
++    public void testCustomSubclassLookupThroughput() {
++        long sink = 0;
++        for (int i = 0; i < 100_000; i++) {
++            sink += EntityTypes.b.a(CustomVillagerNpc.class);
++            sink += EntityTypes.b.a(EntityVillager.class);
++        }
++
++        int iterations = 2_000_000;
++        long startCustom = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            sink += EntityTypes.b.a(CustomVillagerNpc.class);
++        }
++        long customNs = System.nanoTime() - startCustom;
++
++        long startVanilla = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            sink += EntityTypes.b.a(EntityVillager.class);
++        }
++        long vanillaNs = System.nanoTime() - startVanilla;
++
++        double customNsPerOp = (double) customNs / iterations;
++        double vanillaNsPerOp = (double) vanillaNs / iterations;
++        System.out.printf("EntityTypes lookup: custom=%.2f ns/op, vanilla=%.2f ns/op, sink=%d%n",
++                customNsPerOp, vanillaNsPerOp, sink);
++
++        Assert.assertTrue("Expected positive checksum", sink > 0);
++        Assert.assertTrue("Expected cached custom lookup < 50 ns/op, got " + customNsPerOp, customNsPerOp < 50.0D);
++    }
++}
