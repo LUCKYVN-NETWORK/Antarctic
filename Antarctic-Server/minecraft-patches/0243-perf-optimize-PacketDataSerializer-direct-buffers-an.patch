@@ -1,0 +1,282 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 19:27:31 +0700
+Subject: [PATCH 243/243] perf: optimize PacketDataSerializer direct buffers
+ and EnumProtocol outbound lookup
+
+
+diff --git a/main/java/net/minecraft/server/EnumProtocol.java b/main/java/net/minecraft/server/EnumProtocol.java
+index b65f009..986ff70 100644
+--- a/main/java/net/minecraft/server/EnumProtocol.java
++++ b/main/java/net/minecraft/server/EnumProtocol.java
+@@ -153,15 +153,17 @@ public enum EnumProtocol {
+ };
+ 
+     private static final EnumProtocol[] e = new EnumProtocol[4];
+-    private static final Map<Class<? extends Packet<?>>, EnumProtocol> f = Maps.newHashMap();
++    private static final Map<Class<? extends Packet<?>>, EnumProtocol> f = new java.util.IdentityHashMap<>(128);
+     private final int g;
+     private final Map<EnumProtocolDirection, BiMap<Integer, Class<? extends Packet<?>>>> h;
+     private final java.util.concurrent.atomic.AtomicReferenceArray<Supplier<? extends Packet<?>>[]> supplierTable;
++    private final java.util.concurrent.atomic.AtomicReferenceArray<it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<Class<? extends Packet<?>>>> outboundIdTable;
+ 
+     @SuppressWarnings("unchecked")
+     private EnumProtocol(int i) {
+         this.h = Maps.newEnumMap(EnumProtocolDirection.class);
+         this.supplierTable = new java.util.concurrent.atomic.AtomicReferenceArray<>(EnumProtocolDirection.values().length);
++        this.outboundIdTable = new java.util.concurrent.atomic.AtomicReferenceArray<>(EnumProtocolDirection.values().length);
+         this.g = i;
+     }
+ 
+@@ -186,8 +188,15 @@ public enum EnumProtocol {
+         } else {
+             int id = bimap.size();
+             bimap.put(Integer.valueOf(id), oclass);
++            int dirOrdinal = enumprotocoldirection.ordinal();
++            it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<Class<? extends Packet<?>>> outMap = this.outboundIdTable.get(dirOrdinal);
++            if (outMap == null) {
++                outMap = new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>(32);
++                outMap.defaultReturnValue(-1);
++                this.outboundIdTable.set(dirOrdinal, outMap);
++            }
++            outMap.put(oclass, id);
+             if (supplier != null) {
+-                int dirOrdinal = enumprotocoldirection.ordinal();
+                 Supplier<? extends Packet<?>>[] row = this.supplierTable.get(dirOrdinal);
+                 if (row == null) {
+                     row = new Supplier[Math.max(16, id + 1)];
+@@ -202,6 +211,11 @@ public enum EnumProtocol {
+     }
+ 
+     public Integer a(EnumProtocolDirection enumprotocoldirection, Packet<?> packet) throws Exception {
++        it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<Class<? extends Packet<?>>> outMap = this.outboundIdTable.get(enumprotocoldirection.ordinal());
++        if (outMap != null) {
++            int id = outMap.getInt(packet.getClass());
++            return id >= 0 ? Integer.valueOf(id) : null;
++        }
+         return (Integer) ((BiMap) this.h.get(enumprotocoldirection)).inverse().get(packet.getClass());
+     }
+ 
+@@ -252,6 +266,7 @@ public enum EnumProtocol {
+ 
+         private void invalidateSlot(Object key) {
+             this.modCount++; // Antarctic - ProtocolLib change detection
++            EnumProtocol.this.outboundIdTable.set(this.dirOrdinal, null);
+             if (key instanceof Integer) {
+                 int id = ((Integer) key).intValue();
+                 Supplier<? extends Packet<?>>[] row = EnumProtocol.this.supplierTable.get(this.dirOrdinal);
+@@ -265,6 +280,7 @@ public enum EnumProtocol {
+ 
+         private void invalidateAll() {
+             this.modCount++; // Antarctic - ProtocolLib change detection
++            EnumProtocol.this.outboundIdTable.set(this.dirOrdinal, null);
+             EnumProtocol.this.supplierTable.set(this.dirOrdinal, null);
+         }
+ 
+diff --git a/main/java/net/minecraft/server/PacketDataSerializer.java b/main/java/net/minecraft/server/PacketDataSerializer.java
+index 266fba4..0a48668 100644
+--- a/main/java/net/minecraft/server/PacketDataSerializer.java
++++ b/main/java/net/minecraft/server/PacketDataSerializer.java
+@@ -28,6 +28,13 @@ import org.bukkit.craftbukkit.inventory.CraftItemStack; // CraftBukkit
+ public class PacketDataSerializer extends ByteBuf {
+ 
+     private static final java.lang.invoke.VarHandle LONG_BE_ARRAY_VIEW = java.lang.invoke.MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
++    private static final int[] VARINT_EXACT_BYTE_LENGTHS = new int[33];
++    static {
++        for (int i = 0; i < 32; ++i) {
++            VARINT_EXACT_BYTE_LENGTHS[i] = (31 - i) / 7 + 1;
++        }
++        VARINT_EXACT_BYTE_LENGTHS[32] = 1;
++    }
+     private final ByteBuf a;
+ 
+     public PacketDataSerializer(ByteBuf bytebuf) {
+@@ -36,8 +43,7 @@ public class PacketDataSerializer extends ByteBuf {
+ 
+     public static int countBytes(int i) { return PacketDataSerializer.a(i); } // Paper - Anti-Xray - OBFHELPER
+     public static int a(int i) {
+-        // Leaf - Pre-compute VarInt size (backport of Leaf MC 0079); branch-free bit-length formula
+-        return (31 - Integer.numberOfLeadingZeros(i | 1)) / 7 + 1;
++        return VARINT_EXACT_BYTE_LENGTHS[Integer.numberOfLeadingZeros(i)];
+     }
+ 
+ 
+@@ -114,7 +120,7 @@ public class PacketDataSerializer extends ByteBuf {
+                 this.a.writerIndex(wIdx + byteLen);
+             } else {
+                 for (int j = 0; j < len; ++j) {
+-                    this.writeLong(along[j]);
++                    this.a.writeLong(along[j]);
+                 }
+             }
+         }
+@@ -412,31 +418,9 @@ public class PacketDataSerializer extends ByteBuf {
+             return;
+         }
+         if (ascii) {
+-            for (int i = 0; i < len; ++i) {
+-                buf.writeByte(s.charAt(i));
+-            }
+-            return;
+-        }
+-        for (int i = 0; i < len; ++i) {
+-            char c = s.charAt(i);
+-            if (c < 0x80) {
+-                buf.writeByte(c);
+-            } else if (c < 0x800) {
+-                buf.writeByte(0xC0 | (c >> 6));
+-                buf.writeByte(0x80 | (c & 0x3F));
+-            } else if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+-                int cp = Character.toCodePoint(c, s.charAt(++i));
+-                buf.writeByte(0xF0 | (cp >> 18));
+-                buf.writeByte(0x80 | ((cp >> 12) & 0x3F));
+-                buf.writeByte(0x80 | ((cp >> 6) & 0x3F));
+-                buf.writeByte(0x80 | (cp & 0x3F));
+-            } else if (Character.isSurrogate(c)) {
+-                buf.writeByte('?');
+-            } else {
+-                buf.writeByte(0xE0 | (c >> 12));
+-                buf.writeByte(0x80 | ((c >> 6) & 0x3F));
+-                buf.writeByte(0x80 | (c & 0x3F));
+-            }
++            io.netty.buffer.ByteBufUtil.writeAscii(buf, s);
++        } else {
++            io.netty.buffer.ByteBufUtil.writeUtf8(buf, s);
+         }
+     }
+ 
+diff --git a/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java b/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java
+index 64af248..f05cc70 100644
+--- a/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java
++++ b/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java
+@@ -127,14 +127,24 @@ public class NettyCodecAndSerializerPerfTest {
+         }
+         Assert.assertEquals(bufVan, bufOpt);
+ 
++        // Direct ByteBuf parity for a(long[]) and a(String)
++        ByteBuf directOpt = Unpooled.directBuffer(256);
++        PacketDataSerializer serDirectOpt = new PacketDataSerializer(directOpt);
++        serDirectOpt.a(longs);
++        Assert.assertEquals(bufVan, directOpt);
++
+         String unicode = "Antarctic-1.12.2-\u00E9\u4E2D\uD83D\uDE80";
+         bufOpt.clear();
+         bufVan.clear();
++        directOpt.clear();
+         serOpt.a(unicode);
++        serDirectOpt.a(unicode);
+         byte[] utf8 = unicode.getBytes(StandardCharsets.UTF_8);
+         serVan.d(utf8.length);
+         serVan.writeBytes(utf8);
+         Assert.assertEquals(bufVan, bufOpt);
++        Assert.assertEquals(bufVan, directOpt);
++        directOpt.release();
+ 
+         // Paper 44767 limit preserved (40000 chars allowed; 44768 throws EncoderException)
+         String ok40k = "a".repeat(40000);
+@@ -288,4 +298,61 @@ public class NettyCodecAndSerializerPerfTest {
+         Assert.assertTrue("Expected >= 1.5x speedup, got " + speedup, speedup > 1.5D);
+         Assert.assertTrue("Expected > 2x allocation reduction", optBytes < vanBytes / 2);
+     }
++
++    @Test
++    public void testDirectBufferSerializerPerfAndZeroAlloc() {
++        String sampleStr = "Player_Antarctic_12345_TestMessage_\u00E9\u4E2D";
++        long[] sampleLongs = new long[64];
++        for (int i = 0; i < sampleLongs.length; i++) {
++            sampleLongs[i] = i * 0x9E3779B97F4A7C15L;
++        }
++        ByteBuf directBuf = io.netty.buffer.PooledByteBufAllocator.DEFAULT.directBuffer(4096);
++        PacketDataSerializer ser = new PacketDataSerializer(directBuf);
++        try {
++            for (int i = 0; i < 4000; i++) {
++                directBuf.clear();
++                ser.a(sampleStr);
++                ser.a(sampleLongs);
++            }
++            ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
++            long tid = Thread.currentThread().getId();
++
++            long vanBytes0 = bean.getThreadAllocatedBytes(tid);
++            long vanT0 = System.nanoTime();
++            long sink = 0L;
++            for (int i = 0; i < 20000; i++) {
++                directBuf.clear();
++                byte[] b = sampleStr.getBytes(StandardCharsets.UTF_8);
++                ser.d(b.length);
++                ser.writeBytes(b);
++                ser.d(sampleLongs.length);
++                for (long v : sampleLongs) {
++                    ser.writeLong(v);
++                }
++                sink += directBuf.readableBytes();
++            }
++            long vanNs = System.nanoTime() - vanT0;
++            long vanBytes = bean.getThreadAllocatedBytes(tid) - vanBytes0;
++
++            long optBytes0 = bean.getThreadAllocatedBytes(tid);
++            long optT0 = System.nanoTime();
++            for (int i = 0; i < 20000; i++) {
++                directBuf.clear();
++                ser.a(sampleStr);
++                ser.a(sampleLongs);
++                sink += directBuf.readableBytes();
++            }
++            long optNs = System.nanoTime() - optT0;
++            long optBytes = bean.getThreadAllocatedBytes(tid) - optBytes0;
++
++            double speedup = (double) vanNs / Math.max(1L, optNs);
++            System.out.println("DIRECT_SER_BENCH vanilla_ns=" + vanNs + " opt_ns=" + optNs
++                    + " speedup=" + String.format("%.2fx", speedup)
++                    + " vanilla_bytes=" + vanBytes + " opt_bytes=" + optBytes + " sink=" + sink);
++            Assert.assertTrue("Expected direct speedup >= 1.5x, got " + speedup, speedup > 1.5D);
++            Assert.assertEquals("Direct buffer fast paths must allocate 0 heap bytes", 0L, optBytes);
++        } finally {
++            directBuf.release();
++        }
++    }
+ }
+diff --git a/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java b/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
+index 1d47a0f..f1c1fb1 100644
+--- a/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
++++ b/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
+@@ -34,6 +34,8 @@ public class ProtocolAndChunkMapInvalidationTest {
+         hField.setAccessible(true);
+         Field tableField = EnumProtocol.class.getDeclaredField("supplierTable");
+         tableField.setAccessible(true);
++        Field outboundField = EnumProtocol.class.getDeclaredField("outboundIdTable");
++        outboundField.setAccessible(true);
+ 
+         EnumProtocol proto = EnumProtocol.HANDSHAKING;
+         Map<EnumProtocolDirection, BiMap<Integer, Class<? extends Packet<?>>>> h =
+@@ -41,16 +43,21 @@ public class ProtocolAndChunkMapInvalidationTest {
+         BiMap<Integer, Class<? extends Packet<?>>> serverbound = h.get(EnumProtocolDirection.SERVERBOUND);
+         AtomicReferenceArray<Supplier<? extends Packet<?>>[]> table =
+                 (AtomicReferenceArray<Supplier<? extends Packet<?>>[]>) tableField.get(proto);
++        AtomicReferenceArray<Object> outbound = (AtomicReferenceArray<Object>) outboundField.get(proto);
+ 
+         int dirIdx = EnumProtocolDirection.SERVERBOUND.ordinal();
+         BiMap<Integer, Class<? extends Packet<?>>> snapshotMap = HashBiMap.create(serverbound);
+         Supplier<? extends Packet<?>>[] snapshotRow = table.get(dirIdx) != null ? table.get(dirIdx).clone() : null;
++        Object snapshotOutbound = outbound.get(dirIdx);
+ 
+         try {
+-            // 1) forcePut(99, PacketHandshakingInSetProtocol.class) must invalidate BOTH slot 99 and displaced slot 0
++            // 1) forcePut(99, PacketHandshakingInSetProtocol.class) must invalidate BOTH slot 99 and displaced slot 0 + outbound cache
+             Assert.assertNotNull(table.get(dirIdx)[0]);
++            Assert.assertEquals(Integer.valueOf(0), proto.a(EnumProtocolDirection.SERVERBOUND, new PacketHandshakingInSetProtocol()));
+             serverbound.forcePut(99, PacketHandshakingInSetProtocol.class);
+             Assert.assertNull("Displaced key slot 0 must be invalidated on forcePut", table.get(dirIdx)[0]);
++            Assert.assertNull("Outbound cache must be invalidated on forcePut", outbound.get(dirIdx));
++            Assert.assertEquals(Integer.valueOf(99), proto.a(EnumProtocolDirection.SERVERBOUND, new PacketHandshakingInSetProtocol()));
+             Assert.assertEquals(99, serverbound.inverse().get(PacketHandshakingInSetProtocol.class).intValue());
+ 
+             // Restore and verify keySet().remove(...)
+@@ -95,6 +102,7 @@ public class ProtocolAndChunkMapInvalidationTest {
+             serverbound.clear();
+             serverbound.putAll(snapshotMap);
+             table.set(dirIdx, snapshotRow);
++            outbound.set(dirIdx, snapshotOutbound);
+         }
+     }
+ 
