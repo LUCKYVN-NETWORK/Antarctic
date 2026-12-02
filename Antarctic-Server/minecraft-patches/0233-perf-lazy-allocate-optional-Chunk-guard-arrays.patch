@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 10:50:59 +0700
+Subject: [PATCH 233/235] perf: lazy-allocate optional Chunk guard arrays
+
+
+diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
+index 61bec5a..0807c7f 100644
+--- a/main/java/net/minecraft/server/Chunk.java
++++ b/main/java/net/minecraft/server/Chunk.java
+@@ -978,9 +978,10 @@ public class Chunk {
+             itemFrameCounts[k]++;
+         }
+         if (entity instanceof EntityInsentient) {
+-            if (this.antarcticInsentientSliceCounts != null) {
+-                antarcticInsentientSliceCounts[k]++;
++            if (this.antarcticInsentientSliceCounts == null) {
++                this.antarcticInsentientSliceCounts = new int[16];
+             }
++            this.antarcticInsentientSliceCounts[k]++;
+             antarcticInsentientCount++;
+         }
+         if (isHardCollidableEntity(entity)) {
+@@ -1040,30 +1041,36 @@ public class Chunk {
+         // Antarctic end
+     }
+ 
+-    final int[] antarcticInsentientSliceCounts = new int[16];
++    int[] antarcticInsentientSliceCounts;
+     int antarcticInsentientCount;
+-    private final boolean[] antarcticSliceAiCulled = new boolean[16];
++    private boolean[] antarcticSliceAiCulled;
+     private boolean antarcticChunkAiCulled;
+     private boolean antarcticRegionAiCulled;
+     private int antarcticRegionCountStamp = Integer.MIN_VALUE;
+     private int antarcticCachedRegionInsentientCount;
+ 
+     boolean isFarmAiCulledForSlice(int sliceY, int currentTick) {
+-        if (sliceY < 0 || sliceY >= 16 || this.antarcticInsentientSliceCounts == null || this.antarcticSliceAiCulled == null) {
++        if (sliceY < 0 || sliceY >= 16) {
+             return false;
+         }
+         final double ratio = com.destroystokyo.paper.config.toml.modules.optimizations.FarmAiCulling.resumeRatio;
+         final int sliceThreshold = com.destroystokyo.paper.config.toml.modules.optimizations.FarmAiCulling.sliceThreshold;
+         if (sliceThreshold > 0) {
+-            int count = this.antarcticInsentientSliceCounts[sliceY];
+-            if (this.antarcticSliceAiCulled[sliceY]) {
++            int count = this.antarcticInsentientSliceCounts != null ? this.antarcticInsentientSliceCounts[sliceY] : 0;
++            boolean wasCulled = this.antarcticSliceAiCulled != null && this.antarcticSliceAiCulled[sliceY];
++            if (wasCulled) {
+                 if (count <= (int) (sliceThreshold * ratio)) {
+                     this.antarcticSliceAiCulled[sliceY] = false;
++                    wasCulled = false;
+                 }
+             } else if (count >= sliceThreshold) {
++                if (this.antarcticSliceAiCulled == null) {
++                    this.antarcticSliceAiCulled = new boolean[16];
++                }
+                 this.antarcticSliceAiCulled[sliceY] = true;
++                wasCulled = true;
+             }
+-            if (this.antarcticSliceAiCulled[sliceY]) {
++            if (wasCulled) {
+                 return true;
+             }
+         }
+@@ -1109,14 +1116,13 @@ public class Chunk {
+ 
+     private static final ThreadLocal<me.stella.antarctic.spatial.CellDensityScratch> PHYSICS_SCRATCH =
+             ThreadLocal.withInitial(me.stella.antarctic.spatial.CellDensityScratch::new);
+-    private final int[] antarcticPhysicsGuardStamp = new int[16];
++    private int[] antarcticPhysicsGuardStamp;
+     private static int antarcticLastPhysicsWarnTick = Integer.MIN_VALUE;
+ 
+     int scanDenseSliceIfNeeded(int sliceY, int currentTick) {
+         if (!com.destroystokyo.paper.config.toml.modules.optimizations.EntityPhysicsGuard.enabled
+                 || sliceY < 0 || sliceY >= 16
+-                || this.antarcticPhysicsGuardStamp == null
+-                || this.antarcticPhysicsGuardStamp[sliceY] == currentTick) {
++                || (this.antarcticPhysicsGuardStamp != null && this.antarcticPhysicsGuardStamp[sliceY] == currentTick)) {
+             return 0;
+         }
+         List<Entity> slice = this.entitySlices[sliceY];
+@@ -1124,6 +1130,9 @@ public class Chunk {
+         if (size < com.destroystokyo.paper.config.toml.modules.optimizations.EntityPhysicsGuard.sliceCheckThreshold) {
+             return 0;
+         }
++        if (this.antarcticPhysicsGuardStamp == null) {
++            this.antarcticPhysicsGuardStamp = new int[16];
++        }
+         this.antarcticPhysicsGuardStamp[sliceY] = currentTick;
+         me.stella.antarctic.spatial.CellDensityScratch scratch = PHYSICS_SCRATCH.get();
+         int culled = 0;
+diff --git a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
+index 5818f6c..c37130f 100644
+--- a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
++++ b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
+@@ -129,6 +129,38 @@ public class ChunkMemoryAndNibbleParityIntegrityTest {
+         }
+     }
+ 
++    @Test
++    public void testLazyChunkGuardArraysNullWhenIdle() throws Exception {
++        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
++        unsafeField.setAccessible(true);
++        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
++
++        WorldServer ws = (WorldServer) unsafe.allocateInstance(WorldServer.class);
++        Field randField = World.class.getDeclaredField("random");
++        randField.setAccessible(true);
++        randField.set(ws, new Random(1L));
++
++        // Construct via normal Chunk(World, int, int) and verify lazy guard array defaults
++        Chunk c = new Chunk(ws, 0, 0);
++        Field sCounts = Chunk.class.getDeclaredField("antarcticInsentientSliceCounts");
++        Field sCulled = Chunk.class.getDeclaredField("antarcticSliceAiCulled");
++        Field pStamp = Chunk.class.getDeclaredField("antarcticPhysicsGuardStamp");
++        sCounts.setAccessible(true);
++        sCulled.setAccessible(true);
++        pStamp.setAccessible(true);
++
++        assertNull("antarcticInsentientSliceCounts must be lazy-null on empty chunk", sCounts.get(c));
++        assertNull("antarcticSliceAiCulled must be lazy-null on empty chunk", sCulled.get(c));
++        assertNull("antarcticPhysicsGuardStamp must be lazy-null on empty chunk", pStamp.get(c));
++        assertNotNull("Public hardCollidableCounts ABI must stay non-null", c.hardCollidableCounts);
++        assertNotNull("Public itemFrameCounts ABI must stay non-null", c.itemFrameCounts);
++
++        assertFalse(c.isFarmAiCulledForSlice(0, 1));
++        assertEquals(0, c.scanDenseSliceIfNeeded(0, 1));
++        assertNull("Idle slice checks must not allocate guard arrays", sCulled.get(c));
++        assertNull("Idle physics check must not allocate guard arrays", pStamp.get(c));
++    }
++
+     @Test
+     public void testNibbleArrayRejectsInvalidByteLength() {
+         try {
