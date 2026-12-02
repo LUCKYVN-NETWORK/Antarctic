@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 19:38:53 +0700
-Subject: [PATCH 246/247] perf: eliminate heap copies and retained arrays in
+Subject: [PATCH 246/248] perf: eliminate heap copies and retained arrays in
  PacketEncryptionHandler
 
 
 diff --git a/main/java/net/minecraft/server/PacketEncrypter.java b/main/java/net/minecraft/server/PacketEncrypter.java
 new file mode 100644
-index 0000000..9f51fe5
+index 0000000..6255ee9
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PacketEncrypter.java
 @@ -0,0 +1,29 @@
@@ -42,7 +42,7 @@ index 0000000..9f51fe5
 +}
 diff --git a/main/java/net/minecraft/server/PacketEncryptionHandler.java b/main/java/net/minecraft/server/PacketEncryptionHandler.java
 new file mode 100644
-index 0000000..66172e3
+index 0000000..6e5a910
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PacketEncryptionHandler.java
 @@ -0,0 +1,93 @@
