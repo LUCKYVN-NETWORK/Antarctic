@@ -1,0 +1,181 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 30 Nov 2026 10:15:21 +0700
+Subject: [PATCH 227/235] feat: add colored startup banner on server load
+
+
+diff --git a/main/java/net/minecraft/server/AntarcticVersion.java b/main/java/net/minecraft/server/AntarcticVersion.java
+index 73e6ef8..09e0242 100644
+--- a/main/java/net/minecraft/server/AntarcticVersion.java
++++ b/main/java/net/minecraft/server/AntarcticVersion.java
+@@ -16,6 +16,78 @@ public final class AntarcticVersion {
+     /** Java version the fork is modernised to. */
+     public static final int JAVA_VERSION = 21;
+ 
++    private static final String COLOR_AQUA = "§b";
++    private static final String COLOR_LIGHT_PURPLE = "§d";
++    private static final String COLOR_DARK_PURPLE = "§5";
++    private static final String COLOR_RESET = "§r";
++
++    private static final String[] BANNER_ART = {
++        " █████╗ ███╗   ██╗████████╗ █████╗ ██████╗  ██████╗████████╗██╗ ██████╗",
++        "██╔══██╗████╗  ██║╚══██╔══╝██╔══██╗██╔══██╗██╔════╝╚══██╔══╝██║██╔════╝",
++        "███████║██╔██╗ ██║   ██║   ███████║██████╔╝██║        ██║   ██║██║",
++        "██╔══██║██║╚██╗██║   ██║   ██╔══██║██╔══██╗██║        ██║   ██║██║",
++        "██║  ██║██║ ╚████║   ██║   ██║  ██║██║  ██║╚██████╗   ██║   ██║╚██████╗",
++        "╚═╝  ╚═╝╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝   ╚═╝   ╚═╝ ╚═════╝"
++    };
++
++    private static final String[] COLORED_BANNER_ART = buildColoredBannerArt();
++
+     private AntarcticVersion() {
+     }
++
++    private static String[] buildColoredBannerArt() {
++        String[] colored = new String[BANNER_ART.length];
++        int midpoint = BANNER_ART.length / 2;
++        for (int i = 0; i < BANNER_ART.length; i++) {
++            String edgeColor = (i < midpoint) ? COLOR_LIGHT_PURPLE : COLOR_DARK_PURPLE;
++            colored[i] = colorizeArtLine(BANNER_ART[i], edgeColor);
++        }
++        return colored;
++    }
++
++    private static String colorizeArtLine(String line, String edgeColor) {
++        StringBuilder out = new StringBuilder(line.length() + 48);
++        String currentColor = null;
++        for (int i = 0; i < line.length(); i++) {
++            char ch = line.charAt(i);
++            if (ch == ' ') {
++                out.append(ch);
++                continue;
++            }
++            String targetColor = (ch == '█') ? COLOR_AQUA : edgeColor;
++            if (!targetColor.equals(currentColor)) {
++                out.append(targetColor);
++                currentColor = targetColor;
++            }
++            out.append(ch);
++        }
++        if (currentColor != null) {
++            out.append(COLOR_RESET);
++        }
++        return out.toString();
++    }
++
++    /**
++     * Returns the lines of the Antarctic startup banner using the current JVM version.
++     * Uses Minecraft section-sign color codes rendered by Log4j's {@code %minecraftFormatting}
++     * converter on ANSI terminals and stripped automatically from {@code logs/latest.log}.
++     */
++    public static String[] getStartupBanner() {
++        return getStartupBanner(System.getProperty("java.version", String.valueOf(JAVA_VERSION)));
++    }
++
++    /**
++     * Returns the lines of the Antarctic startup banner with an explicit Java runtime version.
++     */
++    public static String[] getStartupBanner(String runtimeJavaVersion) {
++        String javaVer = (runtimeJavaVersion == null || runtimeJavaVersion.isEmpty())
++            ? String.valueOf(JAVA_VERSION)
++            : runtimeJavaVersion;
++        String[] lines = new String[COLORED_BANNER_ART.length + 1];
++        System.arraycopy(COLORED_BANNER_ART, 0, lines, 0, COLORED_BANNER_ART.length);
++        lines[COLORED_BANNER_ART.length] = "  " + COLOR_AQUA + NAME
++            + " " + COLOR_LIGHT_PURPLE + "| " + COLOR_AQUA + "Paper " + MINECRAFT_VERSION
++            + " " + COLOR_DARK_PURPLE + "| " + COLOR_AQUA + "Java " + javaVer + COLOR_RESET;
++        return lines;
++    }
+ }
+diff --git a/main/java/net/minecraft/server/DedicatedServer.java b/main/java/net/minecraft/server/DedicatedServer.java
+index f39a13a..4bdfa93 100644
+--- a/main/java/net/minecraft/server/DedicatedServer.java
++++ b/main/java/net/minecraft/server/DedicatedServer.java
+@@ -133,6 +133,11 @@ public class DedicatedServer extends MinecraftServer implements IMinecraftServer
+ 
+         thread.setDaemon(true);
+         thread.start();
++        // Antarctic start - startup banner
++        for (String bannerLine : AntarcticVersion.getStartupBanner()) {
++            DedicatedServer.LOGGER.info(bannerLine);
++        }
++        // Antarctic end
+         DedicatedServer.LOGGER.info("Starting minecraft server version 1.12.2");
+         if (Runtime.getRuntime().maxMemory() / 1024L / 1024L < 512L) {
+             DedicatedServer.LOGGER.warn("To start the server with more ram, launch it as \"java -Xmx1024M -Xms1024M -jar minecraft_server.jar\"");
+diff --git a/test/java/net/minecraft/server/AntarcticStartupBannerTest.java b/test/java/net/minecraft/server/AntarcticStartupBannerTest.java
+new file mode 100644
+index 0000000..0e6b357
+--- /dev/null
++++ b/test/java/net/minecraft/server/AntarcticStartupBannerTest.java
+@@ -0,0 +1,70 @@
++package net.minecraft.server;
++
++import org.junit.Test;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNotSame;
++import static org.junit.Assert.assertTrue;
++
++public class AntarcticStartupBannerTest {
++
++    private static String stripColorCodes(String input) {
++        return input.replaceAll("§[0-9a-fA-Fk-oK-OrR]", "");
++    }
++
++    @Test
++    public void testBannerContainsArtAndMetadata() {
++        String[] banner = AntarcticVersion.getStartupBanner("21.0.5");
++        assertEquals(7, banner.length);
++        for (String line : banner) {
++            assertFalse("Banner line should not be empty", line.trim().isEmpty());
++            assertTrue("Banner line should end with reset code", line.endsWith("§r"));
++        }
++        assertEquals("  Antarctic | Paper 1.12.2 | Java 21.0.5", stripColorCodes(banner[banner.length - 1]));
++    }
++
++    @Test
++    public void testBannerColorsAquaWithPurpleEdges() {
++        String[] banner = AntarcticVersion.getStartupBanner("21.0.5");
++        // Upper rows: aqua blocks + light purple shadow edges
++        assertTrue("Top row should contain aqua blocks", banner[0].contains("§b█"));
++        assertTrue("Top row should tint edges light purple", banner[0].contains("§d╗"));
++        // Lower rows: aqua blocks + dark purple shadow edges
++        assertTrue("Lower row should contain aqua blocks", banner[4].contains("§b█"));
++        assertTrue("Lower row should tint edges dark purple", banner[4].contains("§5║"));
++        assertTrue("Bottom shadow row should be dark purple", banner[5].contains("§5╚═╝"));
++        // Stripped art preserves exact visual glyphs
++        assertEquals(
++            " █████╗ ███╗   ██╗████████╗ █████╗ ██████╗  ██████╗████████╗██╗ ██████╗",
++            stripColorCodes(banner[0])
++        );
++    }
++
++    @Test
++    public void testBannerFallsBackOnNullOrEmptyJavaVersion() {
++        String expectedFooter = "  Antarctic | Paper 1.12.2 | Java " + AntarcticVersion.JAVA_VERSION;
++        String[] nullBanner = AntarcticVersion.getStartupBanner(null);
++        String[] emptyBanner = AntarcticVersion.getStartupBanner("");
++        assertEquals(expectedFooter, stripColorCodes(nullBanner[nullBanner.length - 1]));
++        assertEquals(expectedFooter, stripColorCodes(emptyBanner[emptyBanner.length - 1]));
++    }
++
++    @Test
++    public void testBannerUsesRuntimeSystemPropertyByDefault() {
++        String expected = System.getProperty("java.version", String.valueOf(AntarcticVersion.JAVA_VERSION));
++        String[] banner = AntarcticVersion.getStartupBanner();
++        assertEquals(7, banner.length);
++        assertTrue(stripColorCodes(banner[banner.length - 1]).endsWith("Java " + expected));
++    }
++
++    @Test
++    public void testBannerReturnsDefensiveCopy() {
++        String[] first = AntarcticVersion.getStartupBanner("21");
++        String originalFirstLine = first[0];
++        first[0] = "mutated";
++        String[] second = AntarcticVersion.getStartupBanner("21");
++        assertNotSame(first, second);
++        assertEquals(originalFirstLine, second[0]);
++    }
++}
