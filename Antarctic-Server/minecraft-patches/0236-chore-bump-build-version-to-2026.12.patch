@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 11:28:21 +0700
+Subject: [PATCH 236/236] chore: bump build version to 2026.12
+
+
+diff --git a/main/java/net/minecraft/server/AntarcticVersion.java b/main/java/net/minecraft/server/AntarcticVersion.java
+index 09e0242..b3f588f 100644
+--- a/main/java/net/minecraft/server/AntarcticVersion.java
++++ b/main/java/net/minecraft/server/AntarcticVersion.java
+@@ -15,6 +15,8 @@ public final class AntarcticVersion {
+     public static final String MINECRAFT_VERSION = "1.12.2";
+     /** Java version the fork is modernised to. */
+     public static final int JAVA_VERSION = 21;
++    /** Release build identifier (YYYY.MM). */
++    public static final String BUILD_VERSION = "2026.12";
+ 
+     private static final String COLOR_AQUA = "§b";
+     private static final String COLOR_LIGHT_PURPLE = "§d";
+diff --git a/test/java/net/minecraft/server/AntarcticStartupBannerTest.java b/test/java/net/minecraft/server/AntarcticStartupBannerTest.java
+index 0e6b357..8211632 100644
+--- a/test/java/net/minecraft/server/AntarcticStartupBannerTest.java
++++ b/test/java/net/minecraft/server/AntarcticStartupBannerTest.java
+@@ -22,6 +22,8 @@ public class AntarcticStartupBannerTest {
+             assertTrue("Banner line should end with reset code", line.endsWith("§r"));
+         }
+         assertEquals("  Antarctic | Paper 1.12.2 | Java 21.0.5", stripColorCodes(banner[banner.length - 1]));
++        assertEquals("2026.12", AntarcticVersion.BUILD_VERSION);
++        assertEquals("2026.12", com.destroystokyo.paper.Antarctic.BUILD_VERSION);
+     }
+ 
+     @Test

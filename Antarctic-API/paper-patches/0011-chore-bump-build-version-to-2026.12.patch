@@ -1,0 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 11:28:21 +0700
+Subject: [PATCH 11/11] chore: bump build version to 2026.12
+
+
+diff --git a/main/java/com/destroystokyo/paper/Antarctic.java b/main/java/com/destroystokyo/paper/Antarctic.java
+index 379f283..3918197 100644
+--- a/main/java/com/destroystokyo/paper/Antarctic.java
++++ b/main/java/com/destroystokyo/paper/Antarctic.java
+@@ -17,6 +17,8 @@ public final class Antarctic {
+     public static final String MINECRAFT_VERSION = "1.12.2";
+     /** Java version the fork is modernised to. */
+     public static final int JAVA_VERSION = 21;
++    /** Release build identifier (YYYY.MM). */
++    public static final String BUILD_VERSION = "2026.12";
+ 
+     private Antarctic() {
+     }

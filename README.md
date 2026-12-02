@@ -132,7 +132,7 @@ cd Antarctic
 ./gradlew buildServerJar
 ```
 
-The runnable server archive is emitted to `Antarctic-Server/build/libs/Antarctic-b<year>.<month>.jar` (stamped with the build date, e.g. `Antarctic-b2026.11.jar`).
+The runnable server archive is emitted to `Antarctic-Server/build/libs/Antarctic-b<year>.<month>.jar` (stamped with the build version, e.g. `Antarctic-b2026.12.jar`).
 
 <details>
 <summary><strong>Contributor Patch Workflow</strong></summary>
