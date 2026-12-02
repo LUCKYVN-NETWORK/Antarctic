@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 30 Nov 2026 10:15:21 +0700
-Subject: [PATCH 227/235] feat: add colored startup banner on server load
+Subject: [PATCH 227/236] feat: add colored startup banner on server load
 
 
 diff --git a/main/java/net/minecraft/server/AntarcticVersion.java b/main/java/net/minecraft/server/AntarcticVersion.java
