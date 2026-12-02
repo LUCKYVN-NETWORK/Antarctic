@@ -1,0 +1,210 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 10:52:03 +0700
+Subject: [PATCH 234/235] perf: back RegionFile sector allocation with BitSet
+ preserving List view
+
+
+diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
+index f25f216..9674e12 100644
+--- a/main/java/net/minecraft/server/RegionFile.java
++++ b/main/java/net/minecraft/server/RegionFile.java
+@@ -14,7 +14,10 @@ import java.io.IOException;
+ import java.io.RandomAccessFile;
+ import java.nio.ByteBuffer;
+ import java.nio.IntBuffer;
++import java.util.AbstractList;
++import java.util.BitSet;
+ import java.util.List;
++import java.util.RandomAccess;
+ import java.util.zip.DeflaterOutputStream;
+ import java.util.zip.GZIPInputStream;
+ import java.util.zip.InflaterInputStream;
+@@ -32,8 +35,52 @@ public class RegionFile {
+     private RandomAccessFile c;private RandomAccessFile getDataFile() { return c; } // Paper - OBFHELPER
+     private final int[] d = new int[1024];private int[] offsets = d; // Paper - OBFHELPER
+     private final int[] e = new int[1024];private int[] timestamps = e; // Paper - OBFHELPER
+-    private List<Boolean> f;
++    private BitSet sectorFreeBits; // Antarctic - 1 bit per sector instead of boxed ArrayList<Boolean>
++    private int sectorCount;
++    private List<Boolean> f; // Antarctic - preserved live List<Boolean> view over sectorFreeBits
+     private int g;
++
++    private final class SectorFreeListView extends AbstractList<Boolean> implements RandomAccess {
++        @Override
++        public int size() {
++            return RegionFile.this.sectorCount;
++        }
++
++        @Override
++        public Boolean get(int index) {
++            if (index < 0 || index >= RegionFile.this.sectorCount) {
++                throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + RegionFile.this.sectorCount);
++            }
++            return Boolean.valueOf(RegionFile.this.sectorFreeBits.get(index));
++        }
++
++        @Override
++        public Boolean set(int index, Boolean element) {
++            if (index < 0 || index >= RegionFile.this.sectorCount) {
++                throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + RegionFile.this.sectorCount);
++            }
++            boolean prev = RegionFile.this.sectorFreeBits.get(index);
++            RegionFile.this.sectorFreeBits.set(index, element.booleanValue());
++            return Boolean.valueOf(prev);
++        }
++
++        @Override
++        public boolean add(Boolean element) {
++            RegionFile.this.sectorFreeBits.set(RegionFile.this.sectorCount++, element.booleanValue());
++            return true;
++        }
++
++        @Override
++        public int indexOf(Object o) {
++            if (!(o instanceof Boolean)) {
++                return -1;
++            }
++            int idx = ((Boolean) o).booleanValue()
++                    ? RegionFile.this.sectorFreeBits.nextSetBit(0)
++                    : RegionFile.this.sectorFreeBits.nextClearBit(0);
++            return (idx >= 0 && idx < RegionFile.this.sectorCount) ? idx : -1;
++        }
++    }
+     private long h;
+     // Antarctic start - ref-counted eviction so concurrent I/O cannot hit closed handles
+     private int activeRefs = 0;
+@@ -109,16 +156,14 @@ public class RegionFile {
+             }
+ 
+             i = (int) this.c.length() / 4096;
+-            this.f = Lists.newArrayListWithCapacity(i);
+-
+-            int j;
+-
+-            for (j = 0; j < i; ++j) {
+-                this.f.add(Boolean.valueOf(true));
++            this.sectorCount = i;
++            this.sectorFreeBits = new BitSet(i);
++            if (i > 2) {
++                this.sectorFreeBits.set(2, i);
+             }
++            this.f = new SectorFreeListView();
+ 
+-            this.f.set(0, Boolean.valueOf(false));
+-            this.f.set(1, Boolean.valueOf(false));
++            int j;
+             this.c.seek(0L);
+ 
+             int k;
+@@ -138,18 +183,15 @@ public class RegionFile {
+                 // Spigot start
+                 int length = k & 255;
+                 if (length == 255) {
+-                    if ((k >> 8) <= this.f.size()) {
++                    if ((k >> 8) <= this.sectorCount) {
+                          // We're maxed out, so we need to read the proper length from the section
+                         this.c.seek((k >> 8) * 4096);
+                         length = (this.c.readInt() + 4) / 4096 + 1;
+                         this.c.seek(j * 4 + 4); // Go back to where we were
+                     }
+                 }
+-                if (k > 0 && (k >> 8) > 1 && (k >> 8) + (length) <= this.f.size()) { // Paper >= 1 as 0/1 are the headers, and negative isnt valid
+-                    for (int l = 0; l < (length); ++l) {
+-                        // Spigot end
+-                        this.f.set((k >> 8) + l, Boolean.valueOf(false));
+-                    }
++                if (k > 0 && (k >> 8) > 1 && (k >> 8) + (length) <= this.sectorCount) { // Paper >= 1 as 0/1 are the headers, and negative isnt valid
++                    this.sectorFreeBits.clear((k >> 8), (k >> 8) + length);
+                 }
+                 // Spigot start
+                 else if (k != 0) { // Paper
+@@ -190,7 +232,7 @@ public class RegionFile {
+                     }
+                     // Spigot end
+ 
+-                    if (l + i1 > this.f.size()) {
++                    if (l + i1 > this.sectorCount) {
+                         return null;
+                     } else {
+                         this.c.seek((long) (l * 4096));
+@@ -265,23 +307,23 @@ public class RegionFile {
+             } else {
+                 int l1;
+ 
+-                for (l1 = 0; l1 < j1; ++l1) {
+-                    this.f.set(i1 + l1, Boolean.valueOf(true));
++                if (j1 > 0) {
++                    this.sectorFreeBits.set(i1, i1 + j1);
+                 }
+ 
+-                l1 = this.f.indexOf(Boolean.valueOf(true));
++                l1 = this.sectorFreeBits.nextSetBit(0);
+                 int i2 = 0;
+                 int j2;
+ 
+-                if (l1 != -1) {
+-                    for (j2 = l1; j2 < this.f.size(); ++j2) {
++                if (l1 != -1 && l1 < this.sectorCount) {
++                    for (j2 = l1; j2 < this.sectorCount; ++j2) {
+                         if (i2 != 0) {
+-                            if (((Boolean) this.f.get(j2)).booleanValue()) {
++                            if (this.sectorFreeBits.get(j2)) {
+                                 ++i2;
+                             } else {
+                                 i2 = 0;
+                             }
+-                        } else if (((Boolean) this.f.get(j2)).booleanValue()) {
++                        } else if (this.sectorFreeBits.get(j2)) {
+                             l1 = j2;
+                             i2 = 1;
+                         }
+@@ -296,18 +338,16 @@ public class RegionFile {
+                     i1 = l1;
+                     this.a(i, j, l1 << 8 | (k1 > 255 ? 255 : k1)); // Spigot
+ 
+-                    for (j2 = 0; j2 < k1; ++j2) {
+-                        this.f.set(i1 + j2, Boolean.valueOf(false));
+-                    }
++                    this.sectorFreeBits.clear(i1, i1 + k1);
+ 
+                     this.a(i1, abyte, k);
+                 } else {
+                     this.c.seek(this.c.length());
+-                    i1 = this.f.size();
++                    i1 = this.sectorCount;
+ 
+                     for (j2 = 0; j2 < k1; ++j2) {
+                         this.c.write(RegionFile.a);
+-                        this.f.add(Boolean.valueOf(false));
++                        this.sectorCount++;
+                     }
+ 
+                     this.g += 4096 * k1;
+diff --git a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
+index c37130f..cc8c7b5 100644
+--- a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
++++ b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
+@@ -246,9 +246,13 @@ public class ChunkMemoryAndNibbleParityIntegrityTest {
+         try {
+             rf = new RegionFile(regionPath);
+             List<Boolean> sectors = (List<Boolean>) sectorListField.get(rf);
++            assertNotNull("RegionFile.f List<Boolean> view must remain non-null", sectors);
++            assertFalse("RegionFile.f should be backed by BitSet view, not ArrayList",
++                    sectors instanceof java.util.ArrayList);
+             assertTrue("RegionFile must reserve at least 2 header sectors", sectors.size() >= 2);
+             assertEquals(Boolean.FALSE, sectors.get(0));
+             assertEquals(Boolean.FALSE, sectors.get(1));
++            assertEquals(0, sectors.indexOf(Boolean.FALSE));
+ 
+             writeChunkPayload(rf, 0, 0, smallPayload);
+             writeChunkPayload(rf, 1, 0, largePayload);
+@@ -259,6 +263,8 @@ public class ChunkMemoryAndNibbleParityIntegrityTest {
+ 
+             assertEquals(Boolean.FALSE, sectors.get(0));
+             assertEquals(Boolean.FALSE, sectors.get(1));
++            assertTrue("Shrunk/relocated sectors must expose free sectors via List.indexOf(true)",
++                    sectors.indexOf(Boolean.TRUE) >= 2);
+             assertTrue(sectors.size() >= 5);
+ 
+             rf.c();
