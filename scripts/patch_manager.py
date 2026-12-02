@@ -58,13 +58,18 @@ def apply():
         key=lambda p: p.name
     )
 
+    def apply_batches(work_tree, patches, batch_size=64):
+        for i in range(0, len(patches), batch_size):
+            batch = patches[i:i + batch_size]
+            git(work_tree, ["-c", "commit.gpgsign=false", "am", "--3way"] + [str(p) for p in batch], check=True)
+
     git(api_src, ["reset", "--hard", "antarctic-upstream"], check=True)
     if api_list:
-        git(api_src, ["-c", "commit.gpgsign=false", "am", "--3way"] + [str(p) for p in api_list], check=True)
+        apply_batches(api_src, api_list)
 
     git(server_src, ["reset", "--hard", "antarctic-upstream"], check=True)
     if server_list:
-        git(server_src, ["-c", "commit.gpgsign=false", "am", "--3way"] + [str(p) for p in server_list], check=True)
+        apply_batches(server_src, server_list)
     print("Patches applied successfully.")
 
 def rebuild():
