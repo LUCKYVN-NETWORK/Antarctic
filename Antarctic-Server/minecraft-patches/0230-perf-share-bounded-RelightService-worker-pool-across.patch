@@ -1,0 +1,216 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 10:39:35 +0700
+Subject: [PATCH 230/235] perf: share bounded RelightService worker pool across
+ worlds
+
+
+diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
+index 28abd5d..d238c7f 100644
+--- a/main/java/net/minecraft/server/MinecraftServer.java
++++ b/main/java/net/minecraft/server/MinecraftServer.java
+@@ -524,6 +524,7 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+                     worldserver.shutdownRelightService();
+                 }
+             }
++            RelightService.shutdownSharedPool();
+ 
+             /* CraftBukkit start - Handled in saveChunks
+             for (j = 0; j < i; ++j) {
+diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
+index 2e45a99..7ad604d 100644
+--- a/main/java/net/minecraft/server/RelightService.java
++++ b/main/java/net/minecraft/server/RelightService.java
+@@ -13,8 +13,9 @@ import java.util.List;
+ import java.util.concurrent.CompletableFuture;
+ import java.util.concurrent.ConcurrentLinkedQueue;
+ import java.util.concurrent.ExecutorService;
+-import java.util.concurrent.Executors;
++import java.util.concurrent.LinkedBlockingQueue;
+ import java.util.concurrent.ThreadFactory;
++import java.util.concurrent.ThreadPoolExecutor;
+ import java.util.concurrent.TimeUnit;
+ import java.util.concurrent.atomic.AtomicInteger;
+ import me.stella.antarctic.light.HeightMaps;
+@@ -46,12 +47,58 @@ public final class RelightService {
+     private static final int MAX_BORDER_REPAIR_ATTEMPTS = 3;
+     private static final int MAX_BORDER_REPAIRS_PER_VERIFY = 512;
+ 
++    // Antarctic start - share bounded daemon worker pool and scratch across all Multiverse worlds
++    private static final Object SHARED_POOL_LOCK = new Object();
++    private static final AtomicInteger SHARED_THREAD_COUNTER = new AtomicInteger(1);
++    private static final ThreadLocal<LightEngine.Scratch> WORKER_SCRATCH = ThreadLocal.withInitial(LightEngine.Scratch::new);
++    private static volatile ThreadPoolExecutor sharedWorkers;
++
++    static ExecutorService getSharedWorkers() {
++        ThreadPoolExecutor exec = sharedWorkers;
++        if (exec != null && !exec.isShutdown()) {
++            return exec;
++        }
++        synchronized (SHARED_POOL_LOCK) {
++            exec = sharedWorkers;
++            if (exec == null || exec.isShutdown()) {
++                int configured = Lighting.asyncRelightThreads;
++                int size = configured > 0 ? configured : Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
++                ThreadFactory factory = new ThreadFactory() {
++                    @Override
++                    public Thread newThread(Runnable r) {
++                        Thread t = new Thread(r, "Antarctic-Relight-" + SHARED_THREAD_COUNTER.getAndIncrement());
++                        t.setDaemon(true);
++                        return t;
++                    }
++                };
++                exec = new ThreadPoolExecutor(size, size, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(), factory);
++                exec.allowCoreThreadTimeOut(true);
++                sharedWorkers = exec;
++            }
++            return exec;
++        }
++    }
++
++    public static void shutdownSharedPool() {
++        synchronized (SHARED_POOL_LOCK) {
++            ThreadPoolExecutor exec = sharedWorkers;
++            if (exec != null) {
++                exec.shutdownNow();
++                try {
++                    exec.awaitTermination(2L, TimeUnit.SECONDS);
++                } catch (InterruptedException e) {
++                    Thread.currentThread().interrupt();
++                }
++                sharedWorkers = null;
++            }
++        }
++    }
++    // Antarctic end
++
+     private final WorldServer world;
+     private final LightEngine engine = new LightEngine();
+     private final LightEngine.Scratch mainThreadScratch = new LightEngine.Scratch();
+-    private final ThreadLocal<LightEngine.Scratch> workerScratch = ThreadLocal.withInitial(LightEngine.Scratch::new);
+     private final int poolSize;
+-    private final ExecutorService workers;
+ 
+     private final ArrayDeque<PendingTile> queuedTiles = new ArrayDeque<>();
+     private final ConcurrentLinkedQueue<TileResult> completedQueue = new ConcurrentLinkedQueue<>();
+@@ -64,7 +111,7 @@ public final class RelightService {
+     private long nextSeq = 1L;
+     private long nextApplySeq = 1L;
+     private int inFlightTiles = 0;
+-    private boolean shutdown = false;
++    private volatile boolean shutdown = false;
+ 
+     public RelightService(WorldServer world) {
+         this.world = world;
+@@ -73,16 +120,6 @@ public final class RelightService {
+         this.nonConvergedAttempts.defaultReturnValue(0);
+         int configured = Lighting.asyncRelightThreads;
+         this.poolSize = configured > 0 ? configured : Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+-        final String worldName = world.worldData != null && world.worldData.getName() != null ? world.worldData.getName() : "world";
+-        final AtomicInteger counter = new AtomicInteger(1);
+-        this.workers = Executors.newFixedThreadPool(this.poolSize, new ThreadFactory() {
+-            @Override
+-            public Thread newThread(Runnable r) {
+-                Thread t = new Thread(r, "Antarctic-Relight-" + worldName + "-" + counter.getAndIncrement());
+-                t.setDaemon(true);
+-                return t;
+-            }
+-        });
+     }
+ 
+     /**
+@@ -178,15 +215,20 @@ public final class RelightService {
+                 continue;
+             }
+             this.inFlightTiles++;
+-            this.workers.execute(() -> {
++            getSharedWorkers().execute(() -> {
++                if (this.shutdown) {
++                    return;
++                }
+                 LightResult result = null;
+                 Throwable error = null;
+                 try {
+-                    result = this.engine.relight(snapshot.region, this.workerScratch.get());
++                    result = this.engine.relight(snapshot.region, WORKER_SCRATCH.get());
+                 } catch (Throwable t) {
+                     error = t;
+                 }
+-                this.completedQueue.add(new TileResult(tile, snapshot, result, error));
++                if (!this.shutdown) {
++                    this.completedQueue.add(new TileResult(tile, snapshot, result, error));
++                }
+             });
+         }
+     }
+@@ -613,12 +655,6 @@ public final class RelightService {
+ 
+     public void shutdown() {
+         this.shutdown = true;
+-        this.workers.shutdownNow();
+-        try {
+-            this.workers.awaitTermination(2L, TimeUnit.SECONDS);
+-        } catch (InterruptedException e) {
+-            Thread.currentThread().interrupt();
+-        }
+         for (RequestState state : this.activeRequests) {
+             if (!state.future.isDone()) {
+                 state.future.cancel(false);
+@@ -631,6 +667,7 @@ public final class RelightService {
+         this.pendingChunkCounts.clear();
+         this.latestSnapshottedSeq.clear();
+         this.nonConvergedAttempts.clear();
++        this.inFlightTiles = 0;
+     }
+ 
+     // ----------------------------------------------------------------------------- internal state records
+diff --git a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
+index 86ad599..484b094 100644
+--- a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
++++ b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
+@@ -276,6 +276,45 @@ public class ChunkSustenanceAndLifecycleIntegrityTest {
+         }
+     }
+ 
++    @Test
++    public void testRelightServiceSharedPoolBoundsThreadsAcross30Worlds() throws Exception {
++        AsyncCatcher.enabled = false;
++        List<RelightService> services = new ArrayList<>(30);
++        try {
++            for (int i = 0; i < 30; i++) {
++                services.add(new RelightService(createMinimalWorld("shared_world_" + i)));
++            }
++            int expectedMax = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
++            java.util.concurrent.ExecutorService shared = RelightService.getSharedWorkers();
++            for (int i = 0; i < 30 * expectedMax; i++) {
++                shared.submit(() -> {});
++            }
++            Thread.sleep(100L);
++
++            int relightThreads = 0;
++            for (Thread t : Thread.getAllStackTraces().keySet()) {
++                if (t.isAlive() && t.getName().startsWith("Antarctic-Relight-")) {
++                    relightThreads++;
++                }
++            }
++            assertTrue("Expected <= " + expectedMax + " shared relight threads across 30 worlds, got " + relightThreads,
++                    relightThreads <= expectedMax);
++
++            // Shutting down 29 worlds must leave the 30th operational
++            for (int i = 0; i < 29; i++) {
++                services.get(i).shutdown();
++            }
++            CompletableFuture<Integer> lastFuture = services.get(29).submit(new long[] { ChunkCoordIntPair.a(9, 9) });
++            assertFalse(lastFuture.isDone());
++            assertTrue(services.get(29).pendingTileCount() > 0);
++        } finally {
++            for (RelightService svc : services) {
++                svc.shutdown();
++            }
++            RelightService.shutdownSharedPool();
++        }
++    }
++
+     @Test
+     public void testChunkMapTrimPreservesAllEntriesAndLastChunkCache() throws Exception {
+         WorldServer ws = (WorldServer) UNSAFE.allocateInstance(WorldServer.class);
