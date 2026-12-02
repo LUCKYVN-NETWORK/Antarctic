@@ -1,0 +1,411 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 10:37:26 +0700
+Subject: [PATCH 229/235] fix: allow chunk unloading for DisableWorldDataSaving
+ worlds
+
+
+diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
+index 4635938..c1c62b9 100644
+--- a/main/java/net/minecraft/server/ChunkProviderServer.java
++++ b/main/java/net/minecraft/server/ChunkProviderServer.java
+@@ -661,7 +661,10 @@ public class ChunkProviderServer implements IChunkProvider {
+     private static final double UNLOAD_QUEUE_RESIZE_FACTOR = 0.96;
+ 
+     public boolean unloadChunks() {
+-        if (!this.world.savingDisabled) {
++        final boolean dataSavingDisabled = this.world.worldData != null
++                && com.destroystokyo.paper.config.toml.modules.misc.DisableWorldDataSaving.isDisabled(this.world.worldData.getName());
++        if (!this.world.savingDisabled || dataSavingDisabled) {
++            final boolean saveOnUnload = !this.world.savingDisabled && !dataSavingDisabled;
+             if (!this.antarcticUnloadQueue.isEmpty()) {
+                 // Spigot start
+                 org.spigotmc.SlackActivityAccountant activityAccountant = this.world.getMinecraftServer().slackActivityAccountant;
+@@ -679,7 +682,7 @@ public class ChunkProviderServer implements IChunkProvider {
+                     if (chunk != null && chunk.d) {
+                         // CraftBukkit start - move unload logic to own method
+                         chunk.setShouldUnload(false); // Paper
+-                        if (!unloadChunk(chunk, true)) {
++                        if (!unloadChunk(chunk, saveOnUnload)) {
+                             continue;
+                         }
+                         // CraftBukkit end
+@@ -717,7 +720,9 @@ public class ChunkProviderServer implements IChunkProvider {
+             // Antarctic end
+             // Paper end
+ 
+-            this.chunkLoader.b();
++            if (saveOnUnload && this.chunkLoader != null) {
++                this.chunkLoader.b();
++            }
+         }
+ 
+         return false;
+diff --git a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
+new file mode 100644
+index 0000000..86ad599
+--- /dev/null
++++ b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
+@@ -0,0 +1,362 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.config.toml.modules.misc.DisableWorldDataSaving;
++import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
++import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
++import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.atomic.AtomicInteger;
++import me.stella.antarctic.collection.PendingLightRegistry;
++import org.bukkit.craftbukkit.CraftServer;
++import org.bukkit.event.EventPriority;
++import org.bukkit.event.Listener;
++import org.bukkit.event.world.ChunkUnloadEvent;
++import org.bukkit.plugin.Plugin;
++import org.bukkit.plugin.RegisteredListener;
++import org.bukkit.plugin.SimplePluginManager;
++import org.junit.After;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import org.spigotmc.AsyncCatcher;
++import org.spigotmc.SlackActivityAccountant;
++import sun.misc.Unsafe;
++
++import static org.junit.Assert.*;
++
++/**
++ * Staged logical integrity tests for Batch H2 (fastutil audit) and Batch I
++ * (Multiverse chunk sustenance, DisableWorldDataSaving unload parity,
++ * RelightService shared pool isolation, and ChunkProviderServer map trimming).
++ */
++public class ChunkSustenanceAndLifecycleIntegrityTest {
++
++    private static Unsafe UNSAFE;
++    private final List<String> prevDisabledWorlds = new ArrayList<>(DisableWorldDataSaving.worlds);
++    private final boolean prevAsyncCatcher = AsyncCatcher.enabled;
++
++    @BeforeClass
++    public static void init() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        UNSAFE = (Unsafe) f.get(null);
++    }
++
++    @After
++    public void restoreState() {
++        AsyncCatcher.enabled = prevAsyncCatcher;
++        DisableWorldDataSaving.worlds = new ArrayList<>(prevDisabledWorlds);
++        new DisableWorldDataSaving().onLoaded(null);
++    }
++
++    @Test
++    public void testVanillaSaveOffBlocksChunkUnloadParity() throws Exception {
++        DisableWorldDataSaving.worlds = Collections.emptyList();
++        new DisableWorldDataSaving().onLoaded(null);
++
++        WorldServer ws = (WorldServer) UNSAFE.allocateInstance(WorldServer.class);
++        WorldData wd = new WorldData() {};
++        wd.a("world_backup_test");
++        Field wdField = World.class.getDeclaredField("worldData");
++        wdField.setAccessible(true);
++        wdField.set(ws, wd);
++        ws.savingDisabled = true; // vanilla /save-off backup safety mode
++
++        ChunkProviderServer cps = new ChunkProviderServer(ws, null, null);
++        Chunk chunk = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++        long key = ChunkCoordIntPair.a(2, 3);
++        chunk.chunkKey = key;
++        chunk.d = true;
++        cps.chunks.put(key, chunk);
++        cps.unloadQueue.add(key);
++
++        cps.unloadChunks();
++
++        assertTrue("Vanilla /save-off must keep chunk loaded in ChunkProviderServer.chunks",
++                cps.chunks.containsKey(key));
++        assertTrue("Vanilla /save-off must keep pending unloadQueue intact",
++                cps.unloadQueue.contains(key));
++    }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testDisableWorldDataSavingUnloadsChunksWithoutSaving() throws Exception {
++        DisableWorldDataSaving.worlds = List.of("lobby_nosave_test");
++        new DisableWorldDataSaving().onLoaded(null);
++
++        WorldServer ws = createMinimalWorld("lobby_nosave_test");
++        ws.save(true, null);
++        assertTrue("DisableWorldDataSaving must mark savingDisabled=true", ws.savingDisabled);
++
++        MinecraftServer mcServer = (MinecraftServer) UNSAFE.allocateInstance(DedicatedServer.class);
++        Field saaField = MinecraftServer.class.getDeclaredField("slackActivityAccountant");
++        saaField.setAccessible(true);
++        saaField.set(mcServer, new SlackActivityAccountant());
++        Field mcServerField = WorldServer.class.getDeclaredField("server");
++        mcServerField.setAccessible(true);
++        mcServerField.set(ws, mcServer);
++
++        AtomicInteger unloadEvents = new AtomicInteger();
++        AtomicInteger saveTrueEvents = new AtomicInteger();
++        CraftServer craftServer = (CraftServer) UNSAFE.allocateInstance(CraftServer.class);
++        SimplePluginManager spm = new SimplePluginManager(craftServer, null);
++        Field pmField = CraftServer.class.getDeclaredField("pluginManager");
++        pmField.setAccessible(true);
++        pmField.set(craftServer, spm);
++
++        Plugin dummyPlugin = (Plugin) java.lang.reflect.Proxy.newProxyInstance(
++                Plugin.class.getClassLoader(),
++                new Class<?>[] { Plugin.class },
++                (p, m, a) -> {
++                    if ("isEnabled".equals(m.getName())) return Boolean.TRUE;
++                    if ("getName".equals(m.getName())) return "TestPlugin";
++                    return null;
++                });
++        RegisteredListener listener = new RegisteredListener(
++                new Listener() {},
++                (l, event) -> {
++                    if (event instanceof ChunkUnloadEvent evt) {
++                        unloadEvents.incrementAndGet();
++                        if (evt.isSaveChunk()) {
++                            saveTrueEvents.incrementAndGet();
++                        }
++                    }
++                },
++                EventPriority.NORMAL,
++                dummyPlugin,
++                false);
++        ChunkUnloadEvent.getHandlerList().register(listener);
++        Field bukkitServerField = org.bukkit.Bukkit.class.getDeclaredField("server");
++        bukkitServerField.setAccessible(true);
++        Object prevBukkitServer = bukkitServerField.get(null);
++        bukkitServerField.set(null, craftServer);
++        try {
++
++        Field plField = World.class.getDeclaredField("pendingLight");
++        plField.setAccessible(true);
++        plField.set(ws, new PendingLightRegistry(16));
++
++        Field paperConfigField = World.class.getDeclaredField("paperConfig");
++        paperConfigField.setAccessible(true);
++        com.destroystokyo.paper.PaperWorldConfig pwc = (com.destroystokyo.paper.PaperWorldConfig)
++                UNSAFE.allocateInstance(com.destroystokyo.paper.PaperWorldConfig.class);
++        pwc.delayChunkUnloadsBy = 0L;
++        paperConfigField.set(ws, pwc);
++
++        ChunkProviderServer cps = ws.getChunkProviderServer();
++        Field worldField = Chunk.class.getDeclaredField("world");
++        worldField.setAccessible(true);
++        Field slicesField = Chunk.class.getDeclaredField("entitySlices");
++        slicesField.setAccessible(true);
++        Field tilesField = Chunk.class.getDeclaredField("tileEntities");
++        tilesField.setAccessible(true);
++        Field lqField = Chunk.class.getDeclaredField("lightingQueue");
++        lqField.setAccessible(true);
++        Field ecField = Chunk.class.getDeclaredField("entityCount");
++        ecField.setAccessible(true);
++        Field ccField = Chunk.class.getDeclaredField("antarcticCreatureCounts");
++        ccField.setAccessible(true);
++
++        for (int i = 0; i < 200; i++) {
++            Chunk c = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++            c.chunkKey = ChunkCoordIntPair.a(i, 0);
++            c.d = true;
++            worldField.set(c, ws);
++            c.bukkitChunk = new org.bukkit.craftbukkit.CraftChunk(c);
++            List<Entity>[] slices = new List[16];
++            for (int s = 0; s < 16; s++) {
++                slices[s] = Collections.emptyList();
++            }
++            slicesField.set(c, slices);
++            tilesField.set(c, Collections.emptyMap());
++            lqField.set(c, new PaperLightingQueue.LightingQueue(c));
++            ecField.set(c, new gnu.trove.map.hash.TObjectIntHashMap<>());
++            ccField.set(c, new int[EnumCreatureType.values().length]);
++            cps.chunks.put(c.chunkKey, c);
++            cps.unloadQueue.add(c.chunkKey);
++        }
++
++        for (int tick = 0; tick < 20 && !cps.unloadQueue.isEmpty(); tick++) {
++            cps.unloadChunks();
++        }
++
++        assertTrue("DisableWorldDataSaving world must drain all loaded chunks", cps.chunks.isEmpty());
++        assertTrue("DisableWorldDataSaving world must drain unloadQueue", cps.unloadQueue.isEmpty());
++        assertEquals(200, unloadEvents.get());
++        assertEquals("ChunkUnloadEvent.isSaveChunk() must be false", 0, saveTrueEvents.get());
++        } finally {
++            bukkitServerField.set(null, prevBukkitServer);
++            ChunkUnloadEvent.getHandlerList().unregister(listener);
++        }
++    }
++
++    @Test
++    public void testChunkUnloadQueueAndDelayedUnloadCoherence() throws Exception {
++        WorldServer ws = (WorldServer) UNSAFE.allocateInstance(WorldServer.class);
++        ChunkProviderServer cps = new ChunkProviderServer(ws, null, null);
++
++        Field privQueueField = ChunkProviderServer.class.getDeclaredField("antarcticUnloadQueue");
++        privQueueField.setAccessible(true);
++        LongOpenHashSet privQueue = (LongOpenHashSet) privQueueField.get(cps);
++
++        Field delayedField = ChunkProviderServer.class.getDeclaredField("delayedUnloads");
++        delayedField.setAccessible(true);
++        Long2LongOpenHashMap delayedMap = (Long2LongOpenHashMap) delayedField.get(cps);
++
++        Chunk c1 = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++        c1.chunkKey = ChunkCoordIntPair.a(10, -4);
++        Chunk c2 = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++        c2.chunkKey = ChunkCoordIntPair.a(-7, 9);
++
++        cps.scheduleDelayedUnload(c1, 123456L);
++        assertEquals(Long.valueOf(123456L), c1.scheduledForUnload);
++        assertTrue(delayedMap.containsKey(c1.chunkKey));
++        assertEquals(123456L, delayedMap.get(c1.chunkKey));
++
++        cps.cancelDelayedUnload(c1);
++        assertNull(c1.scheduledForUnload);
++        assertFalse(delayedMap.containsKey(c1.chunkKey));
++
++        // Cancelling an unscheduled chunk must be a safe no-op
++        cps.cancelDelayedUnload(c2);
++        assertNull(c2.scheduledForUnload);
++
++        // Base NMS Set<Long> unloadQueue must stay 100% coherent with primitive antarcticUnloadQueue
++        cps.unloadQueue.add(c1.chunkKey);
++        cps.unloadQueue.add(c2.chunkKey);
++        assertTrue(privQueue.contains(c1.chunkKey));
++        assertTrue(privQueue.contains(c2.chunkKey));
++        assertEquals(2, privQueue.size());
++
++        cps.unloadQueue.remove(c1.chunkKey);
++        assertFalse(privQueue.contains(c1.chunkKey));
++        assertEquals(1, cps.unloadQueue.size());
++    }
++
++    @Test
++    public void testRelightServiceMultiWorldIsolationAndShutdown() throws Exception {
++        AsyncCatcher.enabled = false;
++        RelightService serviceA = null;
++        RelightService serviceB = null;
++        try {
++            WorldServer worldA = createMinimalWorld("world_a");
++            WorldServer worldB = createMinimalWorld("world_b");
++
++            serviceA = new RelightService(worldA);
++            serviceB = new RelightService(worldB);
++
++            CompletableFuture<Integer> futureA = serviceA.submit(new long[] { ChunkCoordIntPair.a(1, 1) });
++            CompletableFuture<Integer> futureB = serviceB.submit(new long[] { ChunkCoordIntPair.a(2, 2) });
++
++            assertFalse(futureA.isDone());
++            assertFalse(futureB.isDone());
++
++            serviceA.shutdown();
++
++            assertTrue("Shutting down world A must complete its pending futures", futureA.isDone());
++            assertTrue("Shutting down world A must cancel incomplete futures", futureA.isCancelled());
++            assertEquals(0, serviceA.pendingTileCount());
++
++            CompletableFuture<Integer> rejectedA = serviceA.submit(new long[] { ChunkCoordIntPair.a(3, 3) });
++            assertTrue("Submitting after shutdown must fail immediately", rejectedA.isCompletedExceptionally());
++
++            assertFalse("Shutting down world A must NOT cancel or disrupt world B", futureB.isDone());
++            assertTrue("World B must retain its pending tile count", serviceB.pendingTileCount() > 0);
++        } finally {
++            if (serviceA != null) {
++                serviceA.shutdown();
++            }
++            if (serviceB != null) {
++                serviceB.shutdown();
++            }
++        }
++    }
++
++    @Test
++    public void testChunkMapTrimPreservesAllEntriesAndLastChunkCache() throws Exception {
++        WorldServer ws = (WorldServer) UNSAFE.allocateInstance(WorldServer.class);
++        ChunkProviderServer cps = new ChunkProviderServer(ws, null, null);
++
++        final int total = 2048;
++        final int retain = 48;
++        Chunk[] created = new Chunk[total];
++        for (int i = 0; i < total; i++) {
++            Chunk c = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++            c.chunkKey = ChunkCoordIntPair.a(i, 0);
++            created[i] = c;
++            cps.chunks.put(c.chunkKey, c);
++        }
++        for (int i = retain; i < total; i++) {
++            cps.chunks.remove(created[i].chunkKey);
++        }
++        assertEquals(retain, cps.chunks.size());
++
++        cps.chunks.trim();
++        assertEquals(retain, cps.chunks.size());
++
++        for (int i = 0; i < retain; i++) {
++            long key = created[i].chunkKey;
++            assertSame("Primitive get(long) must return retained chunk", created[i], cps.chunks.get(key));
++            assertSame("Boxed get(Long) must return retained chunk", created[i], cps.chunks.get(Long.valueOf(key)));
++            // Repeat to exercise lastChunkByPos hit path
++            assertSame("lastChunkByPos hit must return retained chunk", created[i], cps.chunks.get(key));
++        }
++        for (int i = retain; i < total; i++) {
++            assertNull("Removed chunk must remain absent after trim()", cps.chunks.get(created[i].chunkKey));
++        }
++
++        Field keyField = Long2ObjectOpenHashMap.class.getDeclaredField("key");
++        keyField.setAccessible(true);
++        long[] backingKeys = (long[]) keyField.get(cps.chunks);
++        assertTrue("Expected backing array to shrink <= 256 slots after trim(), got " + backingKeys.length,
++                backingKeys.length <= 256);
++    }
++
++    @Test
++    public void testFastutilMapContractAuditProbe() {
++        Long2ObjectOpenHashMap<String> map = new Long2ObjectOpenHashMap<>(16);
++        map.put(42L, "ok");
++        assertEquals("ok", map.get(42L));
++
++        LongOpenHashSet set = new LongOpenHashSet(16);
++        assertTrue(set.add(42L));
++        assertTrue(set.contains(42L));
++
++        boolean hasObject2IntGetOrDefault = hasMethod(
++                it.unimi.dsi.fastutil.objects.Object2IntMap.class, "getOrDefault", Object.class, int.class);
++        boolean hasInt2IntGetOrDefault = hasMethod(
++                it.unimi.dsi.fastutil.ints.Int2IntMap.class, "getOrDefault", int.class, int.class);
++        System.out.println("[FastutilAudit] Object2IntMap.getOrDefault(Object,int)="
++                + hasObject2IntGetOrDefault + " Int2IntMap.getOrDefault(int,int)=" + hasInt2IntGetOrDefault);
++        assertTrue("Expected Object2IntMap.getOrDefault(Object, int)", hasObject2IntGetOrDefault);
++        assertTrue("Expected Int2IntMap.getOrDefault(int, int)", hasInt2IntGetOrDefault);
++    }
++
++    private static boolean hasMethod(Class<?> type, String name, Class<?>... params) {
++        try {
++            type.getMethod(name, params);
++            return true;
++        } catch (NoSuchMethodException e) {
++            return false;
++        }
++    }
++
++    private static WorldServer createMinimalWorld(String name) throws Exception {
++        WorldServer world = (WorldServer) UNSAFE.allocateInstance(WorldServer.class);
++        WorldData wd = new WorldData() {};
++        wd.a(name);
++        Field wdField = World.class.getDeclaredField("worldData");
++        wdField.setAccessible(true);
++        wdField.set(world, wd);
++
++        ChunkProviderServer cps = new ChunkProviderServer(world, null, null);
++        Field cpField = World.class.getDeclaredField("chunkProvider");
++        cpField.setAccessible(true);
++        cpField.set(world, cps);
++        return world;
++    }
++}
