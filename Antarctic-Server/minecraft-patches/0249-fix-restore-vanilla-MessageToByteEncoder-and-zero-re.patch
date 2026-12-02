@@ -1,0 +1,351 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 20:57:29 +0700
+Subject: [PATCH 249/249] fix: restore vanilla MessageToByteEncoder and zero
+ readerIndex pipeline contracts
+
+
+diff --git a/main/java/net/minecraft/server/PacketCompressor.java b/main/java/net/minecraft/server/PacketCompressor.java
+index 14416bb..20cfdc2 100644
+--- a/main/java/net/minecraft/server/PacketCompressor.java
++++ b/main/java/net/minecraft/server/PacketCompressor.java
+@@ -23,11 +23,9 @@ public class PacketCompressor extends MessageToByteEncoder<ByteBuf> {
+     protected ByteBuf allocateBuffer(ChannelHandlerContext ctx, ByteBuf msg, boolean preferDirect) {
+         int readable = msg.readableBytes();
+         int initialCapacity = readable < this.c
+-                ? readable + 4
+-                : Math.min(Math.max(readable >> 1, 256), 65536) + 8;
+-        ByteBuf buf = preferDirect ? ctx.alloc().ioBuffer(initialCapacity) : ctx.alloc().heapBuffer(initialCapacity);
+-        buf.setIndex(3, 3); // Reserve 3-byte leading headroom for zero-copy PacketPrepender framing
+-        return buf;
++                ? readable + 1
++                : Math.min(Math.max(readable >> 1, 256), 65536) + 5;
++        return preferDirect ? ctx.alloc().ioBuffer(initialCapacity) : ctx.alloc().heapBuffer(initialCapacity);
+     }
+ 
+     protected void a(ChannelHandlerContext channelhandlercontext, ByteBuf bytebuf, ByteBuf bytebuf1) throws Exception {
+diff --git a/main/java/net/minecraft/server/PacketDecompressor.java b/main/java/net/minecraft/server/PacketDecompressor.java
+index 6cbc45e..9712290 100644
+--- a/main/java/net/minecraft/server/PacketDecompressor.java
++++ b/main/java/net/minecraft/server/PacketDecompressor.java
+@@ -104,7 +104,7 @@ public class PacketDecompressor extends ByteToMessageDecoder {
+                         out.writeBytes(abyte1, 0, total);
+                     }
+ 
+-                    if (this.a.needsDictionary() || !this.a.finished() || total != i) {
++                    if (this.a.needsDictionary() || total != i) {
+                         throw new DecoderException("Badly compressed packet - inflated " + total + " bytes, expected " + i);
+                     }
+ 
+diff --git a/main/java/net/minecraft/server/PacketEncoder.java b/main/java/net/minecraft/server/PacketEncoder.java
+index 745f7e6..4e263aa 100644
+--- a/main/java/net/minecraft/server/PacketEncoder.java
++++ b/main/java/net/minecraft/server/PacketEncoder.java
+@@ -19,13 +19,6 @@ public class PacketEncoder extends MessageToByteEncoder<Packet<?>> {
+         this.c = enumprotocoldirection;
+     }
+ 
+-    @Override
+-    protected ByteBuf allocateBuffer(ChannelHandlerContext ctx, Packet<?> msg, boolean preferDirect) {
+-        ByteBuf buf = preferDirect ? ctx.alloc().ioBuffer(256) : ctx.alloc().heapBuffer(256);
+-        buf.setIndex(3, 3); // Reserve 3-byte leading headroom for zero-copy PacketPrepender framing
+-        return buf;
+-    }
+-
+     protected void a(ChannelHandlerContext channelhandlercontext, Packet<?> packet, ByteBuf bytebuf) throws Exception {
+         EnumProtocol enumprotocol = (EnumProtocol) channelhandlercontext.channel().attr(NetworkManager.c).get();
+ 
+diff --git a/main/java/net/minecraft/server/PacketPrepender.java b/main/java/net/minecraft/server/PacketPrepender.java
+index 1613a39..bd39b87 100644
+--- a/main/java/net/minecraft/server/PacketPrepender.java
++++ b/main/java/net/minecraft/server/PacketPrepender.java
+@@ -3,7 +3,6 @@ package net.minecraft.server;
+ import io.netty.buffer.ByteBuf;
+ import io.netty.channel.ChannelHandlerContext;
+ import io.netty.channel.ChannelHandler.Sharable;
+-import io.netty.channel.ChannelPromise;
+ import io.netty.handler.codec.MessageToByteEncoder;
+ 
+ @Sharable
+@@ -17,27 +16,6 @@ public class PacketPrepender extends MessageToByteEncoder<ByteBuf> {
+         return preferDirect ? ctx.alloc().ioBuffer(cap) : ctx.alloc().heapBuffer(cap);
+     }
+ 
+-    @Override
+-    public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+-        if (msg instanceof ByteBuf) {
+-            ByteBuf buf = (ByteBuf) msg;
+-            int len = buf.readableBytes();
+-            int varIntLen = PacketDataSerializer.a(len);
+-            if (varIntLen > 3) {
+-                buf.release();
+-                throw new IllegalArgumentException("unable to fit " + len + " into " + 3);
+-            }
+-            if (buf.refCnt() == 1 && !buf.isReadOnly() && buf.readerIndex() >= varIntLen) {
+-                int headerIdx = buf.readerIndex() - varIntLen;
+-                buf.readerIndex(headerIdx);
+-                writeVarIntAt(buf, headerIdx, len, varIntLen);
+-                ctx.write(buf, promise);
+-                return;
+-            }
+-        }
+-        super.write(ctx, msg, promise);
+-    }
+-
+     private static void writeVarIntAt(ByteBuf buf, int idx, int val, int varIntLen) {
+         if (varIntLen == 1) {
+             buf.setByte(idx, val);
+diff --git a/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java b/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java
+index ff834f5..18ea3ef 100644
+--- a/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java
++++ b/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java
+@@ -66,6 +66,26 @@ public class NetworkCodecSecurityParityTest {
+             } catch (DecoderException expected) {
+                 Assert.assertTrue(expected.getMessage().contains("Badly compressed packet"));
+             }
++
++            // 4. Valid SYNC_FLUSH zlib stream (total == i even when !finished()) must decode cleanly
++            Deflater syncDeflater = new Deflater();
++            byte[] syncCompressed = new byte[256];
++            int syncLen;
++            try {
++                syncDeflater.setInput(plain);
++                syncLen = syncDeflater.deflate(syncCompressed, 0, syncCompressed.length, Deflater.SYNC_FLUSH);
++            } finally {
++                syncDeflater.end();
++            }
++            ByteBuf syncBuf = Unpooled.buffer();
++            new PacketDataSerializer(syncBuf).d(plain.length);
++            syncBuf.writeBytes(syncCompressed, 0, syncLen);
++            Assert.assertTrue(channel.writeInbound(syncBuf));
++            ByteBuf syncOut = channel.readInbound();
++            byte[] syncActual = new byte[syncOut.readableBytes()];
++            syncOut.readBytes(syncActual);
++            syncOut.release();
++            Assert.assertArrayEquals(plain, syncActual);
+         } finally {
+             channel.finishAndReleaseAll();
+         }
+diff --git a/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java b/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
+index baabeac..579a4f4 100644
+--- a/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
++++ b/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
+@@ -131,17 +131,51 @@ public class PacketCompressorLifecycleTest {
+     }
+ 
+     @Test
+-    public void testZeroCopyHeadroomFramingWithAndWithoutCompression() throws Exception {
++    public void testVanillaZeroReaderIndexAndMessageToByteEncoderContracts() throws Exception {
+         // 1. Verify PacketCompressor keeps fallback byte[] null for heap/direct encodes
+         PacketCompressor compressor = new PacketCompressor(256);
+         java.lang.reflect.Field bufField = PacketCompressor.class.getDeclaredField("a");
+         bufField.setAccessible(true);
+         Assert.assertNull("Fallback byte[] must stay lazy-null until composite buffer", bufField.get(compressor));
+ 
+-        // 2. Full pipeline WITH compression: PacketEncoder -> PacketCompressor -> PacketPrepender -> PacketSplitter -> PacketDecompressor -> PacketDecoder
++        // 2. Verify PacketEncoder & PacketCompressor emit ByteBufs with readerIndex() == 0 (direct & heap)
++        PacketEncoder encoder = new PacketEncoder(EnumProtocolDirection.CLIENTBOUND);
++        EmbeddedChannel encoderChan = new EmbeddedChannel(encoder);
++        encoderChan.attr(NetworkManager.c).set(EnumProtocol.PLAY);
++        encoderChan.config().setAllocator(io.netty.buffer.PooledByteBufAllocator.DEFAULT);
++        Assert.assertTrue(encoderChan.writeOutbound(new PacketPlayOutKeepAlive(987654321L)));
++        ByteBuf encodedBuf = encoderChan.readOutbound();
++        try {
++            Assert.assertEquals("PacketEncoder must emit buffer with readerIndex == 0", 0, encodedBuf.readerIndex());
++        } finally {
++            encodedBuf.release();
++            encoderChan.finishAndReleaseAll();
++        }
++
++        EmbeddedChannel compressChan = new EmbeddedChannel(compressor);
++        compressChan.config().setAllocator(io.netty.buffer.PooledByteBufAllocator.DEFAULT);
++        ByteBuf smallDirect = io.netty.buffer.PooledByteBufAllocator.DEFAULT.ioBuffer(32).writeBytes(new byte[16]);
++        Assert.assertTrue(compressChan.writeOutbound(smallDirect));
++        ByteBuf compressedSmall = compressChan.readOutbound();
++        try {
++            Assert.assertEquals("PacketCompressor must emit small buffer with readerIndex == 0", 0, compressedSmall.readerIndex());
++        } finally {
++            compressedSmall.release();
++        }
++        ByteBuf largeDirect = io.netty.buffer.PooledByteBufAllocator.DEFAULT.ioBuffer(512).writeBytes(new byte[512]);
++        Assert.assertTrue(compressChan.writeOutbound(largeDirect));
++        ByteBuf compressedLarge = compressChan.readOutbound();
++        try {
++            Assert.assertEquals("PacketCompressor must emit compressed buffer with readerIndex == 0", 0, compressedLarge.readerIndex());
++            Assert.assertNull("Fallback byte[] must remain null on normal pooled direct buffers", bufField.get(compressor));
++        } finally {
++            compressedLarge.release();
++        }
++
++        // 3. Full pipeline WITH compression: PacketEncoder -> PacketCompressor -> PacketPrepender -> PacketSplitter -> PacketDecompressor -> PacketDecoder
+         EmbeddedChannel outCompressed = new EmbeddedChannel(
+                 new PacketPrepender(),
+-                compressor,
++                new PacketCompressor(256),
+                 new PacketEncoder(EnumProtocolDirection.CLIENTBOUND));
+         outCompressed.attr(NetworkManager.c).set(EnumProtocol.PLAY);
+         EmbeddedChannel inCompressed = new EmbeddedChannel(
+@@ -150,15 +184,14 @@ public class PacketCompressorLifecycleTest {
+                 new PacketDecoder(EnumProtocolDirection.CLIENTBOUND));
+         inCompressed.attr(NetworkManager.c).set(EnumProtocol.PLAY);
+ 
+-        // Small (< 256) and large (>= 256) packets
+         PacketPlayOutKeepAlive keepAlive = new PacketPlayOutKeepAlive(987654321L);
+         PacketPlayOutChat largeChat = new PacketPlayOutChat(new ChatComponentText("A".repeat(512)));
+         Assert.assertTrue(outCompressed.writeOutbound(keepAlive));
+         Assert.assertTrue(outCompressed.writeOutbound(largeChat));
+-        Assert.assertNull("Fallback byte[] must remain null on normal pooled direct buffers", bufField.get(compressor));
+ 
+         for (int i = 0; i < 2; i++) {
+             ByteBuf wire = outCompressed.readOutbound();
++            Assert.assertEquals("PacketPrepender must emit wire frame with readerIndex == 0", 0, wire.readerIndex());
+             Assert.assertTrue(inCompressed.writeInbound(wire));
+         }
+         PacketPlayOutKeepAlive decKa = inCompressed.readInbound();
+@@ -168,71 +201,85 @@ public class PacketCompressorLifecycleTest {
+         outCompressed.finishAndReleaseAll();
+         inCompressed.finishAndReleaseAll();
+ 
+-        // 3. Full pipeline WITHOUT compression (PacketEncoder 3-byte headroom -> PacketPrepender in-place)
+-        EmbeddedChannel outRaw = new EmbeddedChannel(
+-                new PacketPrepender(),
+-                new PacketEncoder(EnumProtocolDirection.CLIENTBOUND));
+-        outRaw.attr(NetworkManager.c).set(EnumProtocol.PLAY);
+-        EmbeddedChannel inRaw = new EmbeddedChannel(
+-                new PacketSplitter(),
+-                new PacketDecoder(EnumProtocolDirection.CLIENTBOUND));
+-        inRaw.attr(NetworkManager.c).set(EnumProtocol.PLAY);
+-
+-        Assert.assertTrue(outRaw.writeOutbound(new PacketPlayOutKeepAlive(11223344L)));
+-        ByteBuf rawWire = outRaw.readOutbound();
+-        Assert.assertTrue(inRaw.writeInbound(rawWire));
+-        PacketPlayOutKeepAlive decRawKa = inRaw.readInbound();
+-        Assert.assertNotNull(decRawKa);
+-        outRaw.finishAndReleaseAll();
+-        inRaw.finishAndReleaseAll();
++        // 4. PacketPrepender MessageToByteEncoder contract: does not mutate retained input buffer and wraps >2097151 in EncoderException
++        EmbeddedChannel prependerChan = new EmbeddedChannel(new PacketPrepender());
++        ByteBuf input = Unpooled.buffer(16);
++        input.writeBytes(new byte[]{10, 20, 30, 40});
++        input.retain();
++        Assert.assertTrue(prependerChan.writeOutbound(input));
++        ByteBuf framed = prependerChan.readOutbound();
++        try {
++            Assert.assertEquals("Retained input buffer readerIndex must not be mutated", 0, input.readerIndex());
++            Assert.assertEquals("Framed output must start at readerIndex == 0", 0, framed.readerIndex());
++            Assert.assertEquals(4, framed.readByte());
++        } finally {
++            input.release();
++            framed.release();
++        }
++        ByteBuf oversized = Unpooled.buffer(2097152).writeZero(2097152);
++        try {
++            prependerChan.writeOutbound(oversized);
++            Assert.fail("Expected EncoderException for > 2097151 byte frame");
++        } catch (io.netty.handler.codec.EncoderException expected) {
++            Assert.assertTrue(expected.getCause() instanceof IllegalArgumentException);
++        } finally {
++            prependerChan.finishAndReleaseAll();
++            compressChan.finishAndReleaseAll();
++        }
+     }
+ 
+     @Test
+-    public void testInPlaceHeadroomPrependerZeroAllocationAndSpeedup() throws Exception {
+-        EmbeddedChannel ch = new EmbeddedChannel(new PacketPrepender());
+-        final int iters = 20000;
+-        final int payloadSize = 4096;
+-
+-        // Warmup
+-        for (int i = 0; i < 4000; i++) {
+-            ByteBuf b = io.netty.buffer.PooledByteBufAllocator.DEFAULT.directBuffer(payloadSize + 3);
+-            b.setIndex(3, 3 + payloadSize);
+-            ch.writeOutbound(b);
+-            ((ByteBuf) ch.readOutbound()).release();
+-        }
++    public void testPrependerZeroAllocVarIntFramingSpeedup() throws Exception {
++        PacketPrepender prepender = new PacketPrepender();
++        EmbeddedChannel ch = new EmbeddedChannel(prepender);
++        ByteBuf in = io.netty.buffer.PooledByteBufAllocator.DEFAULT.directBuffer(128).writeZero(128);
++        ByteBuf out = io.netty.buffer.PooledByteBufAllocator.DEFAULT.directBuffer(132);
++        try {
++            final int iters = 40000;
++            // Warmup
++            for (int i = 0; i < 5000; i++) {
++                in.readerIndex(0);
++                out.clear();
++                prepender.a(null, in, out);
++            }
+ 
+-        ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+-        long tid = Thread.currentThread().getId();
+-
+-        // Baseline: 0 headroom (forces PacketPrepender fallback buffer allocation + payload copy)
+-        long vanBytes0 = bean.getThreadAllocatedBytes(tid);
+-        long vanT0 = System.nanoTime();
+-        for (int i = 0; i < iters; i++) {
+-            ByteBuf b = io.netty.buffer.PooledByteBufAllocator.DEFAULT.directBuffer(payloadSize);
+-            b.writerIndex(payloadSize);
+-            ch.writeOutbound(b);
+-            ((ByteBuf) ch.readOutbound()).release();
+-        }
+-        long vanNs = System.nanoTime() - vanT0;
+-        long vanBytes = bean.getThreadAllocatedBytes(tid) - vanBytes0;
+-
+-        // Optimized: 3-byte leading headroom (in-place framing, 0 payload copy)
+-        long optBytes0 = bean.getThreadAllocatedBytes(tid);
+-        long optT0 = System.nanoTime();
+-        for (int i = 0; i < iters; i++) {
+-            ByteBuf b = io.netty.buffer.PooledByteBufAllocator.DEFAULT.directBuffer(payloadSize + 3);
+-            b.setIndex(3, 3 + payloadSize);
+-            ch.writeOutbound(b);
+-            ((ByteBuf) ch.readOutbound()).release();
++            ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
++            long tid = Thread.currentThread().getId();
++
++            // Baseline: vanilla PacketDataSerializer wrapper per frame
++            long vanBytes0 = bean.getThreadAllocatedBytes(tid);
++            long vanT0 = System.nanoTime();
++            for (int i = 0; i < iters; i++) {
++                in.readerIndex(0);
++                out.clear();
++                int len = in.readableBytes();
++                PacketDataSerializer ser = new PacketDataSerializer(out);
++                ser.ensureWritable(PacketDataSerializer.a(len) + len);
++                ser.d(len);
++                ser.writeBytes(in, in.readerIndex(), len);
++            }
++            long vanNs = System.nanoTime() - vanT0;
++            long vanBytes = bean.getThreadAllocatedBytes(tid) - vanBytes0;
++
++            // Optimized: PacketPrepender.a direct VarInt write without PacketDataSerializer allocation
++            long optBytes0 = bean.getThreadAllocatedBytes(tid);
++            long optT0 = System.nanoTime();
++            for (int i = 0; i < iters; i++) {
++                in.readerIndex(0);
++                out.clear();
++                prepender.a(null, in, out);
++            }
++            long optNs = System.nanoTime() - optT0;
++            long optBytes = bean.getThreadAllocatedBytes(tid) - optBytes0;
++
++            System.out.println("PREPENDER_ZERO_ALLOC_BENCH van_ns=" + vanNs + " opt_ns=" + optNs
++                    + " van_bytes=" + vanBytes + " opt_bytes=" + optBytes);
++            Assert.assertEquals("PacketPrepender.a must allocate 0 bytes", 0L, optBytes);
++            Assert.assertTrue("Optimized PacketPrepender.a must be faster or equal to baseline", optNs <= vanNs);
++        } finally {
++            ch.finishAndReleaseAll();
++            in.release();
++            out.release();
+         }
+-        long optNs = System.nanoTime() - optT0;
+-        long optBytes = bean.getThreadAllocatedBytes(tid) - optBytes0;
+-
+-        ch.finishAndReleaseAll();
+-        double speedup = (double) vanNs / Math.max(1L, optNs);
+-        System.out.println("PREPENDER_HEADROOM_BENCH copy_ns=" + vanNs + " inplace_ns=" + optNs
+-                + " speedup=" + String.format("%.2fx", speedup)
+-                + " copy_bytes=" + vanBytes + " inplace_bytes=" + optBytes);
+-        Assert.assertTrue("In-place headroom framing must be faster than copy fallback, got " + speedup, speedup > 1.15D);
+     }
+ }
