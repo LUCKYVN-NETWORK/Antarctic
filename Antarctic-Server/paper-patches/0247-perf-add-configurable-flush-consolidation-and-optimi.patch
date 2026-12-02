@@ -1,0 +1,568 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 19:42:45 +0700
+Subject: [PATCH 247/247] perf: add configurable flush consolidation and
+ optimize ServerConnection and PacketDecoder
+
+
+diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
+index fedc25d..4f2423f 100644
+--- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
++++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
+@@ -25,6 +25,7 @@ import com.destroystokyo.paper.config.toml.modules.misc.Rebrand;
+ import com.destroystokyo.paper.config.toml.modules.misc.Tps;
+ import com.destroystokyo.paper.config.toml.modules.misc.VanillaUsernameCheck;
+ import com.destroystokyo.paper.config.toml.modules.network.Deflate;
++import com.destroystokyo.paper.config.toml.modules.network.FlushConsolidation;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.ArmourStands;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.ChunkLoading;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory;
+@@ -76,7 +77,7 @@ public final class AntarcticTomlConfig {
+     private static final Logger LOGGER = LogManager.getLogger();
+     private static final List<IConfigModule> MODULES = List.of(
+             new Rebrand(), new Privacy(), new DisableWorldDataSaving(), new VanillaUsernameCheck(), new Tps(),
+-            new Deflate(),
++            new Deflate(), new FlushConsolidation(),
+             new VirtualThreads(), new AsyncPlayerDataSaving(),
+             new Pathfinder(), new Suffocation(), new Projectiles(), new ArmourStands(), new WorldBorder(), new ChunkLoading(), new ChunkMemory(), new MobSpawning(), new Dab(), new FarmAiCulling(), new EntityPhysicsGuard(), new DontSaveEntity(), new EntityGoal(), new ReducePackets(), new Growth(), new Hopper(), new Inventory(), new SunBurn(), new Rails(), new Redstone(), new RedstoneGuard(), new Physics(), new Lighting(),
+             new MergeChecks(), new ChunkOverloadDupe(), new Collisions(), new Player(), new SpawnerSettings(), new Knockback(), new DeathItemDropKnockback(), new World(), new Tripwire(),
+diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java b/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java
+new file mode 100644
+index 0000000..6d1054f
+--- /dev/null
++++ b/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java
+@@ -0,0 +1,36 @@
++package com.destroystokyo.paper.config.toml.modules.network;
++
++import com.destroystokyo.paper.config.toml.EnumConfigCategory;
++import com.destroystokyo.paper.config.toml.IConfigModule;
++import com.destroystokyo.paper.config.toml.annotations.ConfigInfo;
++import org.apache.logging.log4j.LogManager;
++import org.apache.logging.log4j.Logger;
++
++public class FlushConsolidation implements IConfigModule {
++
++    private static final Logger LOGGER = LogManager.getLogger();
++
++    @ConfigInfo(baseName = "enabled", comments = "Coalesce Netty channel flushes across world/entity ticking and read bursts.")
++    public static boolean enabled = true;
++
++    @ConfigInfo(baseName = "explicit-flush-after-flushes", comments = "Maximum pending explicit flushes before FlushConsolidationHandler flushes immediately.")
++    public static int explicitFlushAfterFlushes = 256;
++
++    @Override
++    public EnumConfigCategory getCategory() {
++        return EnumConfigCategory.NETWORK;
++    }
++
++    @Override
++    public String getBaseName() {
++        return "flush-consolidation";
++    }
++
++    @Override
++    public void onLoaded(com.electronwill.nightconfig.core.file.CommentedFileConfig config) {
++        if (explicitFlushAfterFlushes < 1) {
++            LOGGER.warn("explicit-flush-after-flushes ({}) must be >= 1; resetting to 256", explicitFlushAfterFlushes);
++            explicitFlushAfterFlushes = 256;
++        }
++    }
++}
+diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
+index d238c7f..def184a 100644
+--- a/main/java/net/minecraft/server/MinecraftServer.java
++++ b/main/java/net/minecraft/server/MinecraftServer.java
+@@ -886,6 +886,11 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+         MinecraftTimings.timeUpdateTimer.stopTiming(); // Spigot
+ 
+         int i;
++        boolean consolidateFlushes = com.destroystokyo.paper.config.toml.modules.network.FlushConsolidation.enabled && this.p != null;
++        if (consolidateFlushes) {
++            this.p.setAutoFlush(false);
++        }
++        try {
+ 
+         for (i = 0; i < this.worlds.size(); ++i) { // CraftBukkit
+             long j = System.nanoTime();
+@@ -951,6 +956,11 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+ 
+             // this.i[i][this.ticks % 100] = System.nanoTime() - j; // CraftBukkit
+         }
++        } finally {
++            if (consolidateFlushes) {
++                this.p.flushAll();
++            }
++        }
+ 
+         this.methodProfiler.c("connection");
+         MinecraftTimings.connectionTimer.startTiming(); // Spigot
+diff --git a/main/java/net/minecraft/server/NetworkManager.java b/main/java/net/minecraft/server/NetworkManager.java
+index 59afa2a..dd91473 100644
+--- a/main/java/net/minecraft/server/NetworkManager.java
++++ b/main/java/net/minecraft/server/NetworkManager.java
+@@ -80,6 +80,8 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {
+     public int protocolVersion;
+     public java.net.InetSocketAddress virtualHost;
+     private static boolean enableExplicitFlush = Boolean.getBoolean("paper.explicit-flush");
++    private volatile boolean autoFlush = true;
++    private volatile boolean needsFlush = false;
+     // Paper end
+ 
+     public NetworkManager(EnumProtocolDirection enumprotocoldirection) {
+@@ -194,12 +196,21 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {
+             this.channel.config().setAutoRead(false);
+         }
+ 
++        final boolean shouldFlush = this.autoFlush
++                || enumprotocol != enumprotocol1
++                || enumprotocol != EnumProtocol.PLAY
++                || agenericfuturelistener != null
++                || packet instanceof PacketPlayOutKickDisconnect
++                || packet instanceof PacketLoginOutDisconnect
++                || packet instanceof PacketPlayOutKeepAlive;
++
+         if (this.channel.eventLoop().inEventLoop()) {
+             if (enumprotocol != enumprotocol1) {
+                 this.setProtocol(enumprotocol);
+             }
+ 
+-            ChannelFuture channelfuture = this.channel.writeAndFlush(packet);
++            ChannelFuture channelfuture = shouldFlush ? this.channel.writeAndFlush(packet) : this.channel.write(packet);
++            this.needsFlush = !shouldFlush;
+ 
+             if (agenericfuturelistener != null) {
+                 channelfuture.addListeners(agenericfuturelistener);
+@@ -213,7 +224,8 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {
+                         NetworkManager.this.setProtocol(enumprotocol);
+                     }
+ 
+-                    ChannelFuture channelfuture = NetworkManager.this.channel.writeAndFlush(packet);
++                    ChannelFuture channelfuture = shouldFlush ? NetworkManager.this.channel.writeAndFlush(packet) : NetworkManager.this.channel.write(packet);
++                    NetworkManager.this.needsFlush = !shouldFlush;
+ 
+                     if (agenericfuturelistener != null) {
+                         channelfuture.addListeners(agenericfuturelistener);
+@@ -295,11 +307,42 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {
+         // Antarctic end
+ 
+         if (this.channel != null) {
+-            if (enableExplicitFlush) this.channel.eventLoop().execute(() -> this.channel.flush()); // Paper - we don't need to explicit flush here, but allow opt in incase issues are found to a better version
++            if (this.needsFlush) {
++                this.flush();
++            } else if (enableExplicitFlush) {
++                this.channel.eventLoop().execute(() -> this.channel.flush()); // Paper - we don't need to explicit flush here, but allow opt in incase issues are found to a better version
++            }
+         }
+ 
+     }
+ 
++    // Antarctic start - consolidated flush helpers
++    public void setAutoFlush(boolean autoFlush) {
++        this.autoFlush = autoFlush;
++    }
++
++    public boolean isAutoFlush() {
++        return this.autoFlush;
++    }
++
++    public void flushIfNeeded() {
++        if (this.needsFlush && this.channel != null && this.channel.isOpen()) {
++            this.flush();
++        }
++    }
++
++    public void flush() {
++        if (this.channel != null && this.channel.isOpen()) {
++            this.needsFlush = false;
++            if (this.channel.eventLoop().inEventLoop()) {
++                this.channel.flush();
++            } else {
++                this.channel.eventLoop().execute(() -> this.channel.flush());
++            }
++        }
++    }
++    // Antarctic end
++
+     public SocketAddress getSocketAddress() {
+         return this.l;
+     }
+@@ -309,6 +352,7 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {
+         this.preparing = false;
+         // Spigot End
+         if (this.channel.isOpen()) {
++            this.flushIfNeeded();
+             this.channel.close(); // We can't wait as this may be called from an event loop.
+             this.n = ichatbasecomponent;
+         }
+diff --git a/main/java/net/minecraft/server/PacketDecoder.java b/main/java/net/minecraft/server/PacketDecoder.java
+new file mode 100644
+index 0000000..3e08a52
+--- /dev/null
++++ b/main/java/net/minecraft/server/PacketDecoder.java
+@@ -0,0 +1,46 @@
++package net.minecraft.server;
++
++import io.netty.buffer.ByteBuf;
++import io.netty.channel.ChannelHandlerContext;
++import io.netty.handler.codec.ByteToMessageDecoder;
++import java.io.IOException;
++import java.util.List;
++import org.apache.logging.log4j.LogManager;
++import org.apache.logging.log4j.Logger;
++import org.apache.logging.log4j.Marker;
++import org.apache.logging.log4j.MarkerManager;
++
++public class PacketDecoder extends ByteToMessageDecoder {
++
++    private static final Logger a = LogManager.getLogger();
++    private static final Marker b = MarkerManager.getMarker("PACKET_RECEIVED", NetworkManager.b);
++    private final EnumProtocolDirection c;
++
++    public PacketDecoder(EnumProtocolDirection enumprotocoldirection) {
++        this.c = enumprotocoldirection;
++    }
++
++    protected void decode(ChannelHandlerContext channelhandlercontext, ByteBuf bytebuf, List<Object> list) throws Exception {
++        if (bytebuf.readableBytes() != 0) {
++            PacketDataSerializer packetdataserializer = new PacketDataSerializer(bytebuf);
++            int i = packetdataserializer.g();
++            EnumProtocol protocol = (EnumProtocol) channelhandlercontext.channel().attr(NetworkManager.c).get();
++            Packet packet = protocol.a(this.c, i);
++
++            if (packet == null) {
++                throw new IOException("Bad packet id " + i);
++            } else {
++                packet.a(packetdataserializer);
++                if (packetdataserializer.readableBytes() > 0) {
++                    throw new IOException("Packet " + protocol.a() + "/" + i + " (" + packet.getClass().getSimpleName() + ") was larger than I expected, found " + packetdataserializer.readableBytes() + " bytes extra whilst reading packet " + i);
++                } else {
++                    list.add(packet);
++                    if (PacketDecoder.a.isDebugEnabled()) {
++                        PacketDecoder.a.debug(PacketDecoder.b, " IN: [{}:{}] {}", protocol, Integer.valueOf(i), packet.getClass().getName());
++                    }
++
++                }
++            }
++        }
++    }
++}
+diff --git a/main/java/net/minecraft/server/PacketSplitter.java b/main/java/net/minecraft/server/PacketSplitter.java
+index 60b2d80..a7ea705 100644
+--- a/main/java/net/minecraft/server/PacketSplitter.java
++++ b/main/java/net/minecraft/server/PacketSplitter.java
+@@ -28,6 +28,9 @@ public class PacketSplitter extends ByteToMessageDecoder {
+             byte b = bytebuf.readByte();
+             length |= (b & 127) << (i * 7);
+             if (b >= 0) {
++                if (length == 0) {
++                    return;
++                }
+                 if (bytebuf.readableBytes() >= length) {
+                     list.add(bytebuf.readRetainedSlice(length));
+                     return;
+diff --git a/main/java/net/minecraft/server/ServerConnection.java b/main/java/net/minecraft/server/ServerConnection.java
+index c4016e3..f1300b2 100644
+--- a/main/java/net/minecraft/server/ServerConnection.java
++++ b/main/java/net/minecraft/server/ServerConnection.java
+@@ -12,9 +12,13 @@ import io.netty.channel.EventLoopGroup;
+ import io.netty.channel.epoll.Epoll;
+ import io.netty.channel.epoll.EpollEventLoopGroup;
+ import io.netty.channel.epoll.EpollServerSocketChannel;
++import io.netty.channel.kqueue.KQueue;
++import io.netty.channel.kqueue.KQueueEventLoopGroup;
++import io.netty.channel.kqueue.KQueueServerSocketChannel;
+ import io.netty.channel.local.LocalEventLoopGroup;
+ import io.netty.channel.nio.NioEventLoopGroup;
+ import io.netty.channel.socket.nio.NioServerSocketChannel;
++import io.netty.handler.flush.FlushConsolidationHandler;
+ import io.netty.handler.timeout.ReadTimeoutHandler;
+ import io.netty.util.concurrent.Future;
+ import io.netty.util.concurrent.GenericFutureListener;
+@@ -47,6 +51,15 @@ public class ServerConnection {
+             return this.a();
+         }
+     };
++    public static final LazyInitVar<KQueueEventLoopGroup> kqueue = new LazyInitVar() {
++        protected KQueueEventLoopGroup a() {
++            return new KQueueEventLoopGroup(0, (new ThreadFactoryBuilder()).setNameFormat("Netty KQueue Server IO #%d").setDaemon(true).build());
++        }
++
++        protected Object init() {
++            return this.a();
++        }
++    };
+     public static final LazyInitVar<LocalEventLoopGroup> c = new LazyInitVar() {
+         protected LocalEventLoopGroup a() {
+             return new LocalEventLoopGroup(0, (new ThreadFactoryBuilder()).setNameFormat("Netty Local Server IO #%d").setDaemon(true).build());
+@@ -86,6 +99,10 @@ public class ServerConnection {
+                 oclass = EpollServerSocketChannel.class;
+                 lazyinitvar = ServerConnection.b;
+                 ServerConnection.e.info("Using epoll channel type");
++            } else if (KQueue.isAvailable() && this.f.af()) {
++                oclass = KQueueServerSocketChannel.class;
++                lazyinitvar = ServerConnection.kqueue;
++                ServerConnection.e.info("Using kqueue channel type");
+             } else {
+                 oclass = NioServerSocketChannel.class;
+                 lazyinitvar = ServerConnection.a;
+@@ -99,7 +116,16 @@ public class ServerConnection {
+                     } catch (ChannelException channelexception) {
+                         ;
+                     }
++                    try {
++                        channel.config().setOption(ChannelOption.IP_TOS, Integer.valueOf(0x18));
++                    } catch (ChannelException channelexception) {
++                        ;
++                    }
+ 
++                    if (com.destroystokyo.paper.config.toml.modules.network.FlushConsolidation.enabled) {
++                        channel.pipeline().addLast("flush_consolidation", new FlushConsolidationHandler(
++                                com.destroystokyo.paper.config.toml.modules.network.FlushConsolidation.explicitFlushAfterFlushes, true));
++                    }
+                     channel.pipeline().addLast("timeout", new ReadTimeoutHandler(30)).addLast("legacy_query", new LegacyPingHandler(ServerConnection.this)).addLast("splitter", new PacketSplitter()).addLast("decoder", new PacketDecoder(EnumProtocolDirection.SERVERBOUND)).addLast("prepender", new PacketPrepender()).addLast("encoder", new PacketEncoder(EnumProtocolDirection.CLIENTBOUND));
+                     NetworkManager networkmanager = new NetworkManager(EnumProtocolDirection.SERVERBOUND);
+ 
+@@ -195,4 +221,29 @@ public class ServerConnection {
+     public MinecraftServer d() {
+         return this.f;
+     }
++
++    // Antarctic start - consolidated flush control across active connections
++    public void setAutoFlush(boolean autoFlush) {
++        synchronized (this.h) {
++            for (int i = 0, len = this.h.size(); i < len; ++i) {
++                NetworkManager networkmanager = this.h.get(i);
++                if (networkmanager != null && networkmanager.isConnected()) {
++                    networkmanager.setAutoFlush(autoFlush);
++                }
++            }
++        }
++    }
++
++    public void flushAll() {
++        synchronized (this.h) {
++            for (int i = 0, len = this.h.size(); i < len; ++i) {
++                NetworkManager networkmanager = this.h.get(i);
++                if (networkmanager != null) {
++                    networkmanager.setAutoFlush(true);
++                    networkmanager.flushIfNeeded();
++                }
++            }
++        }
++    }
++    // Antarctic end
+ }
+diff --git a/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java b/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java
+new file mode 100644
+index 0000000..7678f07
+--- /dev/null
++++ b/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java
+@@ -0,0 +1,208 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.config.toml.AntarcticTomlConfig;
++import com.destroystokyo.paper.config.toml.modules.network.FlushConsolidation;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import io.netty.channel.ChannelHandlerContext;
++import io.netty.channel.ChannelOutboundHandlerAdapter;
++import io.netty.channel.ChannelPromise;
++import io.netty.channel.embedded.EmbeddedChannel;
++import io.netty.util.concurrent.GenericFutureListener;
++import java.io.File;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.util.concurrent.atomic.AtomicInteger;
++import org.junit.After;
++import org.junit.Assert;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.TemporaryFolder;
++
++public class NetworkFlushConsolidationTest {
++
++    @Rule
++    public TemporaryFolder temporary = new TemporaryFolder();
++
++    private boolean prevEnabled;
++    private int prevAfterFlushes;
++
++    @BeforeClass
++    public static void init() {
++        DispenserRegistry.c();
++    }
++
++    @Before
++    public void saveConfig() {
++        prevEnabled = FlushConsolidation.enabled;
++        prevAfterFlushes = FlushConsolidation.explicitFlushAfterFlushes;
++    }
++
++    @After
++    public void restoreConfig() {
++        FlushConsolidation.enabled = prevEnabled;
++        FlushConsolidation.explicitFlushAfterFlushes = prevAfterFlushes;
++    }
++
++    private static final class FlushCountingHandler extends ChannelOutboundHandlerAdapter {
++        final AtomicInteger writes = new AtomicInteger();
++        final AtomicInteger flushes = new AtomicInteger();
++
++        @Override
++        public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
++            writes.incrementAndGet();
++            super.write(ctx, msg, promise);
++        }
++
++        @Override
++        public void flush(ChannelHandlerContext ctx) throws Exception {
++            flushes.incrementAndGet();
++            super.flush(ctx);
++        }
++    }
++
++    @Test
++    public void testAutoFlushConsolidatesPlayWritesAndPreservesImmediateControlFlushes() {
++        FlushCountingHandler counter = new FlushCountingHandler();
++        EmbeddedChannel channel = new EmbeddedChannel(
++                counter,
++                new PacketPrepender(),
++                new PacketEncoder(EnumProtocolDirection.CLIENTBOUND));
++        channel.attr(NetworkManager.c).set(EnumProtocol.PLAY);
++
++        NetworkManager nm = new NetworkManager(EnumProtocolDirection.SERVERBOUND);
++        nm.channel = channel;
++
++        // 1. autoFlush = false -> 100 PLAY packets trigger 0 flushes until flushIfNeeded()
++        nm.setAutoFlush(false);
++        for (int i = 0; i < 100; i++) {
++            nm.sendPacket(new PacketPlayOutChat(new ChatComponentText("msg-" + i)));
++        }
++        Assert.assertEquals(100, counter.writes.get());
++        Assert.assertEquals("PLAY writes with autoFlush=false must defer flush", 0, counter.flushes.get());
++        Assert.assertNull("Nothing flushed outbound yet", channel.readOutbound());
++
++        nm.flushIfNeeded();
++        Assert.assertEquals("flushIfNeeded() must emit exactly 1 consolidated flush", 1, counter.flushes.get());
++        int drained = 0;
++        ByteBuf wire;
++        while ((wire = channel.readOutbound()) != null) {
++            wire.release();
++            drained++;
++        }
++        Assert.assertEquals(100, drained);
++
++        // 2. Immediate flushes even while autoFlush = false
++        nm.sendPacket(new PacketPlayOutKeepAlive(42L));
++        Assert.assertEquals("KeepAlive must flush immediately", 2, counter.flushes.get());
++        ((ByteBuf) channel.readOutbound()).release();
++
++        nm.sendPacket(new PacketPlayOutKeepAlive(43L), (GenericFutureListener<io.netty.util.concurrent.Future<Void>>) f -> {});
++        Assert.assertEquals("Packet with GenericFutureListener must flush immediately", 3, counter.flushes.get());
++        ((ByteBuf) channel.readOutbound()).release();
++
++        nm.sendPacket(new PacketPlayOutKickDisconnect(new ChatComponentText("bye")));
++        Assert.assertEquals("KickDisconnect must flush immediately", 4, counter.flushes.get());
++        ((ByteBuf) channel.readOutbound()).release();
++
++        // 3. Non-PLAY protocol (LOGIN) must flush immediately
++        channel.attr(NetworkManager.c).set(EnumProtocol.LOGIN);
++        nm.sendPacket(new PacketLoginOutSetCompression(256));
++        Assert.assertEquals("LOGIN packet must flush immediately", 5, counter.flushes.get());
++        ((ByteBuf) channel.readOutbound()).release();
++
++        channel.finishAndReleaseAll();
++    }
++
++    @Test
++    public void testFlushConsolidationConfigAndZeroLengthPacketSplitterSkip() throws Exception {
++        File file = temporary.newFile("flush.toml");
++        Files.write(file.toPath(),
++                "[network.flush-consolidation]\nenabled = false\nexplicit-flush-after-flushes = 0\n"
++                        .getBytes(StandardCharsets.UTF_8));
++        AntarcticTomlConfig.load(file);
++        Assert.assertFalse(FlushConsolidation.enabled);
++        Assert.assertEquals("Invalid < 1 explicitFlushAfterFlushes must reset to 256", 256, FlushConsolidation.explicitFlushAfterFlushes);
++
++        // Zero-length frame in PacketSplitter must advance readerIndex without emitting empty slice
++        EmbeddedChannel ch = new EmbeddedChannel(new PacketSplitter());
++        ByteBuf zeroFrame = Unpooled.buffer();
++        zeroFrame.writeByte(0x00);
++        Assert.assertFalse(ch.writeInbound(zeroFrame));
++        Assert.assertNull(ch.readInbound());
++        ch.finishAndReleaseAll();
++    }
++
++    @Test
++    public void testConsolidatedFlushPerfAndSyscallReduction() {
++        FlushCountingHandler counter = new FlushCountingHandler();
++        EmbeddedChannel ch = new EmbeddedChannel(
++                counter,
++                new PacketPrepender(),
++                new PacketEncoder(EnumProtocolDirection.CLIENTBOUND));
++        ch.attr(NetworkManager.c).set(EnumProtocol.PLAY);
++        NetworkManager nm = new NetworkManager(EnumProtocolDirection.SERVERBOUND);
++        nm.channel = ch;
++
++        PacketPlayOutKeepAlive pkt = new PacketPlayOutKeepAlive(1L);
++        PacketPlayOutChat chat = new PacketPlayOutChat(new ChatComponentText("tick"));
++
++        // Warmup
++        for (int b = 0; b < 50; b++) {
++            nm.setAutoFlush(false);
++            for (int i = 0; i < 100; i++) {
++                nm.sendPacket(chat);
++            }
++            nm.flushIfNeeded();
++            ByteBuf out;
++            while ((out = ch.readOutbound()) != null) {
++                out.release();
++            }
++        }
++        counter.writes.set(0);
++        counter.flushes.set(0);
++
++        final int batches = 200;
++        // Baseline: autoFlush = true (100 flushes per batch)
++        nm.setAutoFlush(true);
++        long baseT0 = System.nanoTime();
++        for (int b = 0; b < batches; b++) {
++            for (int i = 0; i < 100; i++) {
++                nm.sendPacket(chat);
++            }
++            ByteBuf out;
++            while ((out = ch.readOutbound()) != null) {
++                out.release();
++            }
++        }
++        long baseNs = System.nanoTime() - baseT0;
++        int baseFlushes = counter.flushes.get();
++
++        counter.writes.set(0);
++        counter.flushes.set(0);
++
++        // Consolidated: autoFlush = false (1 flush per batch)
++        long optT0 = System.nanoTime();
++        for (int b = 0; b < batches; b++) {
++            nm.setAutoFlush(false);
++            for (int i = 0; i < 100; i++) {
++                nm.sendPacket(chat);
++            }
++            nm.flushIfNeeded();
++            ByteBuf out;
++            while ((out = ch.readOutbound()) != null) {
++                out.release();
++            }
++        }
++        long optNs = System.nanoTime() - optT0;
++        int optFlushes = counter.flushes.get();
++
++        ch.finishAndReleaseAll();
++        System.out.println("FLUSH_CONSOLIDATION_BENCH base_flushes=" + baseFlushes + " opt_flushes=" + optFlushes
++                + " base_ns=" + baseNs + " opt_ns=" + optNs);
++        Assert.assertEquals(batches * 100, baseFlushes);
++        Assert.assertEquals(batches, optFlushes);
++    }
++}
