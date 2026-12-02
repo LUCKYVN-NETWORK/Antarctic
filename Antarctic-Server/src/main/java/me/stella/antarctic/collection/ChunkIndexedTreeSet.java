@@ -160,6 +160,39 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
         this.buckets.clear();
     }
 
+    @SuppressWarnings("unchecked")
+    public java.util.Iterator<E> iterator() {
+        final Object[] snapshot = Arrays.copyOf(this.heap, this.heapSize);
+        Arrays.sort(snapshot);
+        return new java.util.Iterator<E>() {
+            private int idx = 0;
+            private E last;
+
+            @Override
+            public boolean hasNext() {
+                return this.idx < snapshot.length;
+            }
+
+            @Override
+            public E next() {
+                if (this.idx >= snapshot.length) {
+                    throw new NoSuchElementException();
+                }
+                this.last = (E) snapshot[this.idx++];
+                return this.last;
+            }
+
+            @Override
+            public void remove() {
+                if (this.last == null) {
+                    throw new IllegalStateException();
+                }
+                ChunkIndexedTreeSet.this.remove(this.last);
+                this.last = null;
+            }
+        };
+    }
+
     /**
      * Collects every element whose block X is in {@code [minX, maxX)} and block Z is in {@code [minZ, maxZ)}, in
      * {@code compareTo} order, optionally removing them.

@@ -1,0 +1,1464 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 10:23:10 +0700
+Subject: [PATCH 228/235] fix: preserve base NMS fields and ChunkSection
+ subclass contract
+
+
+diff --git a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
+index 2ec153c..4a1d0eb 100644
+--- a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
++++ b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
+@@ -160,6 +160,39 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
+         this.buckets.clear();
+     }
+ 
++    @SuppressWarnings("unchecked")
++    public java.util.Iterator<E> iterator() {
++        final Object[] snapshot = Arrays.copyOf(this.heap, this.heapSize);
++        Arrays.sort(snapshot);
++        return new java.util.Iterator<E>() {
++            private int idx = 0;
++            private E last;
++
++            @Override
++            public boolean hasNext() {
++                return this.idx < snapshot.length;
++            }
++
++            @Override
++            public E next() {
++                if (this.idx >= snapshot.length) {
++                    throw new NoSuchElementException();
++                }
++                this.last = (E) snapshot[this.idx++];
++                return this.last;
++            }
++
++            @Override
++            public void remove() {
++                if (this.last == null) {
++                    throw new IllegalStateException();
++                }
++                ChunkIndexedTreeSet.this.remove(this.last);
++                this.last = null;
++            }
++        };
++    }
++
+     /**
+      * Collects every element whose block X is in {@code [minX, maxX)} and block Z is in {@code [minZ, maxZ)}, in
+      * {@code compareTo} order, optionally removing them.
+diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
+index df3496e..4635938 100644
+--- a/main/java/net/minecraft/server/ChunkProviderServer.java
++++ b/main/java/net/minecraft/server/ChunkProviderServer.java
+@@ -28,7 +28,8 @@ import org.bukkit.event.world.ChunkUnloadEvent;
+ public class ChunkProviderServer implements IChunkProvider {
+ 
+     private static final Logger a = LogManager.getLogger();
+-    public final LongSet unloadQueue = new LongOpenHashSet();
++    private final LongOpenHashSet antarcticUnloadQueue = new LongOpenHashSet();
++    public final Set<Long> unloadQueue = this.antarcticUnloadQueue; // Antarctic - preserve base NMS Set<Long> field descriptor linked to primitive LongOpenHashSet
+     private final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap delayedUnloads = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap(); // Antarctic - O(1) index of chunks scheduled for delayed unload
+     public final ChunkGenerator chunkGenerator;
+     private final IChunkLoader chunkLoader;
+@@ -391,7 +392,7 @@ public class ChunkProviderServer implements IChunkProvider {
+ 
+     public void unload(Chunk chunk) {
+         if (this.world.worldProvider.c(chunk.locX, chunk.locZ)) {
+-            this.unloadQueue.add(Long.valueOf(ChunkCoordIntPair.a(chunk.locX, chunk.locZ)));
++            this.antarcticUnloadQueue.add(ChunkCoordIntPair.a(chunk.locX, chunk.locZ));
+             chunk.d = true;
+         }
+ 
+@@ -661,14 +662,14 @@ public class ChunkProviderServer implements IChunkProvider {
+ 
+     public boolean unloadChunks() {
+         if (!this.world.savingDisabled) {
+-            if (!this.unloadQueue.isEmpty()) {
++            if (!this.antarcticUnloadQueue.isEmpty()) {
+                 // Spigot start
+                 org.spigotmc.SlackActivityAccountant activityAccountant = this.world.getMinecraftServer().slackActivityAccountant;
+                 activityAccountant.startActivity(0.5);
+-                int targetSize = Math.min(this.unloadQueue.size() - 100,  (int) (this.unloadQueue.size() * UNLOAD_QUEUE_RESIZE_FACTOR)); // Paper - Make more aggressive
++                int targetSize = Math.min(this.antarcticUnloadQueue.size() - 100,  (int) (this.antarcticUnloadQueue.size() * UNLOAD_QUEUE_RESIZE_FACTOR)); // Paper - Make more aggressive
+                 // Spigot end
+ 
+-                LongIterator iterator = this.unloadQueue.iterator();
++                LongIterator iterator = this.antarcticUnloadQueue.iterator();
+ 
+                 while (iterator.hasNext()) { // Spigot
+                     long olong = iterator.nextLong();
+@@ -684,7 +685,7 @@ public class ChunkProviderServer implements IChunkProvider {
+                         // CraftBukkit end
+ 
+                         // Spigot start
+-                        if (this.unloadQueue.size() <= targetSize && activityAccountant.activityTimeIsExhausted()) {
++                        if (this.antarcticUnloadQueue.size() <= targetSize && activityAccountant.activityTimeIsExhausted()) {
+                             break;
+                         }
+                         // Spigot end
+@@ -787,7 +788,7 @@ public class ChunkProviderServer implements IChunkProvider {
+     }
+ 
+     public String getName() {
+-        return "ServerChunkCache: " + this.chunks.size() + " Drop: " + this.unloadQueue.size();
++        return "ServerChunkCache: " + this.chunks.size() + " Drop: " + this.antarcticUnloadQueue.size();
+     }
+ 
+     public List<BiomeBase.BiomeMeta> a(EnumCreatureType enumcreaturetype, BlockPosition blockposition) {
+diff --git a/main/java/net/minecraft/server/ChunkSection.java b/main/java/net/minecraft/server/ChunkSection.java
+index 92ec2d1..85e79bc 100644
+--- a/main/java/net/minecraft/server/ChunkSection.java
++++ b/main/java/net/minecraft/server/ChunkSection.java
+@@ -9,6 +9,7 @@ public class ChunkSection {
+     private int fireOrLavaCount; // Antarctic - O(1) section fire/lava skip for World.e(AABB)
+     private int lightSourceCount; // Antarctic - O(1) section light-emitter skip for Chunk.e(x, z)
+     private int observerCount; // Antarctic - O(1) section observer skip for World.c
++    private final boolean antarcticTrackCounters = (this.getClass() == ChunkSection.class); // Antarctic - disable counter skip on plugin subclasses (e.g. SuperiorSkyblock2 EmptyCounterChunkSection)
+     final DataPaletteBlock blockIds; // Paper - package
+     private NibbleArray emittedLight;
+     private NibbleArray skyLight;
+@@ -212,25 +213,29 @@ public class ChunkSection {
+         return false; // CraftBukkit - MC-80966
+     }
+ 
++    public boolean isEmpty() { // Paper - OBFHELPER (GuardSpigot contract)
++        return this.a();
++    }
++
+     public boolean shouldTick() {
+         return this.tickingBlockCount > 0;
+     }
+ 
+     // Antarctic start
+     public boolean hasFluids() {
+-        return this.fluidCount > 0;
++        return !this.antarcticTrackCounters || this.fluidCount > 0;
+     }
+ 
+     public boolean hasFireOrLava() {
+-        return this.fireOrLavaCount > 0;
++        return !this.antarcticTrackCounters || this.fireOrLavaCount > 0;
+     }
+ 
+     public boolean hasLightSources() {
+-        return this.lightSourceCount > 0;
++        return !this.antarcticTrackCounters || this.lightSourceCount > 0;
+     }
+ 
+     public boolean hasObservers() {
+-        return this.observerCount > 0;
++        return !this.antarcticTrackCounters || this.observerCount > 0;
+     }
+     // Antarctic end
+ 
+diff --git a/main/java/net/minecraft/server/EntityInsentient.java b/main/java/net/minecraft/server/EntityInsentient.java
+index a2bba19..2ab29c4 100644
+--- a/main/java/net/minecraft/server/EntityInsentient.java
++++ b/main/java/net/minecraft/server/EntityInsentient.java
+@@ -49,6 +49,8 @@ public abstract class EntityInsentient extends EntityLiving {
+         }
+     }
+     private final float[] antarcticPathMalus;
++    private int antarcticPathMalusMask;
++    private final Map<PathType, Float> bB = new PathMalusMapView(); // Antarctic - preserve base NMS EnumMap view linked to antarcticPathMalus
+     private MinecraftKey bC;
+     private long bD;
+     private boolean bE;
+@@ -98,13 +100,158 @@ public abstract class EntityInsentient extends EntityLiving {
+     }
+ 
+     public void a(PathType pathtype, float f) {
+-        this.antarcticPathMalus[pathtype.ordinal()] = f;
++        int ord = pathtype.ordinal();
++        this.antarcticPathMalus[ord] = f;
++        this.antarcticPathMalusMask |= (1 << ord);
+     }
+ 
+     final float getPathMalusByOrdinal(int ord) {
+         return this.antarcticPathMalus[ord];
+     }
+ 
++    private final class PathMalusMapView extends java.util.AbstractMap<PathType, Float> {
++        @Override
++        public int size() {
++            return Integer.bitCount(EntityInsentient.this.antarcticPathMalusMask);
++        }
++
++        @Override
++        public boolean isEmpty() {
++            return EntityInsentient.this.antarcticPathMalusMask == 0;
++        }
++
++        @Override
++        public boolean containsKey(Object key) {
++            if (!(key instanceof PathType)) {
++                return false;
++            }
++            int ord = ((PathType) key).ordinal();
++            return (EntityInsentient.this.antarcticPathMalusMask & (1 << ord)) != 0;
++        }
++
++        @Override
++        public Float get(Object key) {
++            if (!(key instanceof PathType)) {
++                return null;
++            }
++            int ord = ((PathType) key).ordinal();
++            if ((EntityInsentient.this.antarcticPathMalusMask & (1 << ord)) == 0) {
++                return null;
++            }
++            return Float.valueOf(EntityInsentient.this.antarcticPathMalus[ord]);
++        }
++
++        @Override
++        public Float put(PathType key, Float value) {
++            if (key == null || value == null) {
++                throw new NullPointerException();
++            }
++            int ord = key.ordinal();
++            int bit = 1 << ord;
++            Float prev = (EntityInsentient.this.antarcticPathMalusMask & bit) != 0
++                    ? Float.valueOf(EntityInsentient.this.antarcticPathMalus[ord])
++                    : null;
++            EntityInsentient.this.antarcticPathMalus[ord] = value.floatValue();
++            EntityInsentient.this.antarcticPathMalusMask |= bit;
++            return prev;
++        }
++
++        @Override
++        public Float remove(Object key) {
++            if (!(key instanceof PathType)) {
++                return null;
++            }
++            int ord = ((PathType) key).ordinal();
++            int bit = 1 << ord;
++            if ((EntityInsentient.this.antarcticPathMalusMask & bit) == 0) {
++                return null;
++            }
++            Float prev = Float.valueOf(EntityInsentient.this.antarcticPathMalus[ord]);
++            EntityInsentient.this.antarcticPathMalusMask &= ~bit;
++            EntityInsentient.this.antarcticPathMalus[ord] = DEFAULT_PATH_MALUS[ord];
++            return prev;
++        }
++
++        @Override
++        public void clear() {
++            int mask = EntityInsentient.this.antarcticPathMalusMask;
++            while (mask != 0) {
++                int ord = Integer.numberOfTrailingZeros(mask);
++                EntityInsentient.this.antarcticPathMalus[ord] = DEFAULT_PATH_MALUS[ord];
++                mask &= mask - 1;
++            }
++            EntityInsentient.this.antarcticPathMalusMask = 0;
++        }
++
++        @Override
++        public java.util.Set<Entry<PathType, Float>> entrySet() {
++            return new java.util.AbstractSet<Entry<PathType, Float>>() {
++                @Override
++                public int size() {
++                    return PathMalusMapView.this.size();
++                }
++
++                @Override
++                public java.util.Iterator<Entry<PathType, Float>> iterator() {
++                    final PathType[] types = PathType.values();
++                    return new java.util.Iterator<Entry<PathType, Float>>() {
++                        private int remaining = EntityInsentient.this.antarcticPathMalusMask;
++                        private int lastOrd = -1;
++
++                        @Override
++                        public boolean hasNext() {
++                            return this.remaining != 0;
++                        }
++
++                        @Override
++                        public Entry<PathType, Float> next() {
++                            if (this.remaining == 0) {
++                                throw new java.util.NoSuchElementException();
++                            }
++                            final int ord = Integer.numberOfTrailingZeros(this.remaining);
++                            this.remaining &= this.remaining - 1;
++                            this.lastOrd = ord;
++                            final PathType type = types[ord];
++                            return new Entry<PathType, Float>() {
++                                @Override
++                                public PathType getKey() {
++                                    return type;
++                                }
++
++                                @Override
++                                public Float getValue() {
++                                    return Float.valueOf(EntityInsentient.this.antarcticPathMalus[ord]);
++                                }
++
++                                @Override
++                                public Float setValue(Float value) {
++                                    if (value == null) {
++                                        throw new NullPointerException();
++                                    }
++                                    Float old = Float.valueOf(EntityInsentient.this.antarcticPathMalus[ord]);
++                                    EntityInsentient.this.antarcticPathMalus[ord] = value.floatValue();
++                                    EntityInsentient.this.antarcticPathMalusMask |= (1 << ord);
++                                    return old;
++                                }
++                            };
++                        }
++
++                        @Override
++                        public void remove() {
++                            if (this.lastOrd < 0) {
++                                throw new IllegalStateException();
++                            }
++                            int bit = 1 << this.lastOrd;
++                            EntityInsentient.this.antarcticPathMalusMask &= ~bit;
++                            EntityInsentient.this.antarcticPathMalus[this.lastOrd] = DEFAULT_PATH_MALUS[this.lastOrd];
++                            this.lastOrd = -1;
++                        }
++                    };
++                }
++            };
++        }
++    }
++
+     protected EntityAIBodyControl s() {
+         return new EntityAIBodyControl(this);
+     }
+diff --git a/main/java/net/minecraft/server/FileIOThread.java b/main/java/net/minecraft/server/FileIOThread.java
+index 9f3aab2..1650400 100644
+--- a/main/java/net/minecraft/server/FileIOThread.java
++++ b/main/java/net/minecraft/server/FileIOThread.java
+@@ -10,6 +10,8 @@ public class FileIOThread implements Runnable {
+     private final Object queueLock = new Object();
+     private final List<IAsyncChunkSaver> b = Lists.newArrayList(); private List<IAsyncChunkSaver> getThreadedIOQueue() { return b; } // Paper - OBFHELPER
+     private final java.util.Set<IAsyncChunkSaver> requeued = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<IAsyncChunkSaver, Boolean>());
++    private volatile long c; // Antarctic - preserve base NMS queued counter
++    private volatile long d; // Antarctic - preserve base NMS completed counter
+     private volatile boolean e;
+ 
+     private FileIOThread() {
+@@ -50,6 +52,7 @@ public class FileIOThread implements Runnable {
+                         int removeIdx = this.b.indexOf(iasyncchunksaver);
+                         if (removeIdx >= 0) {
+                             this.b.remove(removeIdx);
++                            ++this.d;
+                             if (removeIdx <= i) {
+                                 --i;
+                             }
+@@ -89,6 +92,7 @@ public class FileIOThread implements Runnable {
+     public void a(IAsyncChunkSaver iasyncchunksaver) {
+         synchronized (this.queueLock) {
+             if (!this.b.contains(iasyncchunksaver)) {
++                ++this.c;
+                 this.b.add(iasyncchunksaver);
+             } else {
+                 this.requeued.add(iasyncchunksaver);
+diff --git a/main/java/net/minecraft/server/PathfinderGoalSelector.java b/main/java/net/minecraft/server/PathfinderGoalSelector.java
+index cfc624d..568c487 100644
+--- a/main/java/net/minecraft/server/PathfinderGoalSelector.java
++++ b/main/java/net/minecraft/server/PathfinderGoalSelector.java
+@@ -11,8 +11,10 @@ import org.apache.logging.log4j.Logger;
+ public class PathfinderGoalSelector {
+ 
+     private static final Logger a = LogManager.getLogger();
+-    private final FlatGoalSet b = new FlatGoalSet();
+-    private final FlatGoalSet c = new FlatGoalSet();
++    private final FlatGoalSet antarcticAllGoals = new FlatGoalSet();
++    private final FlatGoalSet antarcticActiveGoals = new FlatGoalSet();
++    private final Set<PathfinderGoalSelectorItem> b = this.antarcticAllGoals; // Antarctic - preserve base NMS Set field descriptor
++    private final Set<PathfinderGoalSelectorItem> c = this.antarcticActiveGoals; // Antarctic - preserve base NMS Set field descriptor
+     private final MethodProfiler d;
+     private int e;
+     private int f = com.destroystokyo.paper.config.toml.modules.optimizations.Pathfinder.goalSelectionDelay; // Papaya via Dionysus
+@@ -23,18 +25,18 @@ public class PathfinderGoalSelector {
+     }
+ 
+     public void a(int i, PathfinderGoal pathfindergoal) {
+-        this.b.add(new PathfinderGoalSelector.PathfinderGoalSelectorItem(i, pathfindergoal));
++        this.antarcticAllGoals.add(new PathfinderGoalSelector.PathfinderGoalSelectorItem(i, pathfindergoal));
+     }
+ 
+     public void a(PathfinderGoal pathfindergoal) {
+-        ArrayList<PathfinderGoalSelectorItem> list = this.b.list;
++        ArrayList<PathfinderGoalSelectorItem> list = this.antarcticAllGoals.list;
+         for (int i = 0, len = list.size(); i < len; ++i) {
+             PathfinderGoalSelectorItem item = list.get(i);
+             if (item.a == pathfindergoal) {
+                 if (item.c) {
+                     item.c = false;
+                     item.a.d();
+-                    this.c.remove(item);
++                    this.antarcticActiveGoals.remove(item);
+                 }
+                 list.remove(i);
+                 return;
+@@ -46,23 +48,23 @@ public class PathfinderGoalSelector {
+         this.d.a("goalSetup");
+ 
+         if (this.e++ % this.f == 0) {
+-            ArrayList<PathfinderGoalSelectorItem> all = this.b.list;
++            ArrayList<PathfinderGoalSelectorItem> all = this.antarcticAllGoals.list;
+             for (int i = 0; i < all.size(); ++i) {
+                 PathfinderGoalSelectorItem item = all.get(i);
+                 if (item.c) {
+                     if (!this.b(item) || !this.a(item)) {
+                         item.c = false;
+                         item.a.d();
+-                        this.c.remove(item);
++                        this.antarcticActiveGoals.remove(item);
+                     }
+                 } else if (this.b(item) && item.a.a()) {
+                     item.c = true;
+                     item.a.c();
+-                    this.c.add(item);
++                    this.antarcticActiveGoals.add(item);
+                 }
+             }
+         } else {
+-            ArrayList<PathfinderGoalSelectorItem> active = this.c.list;
++            ArrayList<PathfinderGoalSelectorItem> active = this.antarcticActiveGoals.list;
+             for (int i = 0; i < active.size(); ++i) {
+                 PathfinderGoalSelectorItem item = active.get(i);
+                 if (!this.a(item)) {
+@@ -74,7 +76,7 @@ public class PathfinderGoalSelector {
+         }
+ 
+         this.d.b();
+-        ArrayList<PathfinderGoalSelectorItem> active = this.c.list;
++        ArrayList<PathfinderGoalSelectorItem> active = this.antarcticActiveGoals.list;
+         if (!active.isEmpty()) {
+             this.d.a("goalTick");
+             for (int i = 0; i < active.size(); ++i) {
+@@ -89,7 +91,7 @@ public class PathfinderGoalSelector {
+     }
+ 
+     private boolean b(PathfinderGoalSelector.PathfinderGoalSelectorItem pathfindergoalselector_pathfindergoalselectoritem) {
+-        ArrayList<PathfinderGoalSelectorItem> active = this.c.list;
++        ArrayList<PathfinderGoalSelectorItem> active = this.antarcticActiveGoals.list;
+         int len = active.size();
+         if (len == 0) {
+             return true;
+diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
+index ccd55ab..5d2b98a 100644
+--- a/main/java/net/minecraft/server/SpawnerCreature.java
++++ b/main/java/net/minecraft/server/SpawnerCreature.java
+@@ -27,6 +27,115 @@ public final class SpawnerCreature {
+     // Antarctic start - replace CraftBukkit LongHashSet + boxed Iterator with single-probe LongOpenHashSet + compact LongArrayList
+     private final LongOpenHashSet eligibleChunkSet = new LongOpenHashSet(Math.max(64, MobSpawning.eligibleChunkInitialCapacity));
+     private final LongArrayList eligibleChunkList = new LongArrayList(Math.max(64, MobSpawning.eligibleChunkInitialCapacity));
++    private final LongHashSet b = new EligibleChunkSetView(); // Antarctic - preserve base NMS LongHashSet field descriptor linked to eligibleChunkSet/List
++
++    private final class EligibleChunkSetView extends LongHashSet {
++        EligibleChunkSetView() {
++            super(0);
++        }
++
++        @Override
++        public int size() {
++            return SpawnerCreature.this.eligibleChunkSet.size();
++        }
++
++        @Override
++        public boolean isEmpty() {
++            return SpawnerCreature.this.eligibleChunkSet.isEmpty();
++        }
++
++        @Override
++        public boolean contains(long value) {
++            return SpawnerCreature.this.eligibleChunkSet.contains(value);
++        }
++
++        @Override
++        public boolean add(long value) {
++            if (SpawnerCreature.this.eligibleChunkSet.add(value)) {
++                SpawnerCreature.this.eligibleChunkList.add(value);
++                return true;
++            }
++            return false;
++        }
++
++        @Override
++        public boolean remove(long value) {
++            if (SpawnerCreature.this.eligibleChunkSet.remove(value)) {
++                long[] arr = SpawnerCreature.this.eligibleChunkList.elements();
++                int len = SpawnerCreature.this.eligibleChunkList.size();
++                for (int i = 0; i < len; ++i) {
++                    if (arr[i] == value) {
++                        SpawnerCreature.this.eligibleChunkList.removeLong(i);
++                        break;
++                    }
++                }
++                return true;
++            }
++            return false;
++        }
++
++        @Override
++        public void clear() {
++            SpawnerCreature.this.eligibleChunkSet.clear();
++            SpawnerCreature.this.eligibleChunkList.clear();
++        }
++
++        @Override
++        public long[] toArray() {
++            return SpawnerCreature.this.eligibleChunkList.toLongArray();
++        }
++
++        @Override
++        public Iterator iterator() {
++            final long[] snapshot = this.toArray();
++            return new Iterator<Long>() {
++                private int idx = 0;
++                private long last;
++                private boolean hasLast;
++
++                @Override
++                public boolean hasNext() {
++                    return this.idx < snapshot.length;
++                }
++
++                @Override
++                public Long next() {
++                    if (this.idx >= snapshot.length) {
++                        throw new java.util.NoSuchElementException();
++                    }
++                    this.last = snapshot[this.idx++];
++                    this.hasLast = true;
++                    return Long.valueOf(this.last);
++                }
++
++                @Override
++                public void remove() {
++                    if (!this.hasLast) {
++                        throw new IllegalStateException();
++                    }
++                    EligibleChunkSetView.this.remove(this.last);
++                    this.hasLast = false;
++                }
++            };
++        }
++
++        @Override
++        public long popFirst() {
++            if (SpawnerCreature.this.eligibleChunkList.isEmpty()) {
++                return 0L;
++            }
++            long first = SpawnerCreature.this.eligibleChunkList.removeLong(0);
++            SpawnerCreature.this.eligibleChunkSet.remove(first);
++            return first;
++        }
++
++        @Override
++        public long[] popAll() {
++            long[] ret = this.toArray();
++            this.clear();
++            return ret;
++        }
++    }
+     // Reusable scratch buffers for opt-in per-player-mob-spawns (zero per-tick allocation)
+     private final ArrayList<EntityPlayer> localCapPlayers = new ArrayList<EntityPlayer>(64);
+     private final IntArrayList localCapPlayerChunkX = new IntArrayList(64);
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index cd462a9..323064d 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -50,7 +50,8 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+             return entry.a.getZ();
+         }
+     };
+-    private final me.stella.antarctic.collection.ChunkIndexedTreeSet<NextTickListEntry> nextTickList = new me.stella.antarctic.collection.ChunkIndexedTreeSet<NextTickListEntry>(NEXT_TICK_LOCATOR);
++    private final me.stella.antarctic.collection.ChunkIndexedTreeSet<NextTickListEntry> antarcticNextTickList = new me.stella.antarctic.collection.ChunkIndexedTreeSet<NextTickListEntry>(NEXT_TICK_LOCATOR);
++    private final org.bukkit.craftbukkit.util.HashTreeSet<NextTickListEntry> nextTickList = new NextTickListHashTreeSetView(); // Antarctic - preserve base NMS HashTreeSet field descriptor
+     // Antarctic end
+     public final Map<UUID, Entity> entitiesByUUID = Maps.newHashMap(); // Paper
+     public boolean savingDisabled;
+@@ -59,13 +60,15 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+     private final PortalTravelAgent portalTravelAgent;
+     private final SpawnerCreature spawnerCreature = new SpawnerCreature();
+     protected final VillageSiege siegeManager = new VillageSiege(this);
+-    private final it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData>[] U = new it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet[] { new it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData>(), new it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData>()};
++    private final it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData>[] antarcticBlockActionSets = new it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet[] { new it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData>(), new it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData>()};
++    private final WorldServer.BlockActionDataList[] U = new WorldServer.BlockActionDataList[] { new WorldServer.BlockActionDataList(this.antarcticBlockActionSets[0]), new WorldServer.BlockActionDataList(this.antarcticBlockActionSets[1]) }; // Antarctic - preserve base NMS BlockActionDataList[] field descriptor
+     private int V;
+     private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap antarcticBlockActionChunkCounts; // Antarctic
+     private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap antarcticDeferredNoteCounts; // Antarctic
+     private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap antarcticScheduledTickChunkCounts; // Antarctic
+-    private final java.util.ArrayDeque<NextTickListEntry> W = new java.util.ArrayDeque<NextTickListEntry>(); // Antarctic - O(1) FIFO drain instead of O(n) ArrayList head shifts
+-    private final me.stella.antarctic.collection.MultiplicitySet<NextTickListEntry> currentTickBatch = new me.stella.antarctic.collection.MultiplicitySet<NextTickListEntry>(); // Antarctic - O(1) mirror of W for isBlockTickPending checks
++    private final java.util.ArrayDeque<NextTickListEntry> antarcticCurrentTickQueue = new java.util.ArrayDeque<NextTickListEntry>(); // Antarctic - O(1) FIFO drain instead of O(n) ArrayList head shifts
++    private final me.stella.antarctic.collection.MultiplicitySet<NextTickListEntry> currentTickBatch = new me.stella.antarctic.collection.MultiplicitySet<NextTickListEntry>(); // Antarctic - O(1) mirror of antarcticCurrentTickQueue for isBlockTickPending checks
++    private final List<NextTickListEntry> W = new CurrentTickBatchListView(); // Antarctic - preserve base NMS List<NextTickListEntry> field descriptor
+     private final BlockPosition.MutableBlockPosition antarcticTickProbePos = new BlockPosition.MutableBlockPosition(); // Antarctic - zero-alloc tick probe
+     private final NextTickListEntry antarcticTickProbe = NextTickListEntry.createProbe(this.antarcticTickProbePos); // Antarctic
+     private RelightService relightService; // Antarctic - lazy async bulk relight service (active only when optimizations.lighting.async-bulk-relight=true)
+@@ -625,7 +628,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         // Antarctic start - zero-alloc probe without bumping NextTickListEntry sequence counter
+         this.antarcticTickProbePos.c(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+         this.antarcticTickProbe.setProbeBlock(block);
+-        return this.nextTickList.contains(this.antarcticTickProbe);
++        return this.antarcticNextTickList.contains(this.antarcticTickProbe);
+         // Antarctic end
+     }
+ 
+@@ -659,7 +662,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         if (this.isLoaded(blockposition)) {
+             this.antarcticTickProbePos.c(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+             this.antarcticTickProbe.setProbeBlock(block);
+-            if (this.nextTickList.contains(this.antarcticTickProbe)) {
++            if (this.antarcticNextTickList.contains(this.antarcticTickProbe)) {
+                 return;
+             }
+ 
+@@ -671,7 +674,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+             }
+ 
+             // CraftBukkit - use nextTickList
+-            this.nextTickList.add(nextticklistentry);
++            this.antarcticNextTickList.add(nextticklistentry);
+         }
+         // Antarctic end
+ 
+@@ -681,7 +684,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         // Antarctic start - probe existing pending ticks before allocating NextTickListEntry
+         this.antarcticTickProbePos.c(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+         this.antarcticTickProbe.setProbeBlock(block);
+-        if (this.nextTickList.contains(this.antarcticTickProbe)) {
++        if (this.antarcticNextTickList.contains(this.antarcticTickProbe)) {
+             return;
+         }
+         // Antarctic end
+@@ -695,7 +698,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         }
+ 
+         // CraftBukkit - use nextTickList
+-        this.nextTickList.add(nextticklistentry);
++        this.antarcticNextTickList.add(nextticklistentry);
+ 
+     }
+ 
+@@ -806,7 +809,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         if (this.worldData.getType() == WorldType.DEBUG_ALL_BLOCK_STATES) {
+             return false;
+         } else {
+-            int i = this.nextTickList.size();
++            int i = this.antarcticNextTickList.size();
+ 
+             if (false) { // CraftBukkit
+                 throw new IllegalStateException("TickNextTick list out of synch");
+@@ -827,15 +830,15 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                 NextTickListEntry nextticklistentry;
+ 
+                 for (int j = 0; j < i; ++j) {
+-                    nextticklistentry = (NextTickListEntry) this.nextTickList.first();
++                    nextticklistentry = (NextTickListEntry) this.antarcticNextTickList.first();
+                     if (!flag && nextticklistentry.b > this.worldData.getTime()) {
+                         break;
+                     }
+ 
+                     // CraftBukkit - use nextTickList
+-                    this.nextTickList.pollFirst(); // Antarctic - skip redundant hash.get() lookup
++                    this.antarcticNextTickList.pollFirst(); // Antarctic - skip redundant hash.get() lookup
+                     // this.nextTickListHash.remove(nextticklistentry);
+-                    this.W.addLast(nextticklistentry);
++                    this.antarcticCurrentTickQueue.addLast(nextticklistentry);
+                     this.currentTickBatch.add(nextticklistentry); // Antarctic
+                 }
+                 timings.scheduledBlocksCleanup.stopTiming(); // Paper
+@@ -851,7 +854,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                 }
+ 
+                 try {
+-                    while ((nextticklistentry = this.W.pollFirst()) != null) {
++                    while ((nextticklistentry = this.antarcticCurrentTickQueue.pollFirst()) != null) {
+                         this.currentTickBatch.removeOne(nextticklistentry); // Antarctic
+                         boolean flag1 = false;
+ 
+@@ -900,9 +903,9 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                 timings.scheduledBlocksTicking.stopTiming(); // Paper
+ 
+                 this.methodProfiler.b();
+-                this.W.clear();
++                this.antarcticCurrentTickQueue.clear();
+                 this.currentTickBatch.clear(); // Antarctic
+-                return !this.nextTickList.isEmpty();
++                return !this.antarcticNextTickList.isEmpty();
+             }
+         }
+     }
+@@ -928,10 +931,10 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+     private List<NextTickListEntry> collectPendingTicks(int minX, int minZ, int maxX, int maxZ, boolean flag) {
+         // Antarctic start - answer from the per-chunk index instead of walking every pending tick; same matches, same order
+         // (scheduled ticks in compareTo order, then the batch currently being ticked in list order), same half-open bounds.
+-        List<NextTickListEntry> arraylist = this.nextTickList.collect(minX, minZ, maxX, maxZ, flag);
++        List<NextTickListEntry> arraylist = this.antarcticNextTickList.collect(minX, minZ, maxX, maxZ, flag);
+ 
+-        if (!this.W.isEmpty()) { // only non-empty while scheduled ticks are being processed
+-            Iterator iterator = this.W.iterator();
++        if (!this.antarcticCurrentTickQueue.isEmpty()) { // only non-empty while scheduled ticks are being processed
++            Iterator iterator = this.antarcticCurrentTickQueue.iterator();
+ 
+             while (iterator.hasNext()) {
+                 NextTickListEntry nextticklistentry = (NextTickListEntry) iterator.next();
+@@ -1471,7 +1474,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+ 
+     public void playBlockAction(BlockPosition blockposition, Block block, int i, int j) {
+         if (!com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.enabled) {
+-            this.U[this.V].add(new BlockActionData(blockposition, block, i, j));
++            this.antarcticBlockActionSets[this.V].add(new BlockActionData(blockposition, block, i, j));
+             return;
+         }
+         if (block == Blocks.NOTEBLOCK) {
+@@ -1480,12 +1483,12 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+             if (deferredNotes.get(chunkKey) >= com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.maxNoteBlockDeferredPerChunk) {
+                 return;
+             }
+-            if (this.U[this.V].add(new BlockActionData(blockposition, block, i, j))) {
++            if (this.antarcticBlockActionSets[this.V].add(new BlockActionData(blockposition, block, i, j))) {
+                 deferredNotes.addTo(chunkKey, 1);
+             }
+             return;
+         }
+-        this.U[this.V].add(new BlockActionData(blockposition, block, i, j));
++        this.antarcticBlockActionSets[this.V].add(new BlockActionData(blockposition, block, i, j));
+     }
+ 
+     void drainBlockActions() {
+@@ -1494,11 +1497,11 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+ 
+     private void aq() {
+         if (!com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.enabled) {
+-            while (!this.U[this.V].isEmpty()) {
++            while (!this.antarcticBlockActionSets[this.V].isEmpty()) {
+                 int i = this.V;
+ 
+                 this.V ^= 1;
+-                Iterator iterator = this.U[i].iterator();
++                Iterator iterator = this.antarcticBlockActionSets[i].iterator();
+ 
+                 while (iterator.hasNext()) {
+                     BlockActionData blockactiondata = (BlockActionData) iterator.next();
+@@ -1509,7 +1512,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                     }
+                 }
+ 
+-                this.U[i].clear();
++                this.antarcticBlockActionSets[i].clear();
+             }
+             return;
+         }
+@@ -1524,11 +1527,11 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         List<BlockActionData> deferred = null;
+         boolean hitTotalCap = false;
+ 
+-        while (!this.U[this.V].isEmpty()) {
++        while (!this.antarcticBlockActionSets[this.V].isEmpty()) {
+             int i = this.V;
+ 
+             this.V ^= 1;
+-            Iterator<BlockActionData> iterator = this.U[i].iterator();
++            Iterator<BlockActionData> iterator = this.antarcticBlockActionSets[i].iterator();
+ 
+             while (iterator.hasNext()) {
+                 BlockActionData blockactiondata = iterator.next();
+@@ -1566,7 +1569,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                 }
+             }
+ 
+-            this.U[i].clear();
++            this.antarcticBlockActionSets[i].clear();
+             if (hitTotalCap) {
+                 break;
+             }
+@@ -1574,16 +1577,16 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+ 
+         if (deferred != null && !deferred.isEmpty()) {
+             int other = this.V ^ 1;
+-            it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData> nextSet = this.U[other];
++            it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData> nextSet = this.antarcticBlockActionSets[other];
+             for (int idx = 0, len = deferred.size(); idx < len; ++idx) {
+                 BlockActionData data = deferred.get(idx);
+                 if (!nextSet.add(data) && data.d() == Blocks.NOTEBLOCK) {
+                     decrementDeferredNoteCount(this.antarcticDeferredNoteCounts, ChunkCoordIntPair.a(data.a().getX() >> 4, data.a().getZ() >> 4));
+                 }
+             }
+-            if (!this.U[this.V].isEmpty()) {
+-                nextSet.addAll(this.U[this.V]);
+-                this.U[this.V].clear();
++            if (!this.antarcticBlockActionSets[this.V].isEmpty()) {
++                nextSet.addAll(this.antarcticBlockActionSets[this.V]);
++                this.antarcticBlockActionSets[this.V].clear();
+             }
+             this.V = other;
+         }
+@@ -1738,12 +1741,276 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         return this.getChunkProviderServer();
+     }
+ 
++    private final class NextTickListHashTreeSetView extends org.bukkit.craftbukkit.util.HashTreeSet<NextTickListEntry> {
++        NextTickListHashTreeSetView() {
++            super(false);
++        }
++
++        @Override
++        public int size() {
++            return WorldServer.this.antarcticNextTickList.size();
++        }
++
++        @Override
++        public boolean isEmpty() {
++            return WorldServer.this.antarcticNextTickList.isEmpty();
++        }
++
++        @Override
++        public boolean contains(Object o) {
++            return WorldServer.this.antarcticNextTickList.contains(o);
++        }
++
++        @Override
++        public boolean add(NextTickListEntry e) {
++            return WorldServer.this.antarcticNextTickList.add(e);
++        }
++
++        @Override
++        @SuppressWarnings("unchecked")
++        public boolean remove(Object o) {
++            return o instanceof NextTickListEntry && WorldServer.this.antarcticNextTickList.remove((NextTickListEntry) o);
++        }
++
++        @Override
++        public void clear() {
++            WorldServer.this.antarcticNextTickList.clear();
++        }
++
++        @Override
++        public NextTickListEntry first() {
++            return WorldServer.this.antarcticNextTickList.first();
++        }
++
++        @Override
++        public Iterator<NextTickListEntry> iterator() {
++            return WorldServer.this.antarcticNextTickList.iterator();
++        }
++
++        @Override
++        public Object[] toArray() {
++            int sz = this.size();
++            Object[] arr = new Object[sz];
++            int idx = 0;
++            for (NextTickListEntry e : this) {
++                arr[idx++] = e;
++            }
++            return arr;
++        }
++
++        @Override
++        @SuppressWarnings("unchecked")
++        public Object[] toArray(Object[] a) {
++            int sz = this.size();
++            Object[] arr = a.length >= sz ? a : (Object[]) java.lang.reflect.Array.newInstance(a.getClass().getComponentType(), sz);
++            int idx = 0;
++            for (NextTickListEntry e : this) {
++                arr[idx++] = e;
++            }
++            if (arr.length > sz) {
++                arr[sz] = null;
++            }
++            return arr;
++        }
++
++        @Override
++        public boolean containsAll(Collection c) {
++            for (Object o : c) {
++                if (!this.contains(o)) {
++                    return false;
++                }
++            }
++            return true;
++        }
++
++        @Override
++        @SuppressWarnings("unchecked")
++        public boolean addAll(Collection c) {
++            boolean modified = false;
++            for (Object o : c) {
++                if (this.add((NextTickListEntry) o)) {
++                    modified = true;
++                }
++            }
++            return modified;
++        }
++
++        @Override
++        public boolean removeAll(Collection c) {
++            boolean modified = false;
++            for (Object o : c) {
++                if (this.remove(o)) {
++                    modified = true;
++                }
++            }
++            return modified;
++        }
++
++        @Override
++        public boolean retainAll(Collection c) {
++            boolean modified = false;
++            Iterator<NextTickListEntry> it = this.iterator();
++            while (it.hasNext()) {
++                if (!c.contains(it.next())) {
++                    it.remove();
++                    modified = true;
++                }
++            }
++            return modified;
++        }
++    }
++
++    private final class CurrentTickBatchListView extends java.util.AbstractList<NextTickListEntry> {
++        @Override
++        public int size() {
++            return WorldServer.this.antarcticCurrentTickQueue.size();
++        }
++
++        @Override
++        public boolean isEmpty() {
++            return WorldServer.this.antarcticCurrentTickQueue.isEmpty();
++        }
++
++        @Override
++        public boolean contains(Object o) {
++            return o instanceof NextTickListEntry && WorldServer.this.antarcticCurrentTickQueue.contains(o);
++        }
++
++        @Override
++        public NextTickListEntry get(int index) {
++            if (index < 0 || index >= WorldServer.this.antarcticCurrentTickQueue.size()) {
++                throw new IndexOutOfBoundsException("Index: " + index);
++            }
++            int i = 0;
++            for (NextTickListEntry entry : WorldServer.this.antarcticCurrentTickQueue) {
++                if (i++ == index) {
++                    return entry;
++                }
++            }
++            throw new IndexOutOfBoundsException("Index: " + index);
++        }
++
++        @Override
++        public boolean add(NextTickListEntry entry) {
++            WorldServer.this.antarcticCurrentTickQueue.addLast(entry);
++            WorldServer.this.currentTickBatch.add(entry);
++            return true;
++        }
++
++        @Override
++        public boolean remove(Object o) {
++            if (o instanceof NextTickListEntry && WorldServer.this.antarcticCurrentTickQueue.remove(o)) {
++                WorldServer.this.currentTickBatch.removeOne((NextTickListEntry) o);
++                return true;
++            }
++            return false;
++        }
++
++        @Override
++        public void clear() {
++            WorldServer.this.antarcticCurrentTickQueue.clear();
++            WorldServer.this.currentTickBatch.clear();
++        }
++
++        @Override
++        public Iterator<NextTickListEntry> iterator() {
++            final Iterator<NextTickListEntry> it = WorldServer.this.antarcticCurrentTickQueue.iterator();
++            return new Iterator<NextTickListEntry>() {
++                private NextTickListEntry last;
++
++                @Override
++                public boolean hasNext() {
++                    return it.hasNext();
++                }
++
++                @Override
++                public NextTickListEntry next() {
++                    this.last = it.next();
++                    return this.last;
++                }
++
++                @Override
++                public void remove() {
++                    it.remove();
++                    if (this.last != null) {
++                        WorldServer.this.currentTickBatch.removeOne(this.last);
++                        this.last = null;
++                    }
++                }
++            };
++        }
++    }
++
+     static class BlockActionDataList extends ArrayList<BlockActionData> {
++        private final it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData> backing;
++
++        private BlockActionDataList() {
++            this.backing = null;
++        }
+ 
+-        private BlockActionDataList() {}
++        BlockActionDataList(it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet<BlockActionData> backing) {
++            super(0);
++            this.backing = backing;
++        }
+ 
+         BlockActionDataList(Object object) {
+             this();
+         }
++
++        @Override
++        public int size() {
++            return this.backing != null ? this.backing.size() : super.size();
++        }
++
++        @Override
++        public boolean isEmpty() {
++            return this.backing != null ? this.backing.isEmpty() : super.isEmpty();
++        }
++
++        @Override
++        public boolean contains(Object o) {
++            return this.backing != null ? this.backing.contains(o) : super.contains(o);
++        }
++
++        @Override
++        public boolean add(BlockActionData e) {
++            return this.backing != null ? this.backing.add(e) : super.add(e);
++        }
++
++        @Override
++        public boolean remove(Object o) {
++            return this.backing != null ? this.backing.remove(o) : super.remove(o);
++        }
++
++        @Override
++        public void clear() {
++            if (this.backing != null) {
++                this.backing.clear();
++            } else {
++                super.clear();
++            }
++        }
++
++        @Override
++        public Iterator<BlockActionData> iterator() {
++            return this.backing != null ? this.backing.iterator() : super.iterator();
++        }
++
++        @Override
++        public BlockActionData get(int index) {
++            if (this.backing == null) {
++                return super.get(index);
++            }
++            if (index < 0 || index >= this.backing.size()) {
++                throw new IndexOutOfBoundsException("Index: " + index);
++            }
++            int i = 0;
++            for (BlockActionData data : this.backing) {
++                if (i++ == index) {
++                    return data;
++                }
++            }
++            throw new IndexOutOfBoundsException("Index: " + index);
++        }
+     }
+ }
+diff --git a/main/java/org/bukkit/craftbukkit/util/HashTreeSet.java b/main/java/org/bukkit/craftbukkit/util/HashTreeSet.java
+index cd864c4..e7aa314 100644
+--- a/main/java/org/bukkit/craftbukkit/util/HashTreeSet.java
++++ b/main/java/org/bukkit/craftbukkit/util/HashTreeSet.java
+@@ -8,11 +8,18 @@ import java.util.TreeSet;
+ 
+ public class HashTreeSet<V> implements Set<V> {
+ 
+-    private Set<V> hash = new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<V>(); //Paper - Replace java.util.HashSet with ObjectOpenHashSet
+-    private TreeSet<V> tree = new TreeSet<V>();
++    private Set<V> hash; //Paper - Replace java.util.HashSet with ObjectOpenHashSet
++    private TreeSet<V> tree;
+ 
+     public HashTreeSet() {
++        this(true);
++    }
+ 
++    protected HashTreeSet(boolean allocateBacking) {
++        if (allocateBacking) {
++            this.hash = new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<V>();
++            this.tree = new TreeSet<V>();
++        }
+     }
+ 
+     @Override
+diff --git a/test/java/net/minecraft/server/BlockActionGuardTest.java b/test/java/net/minecraft/server/BlockActionGuardTest.java
+index f98af1c..a6ef50a 100644
+--- a/test/java/net/minecraft/server/BlockActionGuardTest.java
++++ b/test/java/net/minecraft/server/BlockActionGuardTest.java
+@@ -134,7 +134,7 @@ public class BlockActionGuardTest {
+         serverField.setAccessible(true);
+         serverField.set(world, server);
+ 
+-        Field uField = WorldServer.class.getDeclaredField("U");
++        Field uField = WorldServer.class.getDeclaredField("antarcticBlockActionSets");
+         uField.setAccessible(true);
+         uField.set(world, new ObjectLinkedOpenHashSet[] {
+             new ObjectLinkedOpenHashSet<BlockActionData>(),
+@@ -236,7 +236,7 @@ public class BlockActionGuardTest {
+             world.playBlockAction(new BlockPosition(i, 80, 0), pistonLike, 0, i);
+         }
+ 
+-        Field uField = WorldServer.class.getDeclaredField("U");
++        Field uField = WorldServer.class.getDeclaredField("antarcticBlockActionSets");
+         uField.setAccessible(true);
+         Field vField = WorldServer.class.getDeclaredField("V");
+         vField.setAccessible(true);
+diff --git a/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java b/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
+new file mode 100644
+index 0000000..20a106f
+--- /dev/null
++++ b/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
+@@ -0,0 +1,295 @@
++package net.minecraft.server;
++
++import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
++import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
++import me.stella.antarctic.collection.ChunkIndexedTreeSet;
++import org.bukkit.craftbukkit.util.HashTreeSet;
++import org.bukkit.craftbukkit.util.LongHashSet;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import sun.misc.Unsafe;
++
++import java.lang.reflect.Field;
++import java.lang.reflect.Modifier;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++import static org.junit.Assert.*;
++
++public class NmsBaseFieldCompatibilityTest {
++
++    private static Unsafe UNSAFE;
++
++    @BeforeClass
++    public static void setup() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        UNSAFE = (Unsafe) f.get(null);
++    }
++
++    /**
++     * Simulates SuperiorSkyblock2's EmptyCounterChunkSection:
++     * calls super(yPos, hasSkyLight), swaps blockIds reflectively, overrides recalcBlockCounts()
++     * without calling super, and calls super.setType(...) on block edits.
++     */
++    private static final class SimulatedEmptyCounterChunkSection extends ChunkSection {
++        SimulatedEmptyCounterChunkSection(ChunkSection orig) throws Exception {
++            super(orig.getYPosition(), orig.getSkyLightArray() != null);
++            Field blockIdsField = ChunkSection.class.getDeclaredField("blockIds");
++            blockIdsField.setAccessible(true);
++            blockIdsField.set(this, orig.getBlocks());
++        }
++
++        @Override
++        public void recalcBlockCounts() {
++            // Deliberately does NOT update Antarctic's private counters, matching SSB2 EmptyCounterChunkSection
++        }
++    }
++
++    private static final class DummyGoal extends PathfinderGoal {
++        @Override
++        public boolean a() {
++            return true;
++        }
++    }
++
++    @Test
++    public void testChunkSectionNativeVsPluginSubclassAndIsEmpty() throws Exception {
++        ChunkSection nativeSection = new ChunkSection(0, true);
++        assertFalse(nativeSection.a());
++        assertFalse(nativeSection.isEmpty());
++        assertFalse(nativeSection.hasFluids());
++        assertFalse(nativeSection.hasFireOrLava());
++        assertFalse(nativeSection.hasLightSources());
++        assertFalse(nativeSection.hasObservers());
++
++        nativeSection.setType(1, 1, 1, Blocks.WATER.getBlockData());
++        nativeSection.setType(2, 1, 1, Blocks.FIRE.getBlockData());
++        nativeSection.setType(3, 1, 1, Blocks.TORCH.getBlockData());
++        nativeSection.setType(4, 1, 1, Blocks.dk.getBlockData()); // Observer
++        assertTrue(nativeSection.hasFluids());
++        assertTrue(nativeSection.hasFireOrLava());
++        assertTrue(nativeSection.hasLightSources());
++        assertTrue(nativeSection.hasObservers());
++
++        nativeSection.setType(1, 1, 1, Blocks.AIR.getBlockData());
++        nativeSection.setType(2, 1, 1, Blocks.AIR.getBlockData());
++        nativeSection.setType(3, 1, 1, Blocks.AIR.getBlockData());
++        nativeSection.setType(4, 1, 1, Blocks.AIR.getBlockData());
++        assertFalse(nativeSection.hasFluids());
++        assertFalse(nativeSection.hasFireOrLava());
++        assertFalse(nativeSection.hasLightSources());
++        assertFalse(nativeSection.hasObservers());
++
++        // Wrapped section with blocks already present -> counters in base class are 0, must NOT skip
++        nativeSection.setType(1, 1, 1, Blocks.WATER.getBlockData());
++        SimulatedEmptyCounterChunkSection wrapped = new SimulatedEmptyCounterChunkSection(nativeSection);
++        assertFalse(wrapped.isEmpty());
++        assertTrue(wrapped.hasFluids());
++        assertTrue(wrapped.hasFireOrLava());
++        assertTrue(wrapped.hasLightSources());
++        assertTrue(wrapped.hasObservers());
++
++        // Even after breaking a pre-existing block (which decrements base counter to -1), must still return true
++        wrapped.setType(1, 1, 1, Blocks.AIR.getBlockData());
++        assertTrue(wrapped.hasFluids());
++        assertTrue(wrapped.hasFireOrLava());
++        assertTrue(wrapped.hasLightSources());
++        assertTrue(wrapped.hasObservers());
++    }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testChunkProviderServerUnloadQueueContract() throws Exception {
++        Field unloadQueueField = ChunkProviderServer.class.getDeclaredField("unloadQueue");
++        assertEquals(Set.class, unloadQueueField.getType());
++
++        ChunkProviderServer cps = (ChunkProviderServer) UNSAFE.allocateInstance(ChunkProviderServer.class);
++        LongOpenHashSet backing = new LongOpenHashSet();
++        Field backingField = ChunkProviderServer.class.getDeclaredField("antarcticUnloadQueue");
++        backingField.setAccessible(true);
++        backingField.set(cps, backing);
++        unloadQueueField.setAccessible(true);
++        unloadQueueField.set(cps, backing);
++
++        Set<Long> view = (Set<Long>) unloadQueueField.get(cps);
++        assertSame(backing, view);
++
++        long key = ChunkCoordIntPair.a(12, -34);
++        assertTrue(view.add(key));
++        assertTrue(backing.contains(key));
++        assertTrue(view.remove(key));
++        assertFalse(backing.contains(key));
++    }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testPathfinderGoalSelectorSetFieldsContract() throws Exception {
++        Field bField = PathfinderGoalSelector.class.getDeclaredField("b");
++        Field cField = PathfinderGoalSelector.class.getDeclaredField("c");
++        assertEquals(Set.class, bField.getType());
++        assertEquals(Set.class, cField.getType());
++
++        PathfinderGoalSelector selector = new PathfinderGoalSelector(new MethodProfiler());
++        bField.setAccessible(true);
++        cField.setAccessible(true);
++        Set<PathfinderGoalSelector.PathfinderGoalSelectorItem> bView = (Set<PathfinderGoalSelector.PathfinderGoalSelectorItem>) bField.get(selector);
++        Set<PathfinderGoalSelector.PathfinderGoalSelectorItem> cView = (Set<PathfinderGoalSelector.PathfinderGoalSelectorItem>) cField.get(selector);
++        assertNotNull(bView);
++        assertNotNull(cView);
++
++        DummyGoal goal = new DummyGoal();
++        selector.a(1, goal);
++        assertEquals(1, bView.size());
++        selector.a();
++        assertEquals(1, cView.size());
++
++        bView.clear();
++        assertTrue(bView.isEmpty());
++    }
++
++    private static EntityInsentient newBareInsentient() throws Exception {
++        EntityZombie zombie = (EntityZombie) UNSAFE.allocateInstance(EntityZombie.class);
++        Field defField = EntityInsentient.class.getDeclaredField("DEFAULT_PATH_MALUS");
++        defField.setAccessible(true);
++        float[] def = (float[]) defField.get(null);
++        Field malusField = EntityInsentient.class.getDeclaredField("antarcticPathMalus");
++        malusField.setAccessible(true);
++        malusField.set(zombie, def.clone());
++        java.lang.reflect.Constructor<?> mapViewCtor = Class.forName("net.minecraft.server.EntityInsentient$PathMalusMapView")
++                .getDeclaredConstructor(EntityInsentient.class);
++        mapViewCtor.setAccessible(true);
++        Field bbField = EntityInsentient.class.getDeclaredField("bB");
++        bbField.setAccessible(true);
++        bbField.set(zombie, mapViewCtor.newInstance(zombie));
++        return zombie;
++    }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testEntityInsentientPathMalusMapViewContract() throws Exception {
++        Field bbField = EntityInsentient.class.getDeclaredField("bB");
++        assertEquals(Map.class, bbField.getType());
++
++        EntityInsentient zombie = newBareInsentient();
++        bbField.setAccessible(true);
++        Map<PathType, Float> map = (Map<PathType, Float>) bbField.get(zombie);
++        assertNotNull(map);
++        assertTrue(map.isEmpty());
++        assertEquals(PathType.WATER.a(), zombie.a(PathType.WATER), 1e-6F);
++
++        zombie.a(PathType.WATER, 16.0F);
++        assertEquals(1, map.size());
++        assertEquals(16.0F, map.get(PathType.WATER), 1e-6F);
++        assertEquals(16.0F, zombie.a(PathType.WATER), 1e-6F);
++
++        map.put(PathType.LAVA, 42.0F);
++        assertEquals(42.0F, zombie.a(PathType.LAVA), 1e-6F);
++        assertEquals(2, map.size());
++
++        assertEquals(16.0F, map.remove(PathType.WATER), 1e-6F);
++        assertNull(map.get(PathType.WATER));
++        assertEquals(PathType.WATER.a(), zombie.a(PathType.WATER), 1e-6F);
++
++        map.clear();
++        assertTrue(map.isEmpty());
++        assertEquals(PathType.LAVA.a(), zombie.a(PathType.LAVA), 1e-6F);
++    }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testWorldServerBaseFieldsContract() throws Exception {
++        Field nextTickField = WorldServer.class.getDeclaredField("nextTickList");
++        Field wField = WorldServer.class.getDeclaredField("W");
++        Field uField = WorldServer.class.getDeclaredField("U");
++        assertEquals(HashTreeSet.class, nextTickField.getType());
++        assertEquals(List.class, wField.getType());
++        assertEquals(WorldServer.BlockActionDataList[].class, uField.getType());
++        assertTrue(ArrayList.class.isAssignableFrom(WorldServer.BlockActionDataList.class));
++
++        WorldServer world = (WorldServer) UNSAFE.allocateInstance(WorldServer.class);
++        Field locField = WorldServer.class.getDeclaredField("NEXT_TICK_LOCATOR");
++        locField.setAccessible(true);
++        ChunkIndexedTreeSet<NextTickListEntry> backingNext = new ChunkIndexedTreeSet<>((ChunkIndexedTreeSet.Locator<NextTickListEntry>) locField.get(null));
++        Field antNextField = WorldServer.class.getDeclaredField("antarcticNextTickList");
++        antNextField.setAccessible(true);
++        antNextField.set(world, backingNext);
++
++        java.lang.reflect.Constructor<?> nextViewCtor = Class.forName("net.minecraft.server.WorldServer$NextTickListHashTreeSetView")
++                .getDeclaredConstructor(WorldServer.class);
++        nextViewCtor.setAccessible(true);
++        HashTreeSet<NextTickListEntry> nextView = (HashTreeSet<NextTickListEntry>) nextViewCtor.newInstance(world);
++        nextTickField.setAccessible(true);
++        nextTickField.set(world, nextView);
++
++        NextTickListEntry entry = new NextTickListEntry(new BlockPosition(10, 64, 20), Blocks.SAND);
++        entry.a(5L);
++        assertTrue(nextView.add(entry));
++        assertEquals(1, backingNext.size());
++        assertSame(entry, nextView.first());
++        assertTrue(nextView.remove(entry));
++        assertTrue(backingNext.isEmpty());
++
++        ObjectLinkedOpenHashSet<BlockActionData> set0 = new ObjectLinkedOpenHashSet<>();
++        WorldServer.BlockActionDataList list0 = new WorldServer.BlockActionDataList(set0);
++        BlockActionData action = new BlockActionData(new BlockPosition(1, 64, 2), Blocks.NOTEBLOCK, 0, 1);
++        assertTrue(list0.add(action));
++        assertEquals(1, set0.size());
++        assertSame(action, list0.get(0));
++        list0.clear();
++        assertTrue(set0.isEmpty());
++    }
++
++    @Test
++    public void testFileIOThreadCountersContract() throws Exception {
++        Field bField = FileIOThread.class.getDeclaredField("b");
++        Field cField = FileIOThread.class.getDeclaredField("c");
++        Field dField = FileIOThread.class.getDeclaredField("d");
++        assertEquals(List.class, bField.getType());
++        assertEquals(long.class, cField.getType());
++        assertEquals(long.class, dField.getType());
++        assertTrue(Modifier.isVolatile(cField.getModifiers()));
++        assertTrue(Modifier.isVolatile(dField.getModifiers()));
++    }
++
++    @Test
++    public void testSpawnerCreatureLongHashSetFieldContract() throws Exception {
++        Field bField = SpawnerCreature.class.getDeclaredField("b");
++        assertEquals(LongHashSet.class, bField.getType());
++
++        SpawnerCreature spawner = new SpawnerCreature();
++        bField.setAccessible(true);
++        LongHashSet view = (LongHashSet) bField.get(spawner);
++        assertNotNull(view);
++
++        long key = org.bukkit.craftbukkit.util.LongHash.toLong(3, -5);
++        assertTrue(view.add(key));
++        assertTrue(view.contains(key));
++        assertEquals(1, view.size());
++        assertTrue(view.remove(key));
++        assertTrue(view.isEmpty());
++    }
++
++    @Test
++    public void benchmarkPreservedHotPaths() throws Exception {
++        ChunkSection section = new ChunkSection(0, true);
++        section.setType(1, 1, 1, Blocks.WATER.getBlockData());
++        EntityInsentient zombie = newBareInsentient();
++        zombie.a(PathType.WATER, 8.0F);
++
++        long sink = 0;
++        long t0 = System.nanoTime();
++        for (int i = 0; i < 10_000_000; i++) {
++            if (section.hasFluids()) sink++;
++            if (section.hasObservers()) sink++;
++            sink += (long) zombie.a(PathType.WATER);
++        }
++        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
++        assertTrue("Expected positive sink", sink > 0);
++        assertTrue("Hot path 10M-iter check took too long: " + elapsedMs + " ms", elapsedMs < 2000L);
++        System.out.println("NmsBaseFieldCompatibilityTest.benchmarkPreservedHotPaths: 10M iters in " + elapsedMs + " ms");
++    }
++}
+diff --git a/test/java/net/minecraft/server/RedstoneGuardTest.java b/test/java/net/minecraft/server/RedstoneGuardTest.java
+index 0e633a4..e93d73f 100644
+--- a/test/java/net/minecraft/server/RedstoneGuardTest.java
++++ b/test/java/net/minecraft/server/RedstoneGuardTest.java
+@@ -225,13 +225,13 @@ public class RedstoneGuardTest {
+         timingsField.setAccessible(true);
+         timingsField.set(world, timings);
+ 
+-        Field ntlField = WorldServer.class.getDeclaredField("nextTickList");
++        Field ntlField = WorldServer.class.getDeclaredField("antarcticNextTickList");
+         ntlField.setAccessible(true);
+         Field locField = WorldServer.class.getDeclaredField("NEXT_TICK_LOCATOR");
+         locField.setAccessible(true);
+         ntlField.set(world, new ChunkIndexedTreeSet<>((ChunkIndexedTreeSet.Locator<NextTickListEntry>) locField.get(null)));
+ 
+-        Field wField = WorldServer.class.getDeclaredField("W");
++        Field wField = WorldServer.class.getDeclaredField("antarcticCurrentTickQueue");
+         wField.setAccessible(true);
+         wField.set(world, new java.util.ArrayDeque<NextTickListEntry>());
+ 
+diff --git a/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java b/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
+index b43150d..97164aa 100644
+--- a/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
++++ b/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
+@@ -30,15 +30,15 @@ public class WorldServerPendingTickPerfTest {
+         Field locatorField = WorldServer.class.getDeclaredField("NEXT_TICK_LOCATOR");
+         locatorField.setAccessible(true);
+         ChunkIndexedTreeSet.Locator<NextTickListEntry> locator = (ChunkIndexedTreeSet.Locator<NextTickListEntry>) locatorField.get(null);
+-        LightPropagationParityTest.set(WorldServer.class, world, "nextTickList", new ChunkIndexedTreeSet<NextTickListEntry>(locator));
+-        LightPropagationParityTest.set(WorldServer.class, world, "W", new ArrayDeque<NextTickListEntry>());
++        LightPropagationParityTest.set(WorldServer.class, world, "antarcticNextTickList", new ChunkIndexedTreeSet<NextTickListEntry>(locator));
++        LightPropagationParityTest.set(WorldServer.class, world, "antarcticCurrentTickQueue", new ArrayDeque<NextTickListEntry>());
+         LightPropagationParityTest.set(WorldServer.class, world, "currentTickBatch", new me.stella.antarctic.collection.MultiplicitySet<NextTickListEntry>());
+         return world;
+     }
+ 
+     @SuppressWarnings("unchecked")
+     private static ChunkIndexedTreeSet<NextTickListEntry> getNextTickList(WorldServer world) throws Exception {
+-        Field f = WorldServer.class.getDeclaredField("nextTickList");
++        Field f = WorldServer.class.getDeclaredField("antarcticNextTickList");
+         f.setAccessible(true);
+         return (ChunkIndexedTreeSet<NextTickListEntry>) f.get(world);
+     }
