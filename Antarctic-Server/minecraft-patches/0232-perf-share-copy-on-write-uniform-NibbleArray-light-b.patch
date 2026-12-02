@@ -1,0 +1,530 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 10:47:41 +0700
+Subject: [PATCH 232/235] perf: share copy-on-write uniform NibbleArray light
+ buffers
+
+
+diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
+index 6daa12c..691c47f 100644
+--- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
++++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
+@@ -31,6 +31,12 @@ public class ChunkMemory implements IConfigModule {
+     )
+     public static int idleWorldGcPeriod = 200;
+ 
++    @ConfigInfo(
++        baseName = "share-uniform-nibble-arrays",
++        comments = "Share immutable copy-on-write 2048-byte backing buffers for uniform 0x00 and 0xFF NibbleArrays. Detaches automatically on mutation or asBytes() access. Default: true."
++    )
++    public static boolean shareUniformNibbleArrays = true;
++
+     @Override
+     public EnumConfigCategory getCategory() {
+         return EnumConfigCategory.OPTIMIZATIONS;
+diff --git a/main/java/net/minecraft/server/ChunkRegionLoader.java b/main/java/net/minecraft/server/ChunkRegionLoader.java
+index 8adb3b3..196fe25 100644
+--- a/main/java/net/minecraft/server/ChunkRegionLoader.java
++++ b/main/java/net/minecraft/server/ChunkRegionLoader.java
+@@ -378,11 +378,11 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
+                     nbttagcompound1.setByteArray("Add", nibblearray1.asBytes());
+                 }
+ 
+-                nbttagcompound1.setByteArray("BlockLight", chunksection.getEmittedLightArray().asBytes());
++                nbttagcompound1.setByteArray("BlockLight", chunksection.getEmittedLightArray().asBytesReadOnly());
+                 if (flag) {
+-                    nbttagcompound1.setByteArray("SkyLight", chunksection.getSkyLightArray().asBytes());
++                    nbttagcompound1.setByteArray("SkyLight", chunksection.getSkyLightArray().asBytesReadOnly());
+                 } else {
+-                    nbttagcompound1.setByteArray("SkyLight", new byte[chunksection.getEmittedLightArray().asBytes().length]);
++                    nbttagcompound1.setByteArray("SkyLight", new byte[chunksection.getEmittedLightArray().asBytesReadOnly().length]);
+                 }
+ 
+                 nbttaglist.add(nbttagcompound1);
+@@ -536,8 +536,8 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
+         for (int k = 0; k < nbttaglist.size(); ++k) {
+             NBTTagCompound nbttagcompound1 = nbttaglist.get(k);
+             byte b0 = nbttagcompound1.getByte("Y");
+-            NibbleArray emittedLight = new NibbleArray(nbttagcompound1.getByteArray("BlockLight"));
+-            NibbleArray skyLight = flag1 ? new NibbleArray(nbttagcompound1.getByteArray("SkyLight")) : null;
++            NibbleArray emittedLight = NibbleArray.ofCanonical(nbttagcompound1.getByteArray("BlockLight"));
++            NibbleArray skyLight = flag1 ? NibbleArray.ofCanonical(nbttagcompound1.getByteArray("SkyLight")) : null;
+             ChunkSection chunksection = new ChunkSection(b0 << 4, world.chunkPacketBlockController.getPredefinedBlockData(chunk, b0), emittedLight, skyLight); // Paper - Anti-Xray // Antarctic - avoid throwaway light NibbleArrays
+             byte[] abyte = nbttagcompound1.getByteArray("Blocks");
+             NibbleArray nibblearray = new NibbleArray(nbttagcompound1.getByteArray("Data"));
+diff --git a/main/java/net/minecraft/server/NibbleArray.java b/main/java/net/minecraft/server/NibbleArray.java
+index 79c5bc4..886c6cb 100644
+--- a/main/java/net/minecraft/server/NibbleArray.java
++++ b/main/java/net/minecraft/server/NibbleArray.java
+@@ -1,11 +1,35 @@
+ package net.minecraft.server;
+ 
++import java.util.Arrays;
++
+ public class NibbleArray {
+ 
+-    private final byte[] a;
++    // Antarctic start - copy-on-write shared uniform 0x00 and 0xFF 2048-byte light buffers
++    static final byte[] ZERO_BYTES = new byte[2048];
++    static final byte[] FULL_BYTES = createFullBytes();
++
++    private static byte[] createFullBytes() {
++        byte[] bytes = new byte[2048];
++        Arrays.fill(bytes, (byte) 0xFF);
++        return bytes;
++    }
++
++    private static boolean isAllByte(byte[] bytes, byte target) {
++        for (int i = 0; i < bytes.length; ++i) {
++            if (bytes[i] != target) {
++                return false;
++            }
++        }
++        return true;
++    }
++    // Antarctic end
++
++    private byte[] a;
+ 
+     public NibbleArray() {
+-        this.a = new byte[2048];
++        this.a = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.shareUniformNibbleArrays
++                ? ZERO_BYTES
++                : new byte[2048];
+     }
+ 
+     public NibbleArray(byte[] abyte) {
+@@ -15,6 +39,29 @@ public class NibbleArray {
+         }
+     }
+ 
++    public static NibbleArray ofCanonical(byte[] abyte) {
++        if (abyte.length != 2048) {
++            throw new IllegalArgumentException("ChunkNibbleArrays should be 2048 bytes not: " + abyte.length);
++        }
++        if (com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.shareUniformNibbleArrays) {
++            if (isAllByte(abyte, (byte) 0)) {
++                return new NibbleArray(ZERO_BYTES);
++            }
++            if (isAllByte(abyte, (byte) 0xFF)) {
++                return new NibbleArray(FULL_BYTES);
++            }
++        }
++        return new NibbleArray(abyte);
++    }
++
++    private void ensureMutable() {
++        if (this.a == ZERO_BYTES) {
++            this.a = new byte[2048];
++        } else if (this.a == FULL_BYTES) {
++            this.a = FULL_BYTES.clone();
++        }
++    }
++
+     public int a(int i, int j, int k) {
+         return this.a(this.b(i, j, k));
+     }
+@@ -34,11 +81,16 @@ public class NibbleArray {
+     }
+ 
+     public void a(int i, int j) {
++        int nibble = j & 15;
++        if ((this.a == ZERO_BYTES && nibble == 0) || (this.a == FULL_BYTES && nibble == 15)) {
++            return;
++        }
++        this.ensureMutable();
+         int k = this.c(i);
+ 
+         // Spigot start
+         int shift = (i & 1) << 2;
+-        this.a[k] = (byte) (this.a[k] & ~(15 << shift) | (j & 15) << shift);
++        this.a[k] = (byte) (this.a[k] & ~(15 << shift) | nibble << shift);
+         // Spigot end
+     }
+ 
+@@ -51,6 +103,29 @@ public class NibbleArray {
+     }
+ 
+     public byte[] asBytes() {
++        this.ensureMutable();
++        return this.a;
++    }
++
++    byte[] asBytesReadOnly() {
+         return this.a;
+     }
++
++    public void copyFrom(byte[] src) {
++        if (src.length != 2048) {
++            throw new IllegalArgumentException("ChunkNibbleArrays should be 2048 bytes not: " + src.length);
++        }
++        if (com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.shareUniformNibbleArrays) {
++            if (isAllByte(src, (byte) 0)) {
++                this.a = ZERO_BYTES;
++                return;
++            }
++            if (isAllByte(src, (byte) 0xFF)) {
++                this.a = FULL_BYTES;
++                return;
++            }
++        }
++        this.ensureMutable();
++        System.arraycopy(src, 0, this.a, 0, 2048);
++    }
+ }
+diff --git a/main/java/net/minecraft/server/PacketPlayOutMapChunk.java b/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
+index 1d0e2f8..ae0f83b 100644
+--- a/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
++++ b/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
+@@ -238,9 +238,9 @@ public class PacketPlayOutMapChunk implements Packet<PacketListenerPlayOut> {
+             if (chunksection != Chunk.a && (!this.e() || !chunksection.a()) && (i & 1 << k) != 0) {
+                 j |= 1 << k;
+                 chunksection.getBlocks().writeBlocks(packetdataserializer, packetPlayOutMapChunkInfo, k); // Paper - Anti-Xray - Add chunk packet info
+-                packetdataserializer.writeBytes(chunksection.getEmittedLightArray().asBytes());
++                packetdataserializer.writeBytes(chunksection.getEmittedLightArray().asBytesReadOnly());
+                 if (flag) {
+-                    packetdataserializer.writeBytes(chunksection.getSkyLightArray().asBytes());
++                    packetdataserializer.writeBytes(chunksection.getSkyLightArray().asBytesReadOnly());
+                 }
+             }
+         }
+@@ -262,9 +262,9 @@ public class PacketPlayOutMapChunk implements Packet<PacketListenerPlayOut> {
+ 
+             if (chunksection != Chunk.a && (!this.e() || !chunksection.a()) && (i & 1 << k) != 0) {
+                 j += chunksection.getBlocks().a();
+-                j += chunksection.getEmittedLightArray().asBytes().length;
++                j += chunksection.getEmittedLightArray().asBytesReadOnly().length;
+                 if (flag) {
+-                    j += chunksection.getSkyLightArray().asBytes().length;
++                    j += chunksection.getSkyLightArray().asBytesReadOnly().length;
+                 }
+             }
+         }
+diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
+index 7ad604d..8cb20f9 100644
+--- a/main/java/net/minecraft/server/RelightService.java
++++ b/main/java/net/minecraft/server/RelightService.java
+@@ -332,8 +332,8 @@ public final class RelightService {
+         for (int s = 0; s < LightRules.SECTIONS; ++s) {
+             ChunkSection sec = sections[s];
+             if (sec != Chunk.a) {
+-                byte[] sky = hasSky && sec.getSkyLightArray() != null ? sec.getSkyLightArray().asBytes().clone() : null;
+-                byte[] block = sec.getEmittedLightArray() != null ? sec.getEmittedLightArray().asBytes().clone() : null;
++                byte[] sky = hasSky && sec.getSkyLightArray() != null ? sec.getSkyLightArray().asBytesReadOnly().clone() : null;
++                byte[] block = sec.getEmittedLightArray() != null ? sec.getEmittedLightArray().asBytesReadOnly().clone() : null;
+                 column.setStored(s, sky, block);
+             }
+         }
+@@ -499,18 +499,18 @@ public final class RelightService {
+             }
+             if (blockNibbles != null) {
+                 NibbleArray emitted = sec.getEmittedLightArray();
+-                if (emitted != null && emitted.asBytes().length == blockNibbles.length) {
+-                    System.arraycopy(blockNibbles, 0, emitted.asBytes(), 0, blockNibbles.length);
++                if (emitted != null && blockNibbles.length == 2048) {
++                    emitted.copyFrom(blockNibbles);
+                 } else {
+-                    sec.a(new NibbleArray(blockNibbles.clone()));
++                    sec.a(NibbleArray.ofCanonical(blockNibbles.clone()));
+                 }
+             }
+             if (hasSky && skyNibbles != null) {
+                 NibbleArray skyArr = sec.getSkyLightArray();
+-                if (skyArr != null && skyArr.asBytes().length == skyNibbles.length) {
+-                    System.arraycopy(skyNibbles, 0, skyArr.asBytes(), 0, skyNibbles.length);
++                if (skyArr != null && skyNibbles.length == 2048) {
++                    skyArr.copyFrom(skyNibbles);
+                 } else {
+-                    sec.b(new NibbleArray(skyNibbles.clone()));
++                    sec.b(NibbleArray.ofCanonical(skyNibbles.clone()));
+                 }
+             }
+         }
+@@ -570,8 +570,8 @@ public final class RelightService {
+                     sec.getBlocks().packLightCells(cells);
+                     column.setCells(s, cells);
+                 }
+-                byte[] sky = hasSky && sec.getSkyLightArray() != null ? sec.getSkyLightArray().asBytes() : null;
+-                byte[] block = sec.getEmittedLightArray() != null ? sec.getEmittedLightArray().asBytes() : null;
++                byte[] sky = hasSky && sec.getSkyLightArray() != null ? sec.getSkyLightArray().asBytesReadOnly() : null;
++                byte[] block = sec.getEmittedLightArray() != null ? sec.getEmittedLightArray().asBytesReadOnly() : null;
+                 column.setStored(s, sky, block);
+             }
+         }
+diff --git a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
+new file mode 100644
+index 0000000..5818f6c
+--- /dev/null
++++ b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
+@@ -0,0 +1,271 @@
++package net.minecraft.server;
++
++import java.io.DataInputStream;
++import java.io.DataOutputStream;
++import java.io.File;
++import java.lang.reflect.Field;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.Arrays;
++import java.util.Comparator;
++import java.util.List;
++import java.util.Random;
++import java.util.stream.Stream;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++import static org.junit.Assert.*;
++
++/**
++ * Staged logical integrity tests for Batch J
++ * (NibbleArray copy-on-write uniform buffer parity, ChunkSection light wire parity,
++ * DataPaletteBlock export/load round-trip, and RegionFile sector allocation + List view parity).
++ */
++public class ChunkMemoryAndNibbleParityIntegrityTest {
++
++    @BeforeClass
++    public static void init() {
++        DispenserRegistry.c();
++    }
++
++    @Test
++    public void testNibbleArrayReadWriteBoundariesAndMutationIsolation() {
++        NibbleArray zero1 = new NibbleArray();
++        NibbleArray zero2 = new NibbleArray();
++
++        for (int y = 0; y < 16; y++) {
++            for (int z = 0; z < 16; z++) {
++                for (int x = 0; x < 16; x++) {
++                    assertEquals(0, zero1.a(x, y, z));
++                }
++            }
++        }
++
++        int[][] mutations = {
++                { 0, 0, 0, 15 },
++                { 15, 0, 0, 7 },
++                { 0, 15, 0, 9 },
++                { 0, 0, 15, 11 },
++                { 15, 15, 15, 13 },
++                { 5, 8, 12, 4 }
++        };
++        for (int[] m : mutations) {
++            zero1.a(m[0], m[1], m[2], m[3]);
++            assertEquals(m[3], zero1.a(m[0], m[1], m[2]));
++
++            int nibbleIdx = (m[1] << 8) | (m[2] << 4) | m[0];
++            int byteVal = zero1.asBytes()[nibbleIdx >> 1] & 0xFF;
++            int extracted = (byteVal >> ((nibbleIdx & 1) << 2)) & 0xF;
++            assertEquals(m[3], extracted);
++            assertEquals("Independent NibbleArray must remain isolated", 0, zero2.a(m[0], m[1], m[2]));
++        }
++
++        // Direct asBytes() mutation isolation (critical COW safety gate for Batch J1)
++        NibbleArray a = new NibbleArray();
++        NibbleArray b = new NibbleArray();
++        a.asBytes()[100] = (byte) 0xA5;
++        assertEquals(5, a.a(200));
++        assertEquals(10, a.a(201));
++        assertEquals("Mutating a.asBytes() must never affect b", 0, b.asBytes()[100]);
++
++        byte[] fullInit = new byte[2048];
++        Arrays.fill(fullInit, (byte) 0xFF);
++        NibbleArray full1 = new NibbleArray(fullInit);
++        NibbleArray full2 = new NibbleArray(fullInit.clone());
++        full1.a(3, 4, 5, 2);
++        assertEquals(2, full1.a(3, 4, 5));
++        assertEquals(15, full2.a(3, 4, 5));
++
++        full1.asBytes()[50] = 0x12;
++        assertEquals((byte) 0xFF, full2.asBytes()[50]);
++    }
++
++    @Test
++    public void testNibbleArrayCopyOnWriteSharingAndDetachment() {
++        boolean prev = com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.shareUniformNibbleArrays;
++        try {
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.shareUniformNibbleArrays = true;
++
++            NibbleArray z1 = new NibbleArray();
++            NibbleArray z2 = new NibbleArray();
++            assertSame("Uniform 0x00 NibbleArrays must share canonical backing buffer",
++                    z1.asBytesReadOnly(), z2.asBytesReadOnly());
++
++            // No-op write 0 must keep sharing
++            z1.a(1, 2, 3, 0);
++            assertSame(z1.asBytesReadOnly(), z2.asBytesReadOnly());
++
++            // Non-zero write detaches z1 only
++            z1.a(1, 2, 3, 7);
++            assertNotSame(z1.asBytesReadOnly(), z2.asBytesReadOnly());
++            assertEquals(7, z1.a(1, 2, 3));
++            assertEquals(0, z2.a(1, 2, 3));
++
++            // Canonical 0xFF sharing and asBytes() detachment
++            byte[] allFF = new byte[2048];
++            Arrays.fill(allFF, (byte) 0xFF);
++            NibbleArray f1 = NibbleArray.ofCanonical(allFF);
++            NibbleArray f2 = NibbleArray.ofCanonical(allFF.clone());
++            assertSame(f1.asBytesReadOnly(), f2.asBytesReadOnly());
++            f1.a(0, 0, 0, 15);
++            assertSame("No-op write 15 on 0xFF must keep sharing", f1.asBytesReadOnly(), f2.asBytesReadOnly());
++
++            byte[] f1Mutable = f1.asBytes();
++            assertNotSame("asBytes() must detach from canonical FULL_BYTES", f1Mutable, f2.asBytesReadOnly());
++            f1Mutable[0] = 0x00;
++            assertEquals(15, f2.a(0, 0, 0));
++
++            // copyFrom uniform re-canonicalizes back to shared buffer
++            z1.copyFrom(new byte[2048]);
++            assertSame(z1.asBytesReadOnly(), z2.asBytesReadOnly());
++
++            // Disabled toggle allocates distinct arrays immediately
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.shareUniformNibbleArrays = false;
++            NibbleArray u1 = new NibbleArray();
++            NibbleArray u2 = new NibbleArray();
++            assertNotSame(u1.asBytesReadOnly(), u2.asBytesReadOnly());
++        } finally {
++            com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.shareUniformNibbleArrays = prev;
++        }
++    }
++
++    @Test
++    public void testNibbleArrayRejectsInvalidByteLength() {
++        try {
++            new NibbleArray(new byte[2047]);
++            fail("Expected IllegalArgumentException for 2047-byte array");
++        } catch (IllegalArgumentException expected) {
++            // expected
++        }
++        try {
++            new NibbleArray(new byte[2049]);
++            fail("Expected IllegalArgumentException for 2049-byte array");
++        } catch (IllegalArgumentException expected) {
++            // expected
++        }
++    }
++
++    @Test
++    public void testChunkSectionLightAndWireFormatParity() {
++        ChunkSection overworldSec = new ChunkSection(16, true);
++        assertNotNull(overworldSec.getSkyLightArray());
++        assertNotNull(overworldSec.getEmittedLightArray());
++        assertEquals(2048, overworldSec.getSkyLightArray().asBytes().length);
++        assertEquals(2048, overworldSec.getEmittedLightArray().asBytes().length);
++
++        overworldSec.a(3, 4, 5, 11); // skyLight
++        overworldSec.b(3, 4, 5, 14); // emittedLight
++        assertEquals(11, overworldSec.b(3, 4, 5));
++        assertEquals(14, overworldSec.c(3, 4, 5));
++
++        int idx = (4 << 8) | (5 << 4) | 3;
++        assertEquals(11, (overworldSec.getSkyLightArray().asBytes()[idx >> 1] >> ((idx & 1) << 2)) & 0xF);
++        assertEquals(14, (overworldSec.getEmittedLightArray().asBytes()[idx >> 1] >> ((idx & 1) << 2)) & 0xF);
++
++        ChunkSection netherSec = new ChunkSection(16, false);
++        assertNull("Non-skylight dimension section must have null skyLight", netherSec.getSkyLightArray());
++        assertNotNull(netherSec.getEmittedLightArray());
++    }
++
++    @Test
++    public void testDataPaletteBlockExportAndLoadRoundTrip() {
++        DataPaletteBlock palette = new DataPaletteBlock();
++        palette.setBlock(0, 0, 0, Blocks.STONE.fromLegacyData(3));
++        palette.setBlock(5, 7, 9, Blocks.WOOL.fromLegacyData(14));
++        palette.setBlock(15, 15, 15, Blocks.TORCH.getBlockData());
++        palette.setBlock(8, 2, 11, Blocks.WATER.getBlockData());
++
++        byte[] blocks = new byte[4096];
++        NibbleArray data = new NibbleArray();
++        NibbleArray add = palette.exportData(blocks, data);
++
++        DataPaletteBlock reloaded = new DataPaletteBlock();
++        reloaded.a(blocks, data, add);
++
++        for (int y = 0; y < 16; y++) {
++            for (int z = 0; z < 16; z++) {
++                for (int x = 0; x < 16; x++) {
++                    assertEquals("Mismatch at (" + x + "," + y + "," + z + ")",
++                            palette.a(x, y, z), reloaded.a(x, y, z));
++                }
++            }
++        }
++    }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testRegionFileSectorAllocationAndPersistenceRoundTrip() throws Exception {
++        Path tempDir = Files.createTempDirectory("antarctic-region-integrity");
++        File regionPath = tempDir.resolve("r.0.0.mca").toFile();
++        Field sectorListField = RegionFile.class.getDeclaredField("f");
++        sectorListField.setAccessible(true);
++
++        byte[] smallPayload = new byte[512];
++        new Random(11).nextBytes(smallPayload);
++
++        byte[] largePayload = new byte[10000];
++        new Random(42).nextBytes(largePayload);
++
++        byte[] largerPayload = new byte[14000];
++        new Random(99).nextBytes(largerPayload);
++
++        RegionFile rf = null;
++        RegionFile rf2 = null;
++        try {
++            rf = new RegionFile(regionPath);
++            List<Boolean> sectors = (List<Boolean>) sectorListField.get(rf);
++            assertTrue("RegionFile must reserve at least 2 header sectors", sectors.size() >= 2);
++            assertEquals(Boolean.FALSE, sectors.get(0));
++            assertEquals(Boolean.FALSE, sectors.get(1));
++
++            writeChunkPayload(rf, 0, 0, smallPayload);
++            writeChunkPayload(rf, 1, 0, largePayload);
++
++            // Overwrite chunk (0,0) with multi-sector payload and shrink (1,0) to 1 sector
++            writeChunkPayload(rf, 0, 0, largerPayload);
++            writeChunkPayload(rf, 1, 0, smallPayload);
++
++            assertEquals(Boolean.FALSE, sectors.get(0));
++            assertEquals(Boolean.FALSE, sectors.get(1));
++            assertTrue(sectors.size() >= 5);
++
++            rf.c();
++            rf = null;
++
++            rf2 = new RegionFile(regionPath);
++            assertArrayEquals(largerPayload, readChunkPayload(rf2, 0, 0, largerPayload.length));
++            assertArrayEquals(smallPayload, readChunkPayload(rf2, 1, 0, smallPayload.length));
++            rf2.c();
++            rf2 = null;
++        } finally {
++            if (rf != null) {
++                try { rf.c(); } catch (Exception ignored) {}
++            }
++            if (rf2 != null) {
++                try { rf2.c(); } catch (Exception ignored) {}
++            }
++            try (Stream<Path> walk = Files.walk(tempDir)) {
++                walk.sorted(Comparator.reverseOrder()).forEach(p -> {
++                    try { Files.deleteIfExists(p); } catch (Exception ignored) {}
++                });
++            }
++        }
++    }
++
++    private static void writeChunkPayload(RegionFile rf, int x, int z, byte[] payload) throws Exception {
++        try (DataOutputStream out = rf.b(x, z)) {
++            assertNotNull(out);
++            out.write(payload);
++        }
++    }
++
++    private static byte[] readChunkPayload(RegionFile rf, int x, int z, int len) throws Exception {
++        try (DataInputStream in = rf.a(x, z)) {
++            assertNotNull(in);
++            byte[] buf = new byte[len];
++            in.readFully(buf);
++            assertEquals(-1, in.read());
++            return buf;
++        }
++    }
++}
