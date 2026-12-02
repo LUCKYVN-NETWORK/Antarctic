@@ -53,6 +53,15 @@ test {
     }
 }
 
+afterEvaluate {
+    def moveMappedJarLast = { org.gradle.api.file.FileCollection cp ->
+        cp.filter { it.name != 'minecraft-server-1.12.2-mapped.jar' } + files('libs/minecraft-server-1.12.2-mapped.jar')
+    }
+    tasks.named('compileJava').configure { classpath = moveMappedJarLast(classpath) }
+    tasks.named('compileTestJava').configure { classpath = moveMappedJarLast(classpath) }
+    tasks.named('test').configure { classpath = moveMappedJarLast(classpath) }
+}
+
 jar {
     archiveBaseName = 'Antarctic-Server'
     archiveClassifier = 'slim'
@@ -86,12 +95,6 @@ def unrelocatedServerJar = tasks.register('unrelocatedServerJar', Jar) {
         configurations.runtimeClasspath.collect { f ->
             if (f.isDirectory()) {
                 return f
-            }
-            if (f.name.contains('fastutil-lite')) {
-                // Stripped fastutil subset; the mapped vanilla server jar merged below
-                // already bundles the full library. Letting the subset shadow it crashes
-                // at runtime (its ObjectOpenHashSet has no remove(Object) override).
-                return files()
             }
             if (f.name.startsWith('log4j-core')) {
                 // The only authoritative Log4j2Plugins.dat: log4j-core's plugin index
