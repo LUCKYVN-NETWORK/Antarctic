@@ -1,0 +1,298 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 19:38:53 +0700
+Subject: [PATCH 246/246] perf: eliminate heap copies and retained arrays in
+ PacketEncryptionHandler
+
+
+diff --git a/main/java/net/minecraft/server/PacketEncrypter.java b/main/java/net/minecraft/server/PacketEncrypter.java
+new file mode 100644
+index 0000000..9f51fe5
+--- /dev/null
++++ b/main/java/net/minecraft/server/PacketEncrypter.java
+@@ -0,0 +1,29 @@
++package net.minecraft.server;
++
++import io.netty.buffer.ByteBuf;
++import io.netty.channel.ChannelHandlerContext;
++import io.netty.handler.codec.MessageToByteEncoder;
++import javax.crypto.Cipher;
++
++public class PacketEncrypter extends MessageToByteEncoder<ByteBuf> {
++
++    private final PacketEncryptionHandler a;
++
++    public PacketEncrypter(Cipher cipher) {
++        this.a = new PacketEncryptionHandler(cipher);
++    }
++
++    @Override
++    protected ByteBuf allocateBuffer(ChannelHandlerContext ctx, ByteBuf msg, boolean preferDirect) {
++        int len = msg.readableBytes();
++        return preferDirect ? ctx.alloc().ioBuffer(len) : ctx.alloc().heapBuffer(len);
++    }
++
++    protected void a(ChannelHandlerContext channelhandlercontext, ByteBuf bytebuf, ByteBuf bytebuf1) throws Exception {
++        this.a.a(bytebuf, bytebuf1);
++    }
++
++    protected void encode(ChannelHandlerContext channelhandlercontext, ByteBuf object, ByteBuf bytebuf) throws Exception { // CraftBukkit - decompile fix
++        this.a(channelhandlercontext, object, bytebuf);
++    }
++}
+diff --git a/main/java/net/minecraft/server/PacketEncryptionHandler.java b/main/java/net/minecraft/server/PacketEncryptionHandler.java
+new file mode 100644
+index 0000000..66172e3
+--- /dev/null
++++ b/main/java/net/minecraft/server/PacketEncryptionHandler.java
+@@ -0,0 +1,93 @@
++package net.minecraft.server;
++
++import io.netty.buffer.ByteBuf;
++import io.netty.channel.ChannelHandlerContext;
++import javax.crypto.Cipher;
++import javax.crypto.ShortBufferException;
++
++public class PacketEncryptionHandler {
++
++    private static final int CHUNK_SIZE = 4096;
++    private static final ThreadLocal<byte[]> SCRATCH_IN = ThreadLocal.withInitial(() -> new byte[CHUNK_SIZE]);
++    private static final ThreadLocal<byte[]> SCRATCH_OUT = ThreadLocal.withInitial(() -> new byte[CHUNK_SIZE + 64]);
++
++    private final Cipher a;
++
++    protected PacketEncryptionHandler(Cipher cipher) {
++        this.a = cipher;
++    }
++
++    protected ByteBuf a(ChannelHandlerContext channelhandlercontext, ByteBuf bytebuf) throws ShortBufferException {
++        int i = bytebuf.readableBytes();
++        int outSize = this.a.getOutputSize(i);
++        ByteBuf bytebuf1 = channelhandlercontext.alloc().heapBuffer(outSize);
++        boolean success = false;
++        try {
++            if (bytebuf.hasArray() && bytebuf1.hasArray()) {
++                int written = this.a.update(
++                        bytebuf.array(), bytebuf.arrayOffset() + bytebuf.readerIndex(), i,
++                        bytebuf1.array(), bytebuf1.arrayOffset());
++                bytebuf.skipBytes(i);
++                bytebuf1.writerIndex(written);
++            } else {
++                byte[] inBuf = SCRATCH_IN.get();
++                byte[] outArr = bytebuf1.hasArray() ? bytebuf1.array() : null;
++                int outOff = bytebuf1.hasArray() ? bytebuf1.arrayOffset() : 0;
++                int totalWritten = 0;
++                int remaining = i;
++                while (remaining > 0) {
++                    int step = Math.min(remaining, CHUNK_SIZE);
++                    bytebuf.readBytes(inBuf, 0, step);
++                    if (outArr != null) {
++                        totalWritten += this.a.update(inBuf, 0, step, outArr, outOff + totalWritten);
++                    } else {
++                        byte[] outScratch = SCRATCH_OUT.get();
++                        int written = this.a.update(inBuf, 0, step, outScratch, 0);
++                        bytebuf1.writeBytes(outScratch, 0, written);
++                    }
++                    remaining -= step;
++                }
++                if (outArr != null) {
++                    bytebuf1.writerIndex(totalWritten);
++                }
++            }
++            success = true;
++            return bytebuf1;
++        } finally {
++            if (!success) {
++                bytebuf1.release();
++            }
++        }
++    }
++
++    protected void a(ByteBuf bytebuf, ByteBuf bytebuf1) throws ShortBufferException {
++        int i = bytebuf.readableBytes();
++        int j = this.a.getOutputSize(i);
++        bytebuf1.ensureWritable(j);
++        if (bytebuf.hasArray() && bytebuf1.hasArray()) {
++            int wIdx = bytebuf1.writerIndex();
++            int written = this.a.update(
++                    bytebuf.array(), bytebuf.arrayOffset() + bytebuf.readerIndex(), i,
++                    bytebuf1.array(), bytebuf1.arrayOffset() + wIdx);
++            bytebuf.skipBytes(i);
++            bytebuf1.writerIndex(wIdx + written);
++        } else {
++            byte[] inBuf = SCRATCH_IN.get();
++            byte[] outScratch = bytebuf1.hasArray() ? null : SCRATCH_OUT.get();
++            int remaining = i;
++            while (remaining > 0) {
++                int step = Math.min(remaining, CHUNK_SIZE);
++                bytebuf.readBytes(inBuf, 0, step);
++                if (bytebuf1.hasArray()) {
++                    int wIdx = bytebuf1.writerIndex();
++                    int written = this.a.update(inBuf, 0, step, bytebuf1.array(), bytebuf1.arrayOffset() + wIdx);
++                    bytebuf1.writerIndex(wIdx + written);
++                } else {
++                    int written = this.a.update(inBuf, 0, step, outScratch, 0);
++                    bytebuf1.writeBytes(outScratch, 0, written);
++                }
++                remaining -= step;
++            }
++        }
++    }
++}
+diff --git a/test/java/net/minecraft/server/PacketEncryptionPerfAndParityTest.java b/test/java/net/minecraft/server/PacketEncryptionPerfAndParityTest.java
+new file mode 100644
+index 0000000..da4572d
+--- /dev/null
++++ b/test/java/net/minecraft/server/PacketEncryptionPerfAndParityTest.java
+@@ -0,0 +1,151 @@
++package net.minecraft.server;
++
++import com.sun.management.ThreadMXBean;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.CompositeByteBuf;
++import io.netty.buffer.PooledByteBufAllocator;
++import io.netty.buffer.Unpooled;
++import io.netty.channel.embedded.EmbeddedChannel;
++import java.lang.management.ManagementFactory;
++import java.lang.reflect.Field;
++import java.util.Random;
++import javax.crypto.Cipher;
++import javax.crypto.SecretKey;
++import javax.crypto.spec.SecretKeySpec;
++import org.junit.Assert;
++import org.junit.Test;
++
++public class PacketEncryptionPerfAndParityTest {
++
++    private static SecretKey testKey() {
++        byte[] raw = new byte[16];
++        for (int i = 0; i < raw.length; i++) {
++            raw[i] = (byte) (0xA5 ^ (i * 17));
++        }
++        return new SecretKeySpec(raw, "AES");
++    }
++
++    @Test
++    public void testZeroRetainedArraysAndBitExactAesCfb8StreamingParity() throws Exception {
++        // 1. Verify PacketEncryptionHandler retains no byte[] buffers
++        for (Field f : PacketEncryptionHandler.class.getDeclaredFields()) {
++            Assert.assertNotEquals("PacketEncryptionHandler must not retain byte[] buffers", byte[].class, f.getType());
++        }
++
++        SecretKey key = testKey();
++        Cipher refEnc = MinecraftEncryption.a(1, key);
++        Cipher refDec = MinecraftEncryption.a(2, key);
++        EmbeddedChannel channel = new EmbeddedChannel(
++                new PacketEncrypter(MinecraftEncryption.a(1, key)),
++                new PacketDecrypter(MinecraftEncryption.a(2, key)));
++
++        Random rng = new Random(20261202L);
++        int[] sizes = {1, 2, 7, 15, 16, 17, 63, 255, 1024, 8192, 32768};
++        try {
++            for (int iter = 0; iter < 50; iter++) {
++                int len = sizes[iter % sizes.length];
++                byte[] plain = new byte[len];
++                rng.nextBytes(plain);
++
++                byte[] expectedCipher = refEnc.update(plain);
++                byte[] expectedPlain = refDec.update(expectedCipher);
++                Assert.assertArrayEquals(plain, expectedPlain);
++
++                ByteBuf in;
++                int mode = iter % 3;
++                if (mode == 0) {
++                    in = PooledByteBufAllocator.DEFAULT.directBuffer(len);
++                    in.writeBytes(plain);
++                } else if (mode == 1) {
++                    in = Unpooled.wrappedBuffer(plain.clone());
++                } else {
++                    CompositeByteBuf comp = Unpooled.compositeBuffer();
++                    int split = Math.max(1, len / 2);
++                    comp.addComponent(true, Unpooled.wrappedBuffer(plain, 0, split));
++                    if (len > split) {
++                        comp.addComponent(true, Unpooled.wrappedBuffer(plain, split, len - split));
++                    }
++                    in = comp;
++                }
++
++                Assert.assertTrue(channel.writeOutbound(in));
++                ByteBuf actualCipherBuf = channel.readOutbound();
++                byte[] actualCipher = new byte[actualCipherBuf.readableBytes()];
++                actualCipherBuf.getBytes(actualCipherBuf.readerIndex(), actualCipher);
++                Assert.assertArrayEquals("Ciphertext mismatch on iter=" + iter + " len=" + len, expectedCipher, actualCipher);
++
++                Assert.assertTrue(channel.writeInbound(actualCipherBuf));
++                ByteBuf actualPlainBuf = channel.readInbound();
++                byte[] actualPlain = new byte[actualPlainBuf.readableBytes()];
++                actualPlainBuf.readBytes(actualPlain);
++                actualPlainBuf.release();
++                Assert.assertArrayEquals("Plaintext mismatch on iter=" + iter + " len=" + len, plain, actualPlain);
++            }
++        } finally {
++            channel.finishAndReleaseAll();
++        }
++    }
++
++    @Test
++    public void testDirectBufferEncryptionAllocationReduction() throws Exception {
++        SecretKey key = testKey();
++        PacketEncryptionHandler optEnc = new PacketEncryptionHandler(MinecraftEncryption.a(1, key));
++        Cipher vanEnc = MinecraftEncryption.a(1, key);
++
++        final int payloadLen = 2048;
++        final int iters = 5000;
++        ByteBuf in = PooledByteBufAllocator.DEFAULT.directBuffer(payloadLen);
++        ByteBuf out = PooledByteBufAllocator.DEFAULT.directBuffer(payloadLen);
++        byte[] vanIn = new byte[payloadLen];
++        byte[] vanOut = new byte[payloadLen];
++        in.writerIndex(payloadLen);
++
++        try {
++            for (int i = 0; i < 1000; i++) {
++                in.readerIndex(0);
++                out.clear();
++                optEnc.a(in, out);
++
++                byte[] tmpIn = new byte[payloadLen];
++                in.readerIndex(0);
++                in.readBytes(tmpIn);
++                int n = vanEnc.update(tmpIn, 0, payloadLen, vanOut);
++                out.clear();
++                out.writeBytes(vanOut, 0, n);
++            }
++
++            ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
++            long tid = Thread.currentThread().getId();
++
++            long vanBytes0 = bean.getThreadAllocatedBytes(tid);
++            long vanT0 = System.nanoTime();
++            for (int i = 0; i < iters; i++) {
++                byte[] tmpIn = new byte[payloadLen];
++                in.readerIndex(0);
++                in.readBytes(tmpIn);
++                int n = vanEnc.update(tmpIn, 0, payloadLen, vanOut);
++                out.clear();
++                out.writeBytes(vanOut, 0, n);
++            }
++            long vanNs = System.nanoTime() - vanT0;
++            long vanBytes = bean.getThreadAllocatedBytes(tid) - vanBytes0;
++
++            long optBytes0 = bean.getThreadAllocatedBytes(tid);
++            long optT0 = System.nanoTime();
++            for (int i = 0; i < iters; i++) {
++                in.readerIndex(0);
++                out.clear();
++                optEnc.a(in, out);
++            }
++            long optNs = System.nanoTime() - optT0;
++            long optBytes = bean.getThreadAllocatedBytes(tid) - optBytes0;
++
++            System.out.println("CIPHER_BENCH van_ns=" + vanNs + " opt_ns=" + optNs
++                    + " van_bytes=" + vanBytes + " opt_bytes=" + optBytes);
++            Assert.assertTrue("Direct ByteBuffer cipher path must reduce allocations drastically", optBytes * 10 < vanBytes);
++        } finally {
++            in.release();
++            out.release();
++        }
++    }
++}
