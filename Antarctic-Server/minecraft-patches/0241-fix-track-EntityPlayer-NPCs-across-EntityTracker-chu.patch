@@ -1,0 +1,280 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Wed, 2 Dec 2026 18:15:24 +0700
+Subject: [PATCH 241/241] fix: track EntityPlayer NPCs across EntityTracker
+ chunk queries
+
+
+diff --git a/main/java/net/minecraft/server/EntityTracker.java b/main/java/net/minecraft/server/EntityTracker.java
+index 2d390f9..c013f7d 100644
+--- a/main/java/net/minecraft/server/EntityTracker.java
++++ b/main/java/net/minecraft/server/EntityTracker.java
+@@ -15,6 +15,7 @@ public class EntityTracker {
+     private final WorldServer world;
+     private final Set<EntityTrackerEntry> c = Sets.newHashSet();
+     public final IntHashMap<EntityTrackerEntry> trackedEntities = new IntHashMap();
++    private final List<EntityPlayer> antarcticTrackedPlayers = new ArrayList<EntityPlayer>();
+     private int e;
+ 
+     public EntityTracker(WorldServer worldserver) {
+@@ -117,6 +118,9 @@ public class EntityTracker {
+ 
+             this.c.add(entitytrackerentry);
+             this.trackedEntities.a(entity.getId(), entitytrackerentry);
++            if (entity instanceof EntityPlayer && this.antarcticTrackedPlayers != null && !this.antarcticTrackedPlayers.contains(entity)) {
++                this.antarcticTrackedPlayers.add((EntityPlayer) entity);
++            }
+             entitytrackerentry.scanPlayers(this.world.players);
+         } catch (Throwable throwable) {
+             CrashReport crashreport = CrashReport.a(throwable, "Adding entity to track");
+@@ -170,6 +174,9 @@ public class EntityTracker {
+             this.c.remove(entitytrackerentry1);
+             entitytrackerentry1.a();
+             entity.tracker = null; // Antarctic - clear dangling tracker reference
++            if (entity instanceof EntityPlayer && this.antarcticTrackedPlayers != null) {
++                this.antarcticTrackedPlayers.remove(entity);
++            }
+         }
+ 
+     }
+@@ -309,6 +316,29 @@ public class EntityTracker {
+             }
+         }
+ 
++        if (this.antarcticTrackedPlayers != null) {
++            final List<EntityPlayer> trackedPlayersList = this.antarcticTrackedPlayers;
++            for (int i = 0, len = trackedPlayersList.size(); i < len; ++i) {
++                EntityPlayer trackedPlayer = trackedPlayersList.get(i);
++                if (trackedPlayer != entityplayer && trackedPlayer.ab == chunk.locX && trackedPlayer.ad == chunk.locZ) {
++                    int sliceY = MathHelper.clamp(trackedPlayer.ac, 0, slices.length - 1);
++                    if (trackedPlayer.entitySlice == slices[sliceY] || slices[sliceY].contains(trackedPlayer) || players.contains(trackedPlayer)) {
++                        continue;
++                    }
++                    EntityTrackerEntry entry = (EntityTrackerEntry) this.trackedEntities.get(trackedPlayer.getId());
++                    if (entry != null) {
++                        entry.updatePlayer(entityplayer);
++                        if (!trackedPlayer.bF().isEmpty()) {
++                            if (mountList == null) {
++                                mountList = Lists.newArrayList();
++                            }
++                            mountList.add(trackedPlayer);
++                        }
++                    }
++                }
++            }
++        }
++
+         if (leashList != null) {
+             for (int i = 0, len = leashList.size(); i < len; ++i) {
+                 Entity entity1 = leashList.get(i);
+diff --git a/test/java/net/minecraft/server/EntityTrackerPerfTest.java b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
+index a6f4c9d..d1adc50 100644
+--- a/test/java/net/minecraft/server/EntityTrackerPerfTest.java
++++ b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
+@@ -2,7 +2,9 @@ package net.minecraft.server;
+ 
+ import com.destroystokyo.paper.PaperWorldConfig;
+ import com.destroystokyo.paper.antixray.ChunkPacketBlockController;
++import com.mojang.authlib.GameProfile;
+ import com.sun.management.ThreadMXBean;
++import io.netty.channel.embedded.EmbeddedChannel;
+ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+ import java.lang.management.ManagementFactory;
+ import java.lang.reflect.Field;
+@@ -12,6 +14,7 @@ import java.util.HashMap;
+ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Random;
++import java.util.UUID;
+ import org.junit.Assert;
+ import org.junit.BeforeClass;
+ import org.junit.Test;
+@@ -416,4 +419,188 @@ public class EntityTrackerPerfTest {
+         Assert.assertEquals("Replaced old mob entry must not be called", 0, mobOldCalls[0]);
+         Assert.assertEquals("Replacement mob entry must be updated once", 1, mobNewCalls[0]);
+     }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testNonWorldListNonSliceTrackedPlayerNpcStillUpdatedOnChunkSend() throws Exception {
++        boolean prevAsync = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        try {
++            TestWorld world = createWorld();
++            EntityTracker tracker = new EntityTracker(world);
++            Chunk chunk = world.getChunkIfLoaded(0, 0);
++            long passengersOffset = unsafe.objectFieldOffset(Entity.class.getDeclaredField("passengers"));
++
++            EntityPlayer viewer = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++            viewer.h(9101);
++            viewer.world = world;
++            viewer.ab = 0;
++            viewer.ac = 4;
++            viewer.ad = 0;
++            unsafe.putObject(viewer, passengersOffset, Collections.emptyList());
++
++            EntityPlayer npc = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++            npc.h(9102);
++            npc.world = world;
++            npc.aa = false;
++            npc.ab = 0;
++            npc.ac = 4;
++            npc.ad = 0;
++            npc.locX = 8.5;
++            npc.locY = 64.0;
++            npc.locZ = 8.5;
++            unsafe.putObject(npc, passengersOffset, Collections.emptyList());
++
++            tracker.addEntity(npc, 512, 2, false);
++            int[] replacementCalls = { 0 };
++            EntityTrackerEntry replacementEntry = new EntityTrackerEntry(npc, 512, 512, 2, false) {
++                @Override
++                public void updatePlayer(EntityPlayer p) {
++                    if (p == viewer) {
++                        replacementCalls[0]++;
++                    }
++                }
++            };
++            tracker.trackedEntities.a(npc.getId(), replacementEntry);
++
++            Assert.assertFalse(world.players.contains(npc));
++            Assert.assertFalse(chunk.getEntitySlices()[4].contains(npc));
++
++            tracker.a(viewer, chunk);
++            Assert.assertEquals("Tracked EntityPlayer NPC absent from world.players and chunk slices must still update", 1, replacementCalls[0]);
++
++            tracker.untrackEntity(npc);
++            tracker.a(viewer, chunk);
++            Assert.assertEquals("Untracked EntityPlayer NPC must no longer update", 1, replacementCalls[0]);
++        } finally {
++            org.spigotmc.AsyncCatcher.enabled = prevAsync;
++        }
++    }
++
++    private static void initChunkCounters(Chunk chunk) throws Exception {
++        Field ecField = Chunk.class.getDeclaredField("entityCounts");
++        ecField.setAccessible(true);
++        ecField.set(chunk, ecField.getType().getDeclaredConstructor().newInstance());
++        unsafe.putObject(chunk, unsafe.objectFieldOffset(Chunk.class.getDeclaredField("itemCounts")), new int[16]);
++        unsafe.putObject(chunk, unsafe.objectFieldOffset(Chunk.class.getDeclaredField("inventoryEntityCounts")), new int[16]);
++        unsafe.putObject(chunk, unsafe.objectFieldOffset(Chunk.class.getDeclaredField("itemFrameCounts")), new int[16]);
++        unsafe.putObject(chunk, unsafe.objectFieldOffset(Chunk.class.getDeclaredField("hardCollidableCounts")), new int[16]);
++    }
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testCitizensFullNpcSpawnTeleportReplaceAndNettyWireRoundTrip() throws Exception {
++        boolean prevAsync = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        try {
++            TestWorld world = createWorld();
++            Chunk chunk00 = world.getChunkIfLoaded(0, 0);
++            initChunkCounters(chunk00);
++            Chunk chunk45 = (Chunk) unsafe.allocateInstance(Chunk.class);
++            unsafe.putObject(chunk45, unsafe.objectFieldOffset(Chunk.class.getDeclaredField("world")), world);
++            unsafe.putInt(chunk45, unsafe.objectFieldOffset(Chunk.class.getDeclaredField("locX")), 4);
++            unsafe.putInt(chunk45, unsafe.objectFieldOffset(Chunk.class.getDeclaredField("locZ")), 5);
++            List<Entity>[] slices45 = new List[16];
++            for (int i = 0; i < 16; i++) {
++                slices45[i] = new ArrayList<>();
++            }
++            unsafe.putObject(chunk45, unsafe.objectFieldOffset(Chunk.class.getDeclaredField("entitySlices")), slices45);
++            initChunkCounters(chunk45);
++            world.map.put(ChunkCoordIntPair.a(4, 5), chunk45);
++
++            EntityTracker tracker = new EntityTracker(world);
++            long passengersOffset = unsafe.objectFieldOffset(Entity.class.getDeclaredField("passengers"));
++            long profileOffset = unsafe.objectFieldOffset(EntityHuman.class.getDeclaredField("g"));
++            long pimOffset = unsafe.objectFieldOffset(EntityPlayer.class.getDeclaredField("playerInteractManager"));
++            long dwOffset = unsafe.objectFieldOffset(Entity.class.getDeclaredField("datawatcher"));
++            long uniqueIdOffset = unsafe.objectFieldOffset(Entity.class.getDeclaredField("uniqueID"));
++
++            EntityPlayer viewer = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++            viewer.h(9201);
++            viewer.world = world;
++            viewer.ab = 4;
++            viewer.ac = 11;
++            viewer.ad = 5;
++            unsafe.putObject(viewer, passengersOffset, Collections.emptyList());
++
++            EntityPlayer npc = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++            npc.h(9202);
++            npc.world = world;
++            UUID npcUuid = UUID.randomUUID();
++            unsafe.putObject(npc, uniqueIdOffset, npcUuid);
++            unsafe.putObject(npc, profileOffset, new GameProfile(npcUuid, "CitizensNPC"));
++            PlayerInteractManager pim = (PlayerInteractManager) unsafe.allocateInstance(PlayerInteractManager.class);
++            unsafe.putObject(pim, unsafe.objectFieldOffset(PlayerInteractManager.class.getDeclaredField("gamemode")), EnumGamemode.SURVIVAL);
++            unsafe.putObject(npc, pimOffset, pim);
++            unsafe.putObject(npc, dwOffset, new DataWatcher(npc));
++            unsafe.putObject(npc, passengersOffset, Collections.emptyList());
++            npc.locX = 0.5;
++            npc.locY = 64.0;
++            npc.locZ = 0.5;
++
++            chunk00.a(npc);
++            world.players.add(npc);
++            tracker.addEntity(npc, 512, 2, false);
++
++            // Teleport to target coordinates (73.5, 179.0, 89.3 -> chunk 4, 5)
++            npc.locX = 73.5;
++            npc.locY = 179.0;
++            npc.locZ = 89.3;
++
++            // Replace tracker entry like Citizens NMSImpl.replaceTrackerEntry
++            EntityTrackerEntry oldEntry = (EntityTrackerEntry) tracker.trackedEntities.get(npc.getId());
++            int[] replacementUpdates = { 0 };
++            EntityTrackerEntry replacementEntry = new EntityTrackerEntry(npc, 512, 512, 2, false) {
++                @Override
++                public void updatePlayer(EntityPlayer p) {
++                    if (p == viewer) {
++                        replacementUpdates[0]++;
++                    }
++                }
++            };
++            tracker.trackedEntities.a(npc.getId(), replacementEntry);
++            Field cSetField = EntityTracker.class.getDeclaredField("c");
++            cSetField.setAccessible(true);
++            ((java.util.Set<EntityTrackerEntry>) cSetField.get(tracker)).remove(oldEntry);
++            ((java.util.Set<EntityTrackerEntry>) cSetField.get(tracker)).add(replacementEntry);
++
++            // Chunk transfer + Citizens remove-from-player-list
++            chunk00.a(npc, npc.ac);
++            chunk45.a(npc);
++            world.players.remove(npc);
++
++            tracker.a(viewer, chunk45);
++            Assert.assertEquals(1, replacementUpdates[0]);
++
++            // Verify Netty wire serialization/deserialization for ADD_PLAYER, NamedEntitySpawn, REMOVE_PLAYER
++            Packet<?>[] packets = new Packet<?>[] {
++                new PacketPlayOutPlayerInfo(PacketPlayOutPlayerInfo.EnumPlayerInfoAction.ADD_PLAYER, new EntityPlayer[] { npc }),
++                new PacketPlayOutNamedEntitySpawn(npc),
++                new PacketPlayOutPlayerInfo(PacketPlayOutPlayerInfo.EnumPlayerInfoAction.REMOVE_PLAYER, new EntityPlayer[] { npc })
++            };
++            EmbeddedChannel outCh = new EmbeddedChannel(new PacketPrepender(), new PacketEncoder(EnumProtocolDirection.CLIENTBOUND));
++            EmbeddedChannel inCh = new EmbeddedChannel(new PacketSplitter(), new PacketDecoder(EnumProtocolDirection.CLIENTBOUND));
++            try {
++                outCh.attr(NetworkManager.c).set(EnumProtocol.PLAY);
++                inCh.attr(NetworkManager.c).set(EnumProtocol.PLAY);
++                for (Packet<?> pkt : packets) {
++                    outCh.writeOutbound(pkt);
++                }
++                int decodedCount = 0;
++                Object frame;
++                while ((frame = outCh.readOutbound()) != null) {
++                    inCh.writeInbound(frame);
++                    Object decoded = inCh.readInbound();
++                    Assert.assertEquals(packets[decodedCount].getClass(), decoded.getClass());
++                    decodedCount++;
++                }
++                Assert.assertEquals(packets.length, decodedCount);
++            } finally {
++                outCh.finishAndReleaseAll();
++                inCh.finishAndReleaseAll();
++            }
++        } finally {
++            org.spigotmc.AsyncCatcher.enabled = prevAsync;
++        }
++    }
+ }
