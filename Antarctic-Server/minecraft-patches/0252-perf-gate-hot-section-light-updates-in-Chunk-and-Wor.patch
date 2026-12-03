@@ -1,0 +1,411 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Thu, 3 Dec 2026 23:33:16 +0700
+Subject: [PATCH 252/252] perf: gate hot-section light updates in Chunk and
+ World with sync heightmap
+
+
+diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
+index 0c61f9c..229465f 100644
+--- a/main/java/net/minecraft/server/Chunk.java
++++ b/main/java/net/minecraft/server/Chunk.java
+@@ -76,6 +76,7 @@ public class Chunk {
+     private boolean done;
+     private boolean lit;
+     public boolean antarcticLightPending; // Antarctic - carried NBT marker (Antarctic.LightPending), main-thread only
++    long[] antarcticLightHeat; // Antarctic - lazy per-section heat tracking for hot-region light deferral
+     private boolean r; private boolean isTicked() { return r; }; // Paper - OBFHELPER
+     private boolean s;
+     private boolean t;
+@@ -637,6 +638,75 @@ public class Chunk {
+         }
+     }
+ 
++    // Antarctic start - hot-section deferred lighting helpers (MCP-940 synchronous heightMap)
++    boolean isSectionHotLight(int sectionY) {
++        return me.stella.antarctic.light.HotLightTracker.isSectionHot(this.antarcticLightHeat, sectionY);
++    }
++
++    void clearHotLightSections(int sectionMask) {
++        me.stella.antarctic.light.HotLightTracker.clearHotSections(this.antarcticLightHeat, sectionMask);
++    }
++
++    private int updateHeightMapFast(int lx, int startY, int lz) {
++        int colIdx = lz << 4 | lx;
++        int oldH = this.heightMap[colIdx] & 255;
++        int newH = startY > oldH ? startY : oldH;
++        if (newH > 256) {
++            newH = 256;
++        }
++        while (newH > 0) {
++            int secIdx = (newH - 1) >> 4;
++            ChunkSection sec = this.sections[secIdx];
++            if (sec == Chunk.a) {
++                newH = secIdx << 4;
++                continue;
++            }
++            if (sec.getType(lx, (newH - 1) & 15, lz).c() != 0) {
++                break;
++            }
++            --newH;
++        }
++        if (newH != oldH) {
++            this.heightMap[colIdx] = newH;
++            if (newH < this.v) {
++                this.v = newH;
++            }
++        }
++        return newH;
++    }
++
++    private boolean tryDeferHotLightInChunk(int lx, int y, int lz, int oldHeight, IBlockData newData, IBlockData oldData) {
++        boolean opacityChanged = newData.c() != oldData.c();
++        boolean emissionChanged = com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionDeferEmission && newData.d() != oldData.d();
++        if (!opacityChanged && !emissionChanged) {
++            return false;
++        }
++        if (this.antarcticLightHeat == null) {
++            this.antarcticLightHeat = new long[16];
++        }
++        long tick = this.world.getHotLightTick();
++        int sy = y >> 4;
++        if (!me.stella.antarctic.light.HotLightTracker.recordHeat(
++                this.antarcticLightHeat, sy, tick,
++                com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionHeatWindowTicks,
++                com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionThreshold)) {
++            return false;
++        }
++        me.stella.antarctic.light.HotLightTracker tracker = this.world.getOrCreateHotLightTracker();
++        if (opacityChanged) {
++            int newOp = newData.c();
++            if ((newOp > 0 && y >= oldHeight) || (newOp == 0 && y == oldHeight - 1)) {
++                int newH = this.updateHeightMapFast(lx, newOp > 0 ? y + 1 : y, lz);
++                if (newH != oldHeight) {
++                    tracker.recordHeightColumn(this.chunkKey, lx, lz, oldHeight, newH, sy, tick);
++                }
++            }
++        }
++        tracker.recordMutation(this.chunkKey, lx, y, lz, sy, tick);
++        return true;
++    }
++    // Antarctic end
++
+     private void updateLightAfterBlockChange(int i, int j, int k, int i1, BlockPosition blockposition, IBlockData iblockdata, IBlockData iblockdata1) {
+         int j1 = iblockdata.c();
+         int k1 = iblockdata1.c();
+@@ -790,6 +860,10 @@ public class Chunk {
+             } else {
+                 if (flag) {
+                     this.initLighting();
++                } else if (com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferHotRegionLight
++                        && this.done && this.lit && !this.world.isClientSide
++                        && this.tryDeferHotLightInChunk(i, j, k, i1, iblockdata, iblockdata1)) {
++                    // Antarctic - light update coalesced and deferred in HotLightTracker; heightMap kept sync
+                 } else {
+                     if (this.world.paperConfig.queueLightUpdates) {
+                         this.runOrQueueLightUpdate(() -> this.updateLightAfterBlockChange(i, j, k, i1, blockposition, iblockdata, iblockdata1)); // Paper - Queue light update
+@@ -2062,7 +2136,8 @@ public class Chunk {
+     }
+ 
+     public void b(boolean flag) {
+-        if (this.m && this.world.worldProvider.m() && !flag) {
++        if (this.m && this.world.worldProvider.m() && !flag
++                && !(com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferHotRegionLight && this.world.isChunkHotLight(this.chunkKey))) {
+             this.h(this.world.isClientSide);
+         }
+ 
+@@ -2217,6 +2292,10 @@ public class Chunk {
+ 
+                 ++this.x;
+ 
++                if (com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferHotRegionLight && this.isSectionHotLight(j)) {
++                    continue;
++                }
++
+                 final ChunkSection section = this.sections[j];
+                 final boolean emptySection = section == Chunk.a;
+                 final boolean xzBorder = k == 0 || k == 15 || l == 0 || l == 15;
+diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
+index d23e4f2..977b4a5 100644
+--- a/main/java/net/minecraft/server/World.java
++++ b/main/java/net/minecraft/server/World.java
+@@ -410,6 +410,32 @@ public abstract class World implements IBlockAccess {
+     int[] J;
+     // Antarctic start - light checks vanilla discards at partially loaded borders, replayed once the neighbors load
+     public final me.stella.antarctic.collection.PendingLightRegistry pendingLight = new me.stella.antarctic.collection.PendingLightRegistry(com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferredLightMaxEntries);
++    me.stella.antarctic.light.HotLightTracker antarcticHotLight; // Antarctic - lazy hot-region light tracker
++
++    long getHotLightTick() {
++        return this.worldData != null ? this.worldData.getTime() : (long) MinecraftServer.currentTick;
++    }
++
++    me.stella.antarctic.light.HotLightTracker getHotLightTrackerIfPresent() {
++        return this.antarcticHotLight;
++    }
++
++    me.stella.antarctic.light.HotLightTracker getOrCreateHotLightTracker() {
++        if (this.antarcticHotLight == null) {
++            this.antarcticHotLight = new me.stella.antarctic.light.HotLightTracker(
++                    com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionBulkRelightThreshold,
++                    com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionMaxTier1Cells);
++        }
++        return this.antarcticHotLight;
++    }
++
++    boolean isChunkHotLight(long chunkKey) {
++        return this.antarcticHotLight != null && this.antarcticHotLight.isChunkHot(chunkKey);
++    }
++
++    boolean hasPendingHotLight(long chunkKey) {
++        return this.antarcticHotLight != null && this.antarcticHotLight.hasPending(chunkKey);
++    }
+     // O(1) world creature spawn count tracking (indexed by EnumCreatureType.ordinal())
+     final int[] antarcticCreatureCounts = new int[EnumCreatureType.values().length];
+ 
+@@ -741,13 +767,20 @@ public abstract class World implements IBlockAccess {
+                 return false;
+             } else {
+                 if (iblockdata.c() != iblockdata1.c() || iblockdata.d() != iblockdata1.d()) {
+-                    this.methodProfiler.a("checkLight");
+-                    if (this.paperConfig.queueLightUpdates) {
+-                        chunk.runOrQueueLightUpdate(() -> this.w(blockposition)); // Paper - Queue light update
++                    if (com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferHotRegionLight
++                            && !this.isClientSide && chunk.isDone() && chunk.v()
++                            && chunk.isSectionHotLight(blockposition.getY() >> 4)
++                            && (iblockdata.c() != iblockdata1.c() || com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionDeferEmission)) {
++                        // Antarctic - already coalesced in Chunk.a; skip synchronous World.w BFS while section is hot
+                     } else {
+-                        this.w(blockposition);
++                        this.methodProfiler.a("checkLight");
++                        if (this.paperConfig.queueLightUpdates) {
++                            chunk.runOrQueueLightUpdate(() -> this.w(blockposition)); // Paper - Queue light update
++                        } else {
++                            this.w(blockposition);
++                        }
++                        this.methodProfiler.b();
+                     }
+-                    this.methodProfiler.b();
+                 }
+ 
+                 /*
+diff --git a/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java b/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
+new file mode 100644
+index 0000000..f7b86dc
+--- /dev/null
++++ b/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
+@@ -0,0 +1,215 @@
++package net.minecraft.server;
++
++import static org.junit.Assert.assertArrayEquals;
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++import com.destroystokyo.paper.config.toml.modules.optimizations.Lighting;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++/**
++ * MCP-940 parity & intercept validation for Stage 2:
++ * - Toggle false & COLD sections remain bit-identical to vanilla.
++ * - HOT sections keep heightMap, heightMapMinimum (v), precipitationHeightMap (h), canSeeSky, and new-section
++ *   initLighting() 100% MCP-940 identical while suppressing redundant World.c BFS.
++ * - Unlit/unpopulated chunks bypass deferral; direct World.w / World.c is never suppressed.
++ */
++public class HotLightChunkWorldParityTest {
++
++    private boolean prevAsyncCatcher;
++
++    @BeforeClass
++    public static void bootstrap() throws Exception {
++        LightPropagationParityTest.bootstrap();
++    }
++
++    @Before
++    public void setUp() {
++        this.prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        Lighting.deferHotRegionLight = true;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 8;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 60;
++        Lighting.hotRegionBulkRelightThreshold = 256;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++    }
++
++    @After
++    public void restoreDefaults() {
++        org.spigotmc.AsyncCatcher.enabled = this.prevAsyncCatcher;
++        Lighting.deferHotRegionLight = false;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 16;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 60;
++        Lighting.hotRegionBulkRelightThreshold = 256;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++    }
++
++    static WorldServer buildInitializedWorld(long seed) throws Exception {
++        WorldServer world = LightPropagationParityTest.buildWorld(seed, new LightPropagationParityTest.StubProvider[1]);
++        world.worldData = new WorldData(new WorldSettings(seed, EnumGamemode.SURVIVAL, false, false, WorldType.NORMAL), "test");
++        java.lang.reflect.Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
++        uf.setAccessible(true);
++        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) uf.get(null);
++        LightPropagationParityTest.set(World.class, world, "spigotConfig",
++                unsafe.allocateInstance(org.spigotmc.SpigotWorldConfig.class));
++        LightPropagationParityTest.set(World.class, world, "chunkPacketBlockController",
++                com.destroystokyo.paper.antixray.ChunkPacketBlockController.NO_OPERATION_INSTANCE);
++        for (int cx = -2; cx <= 1; ++cx) {
++            for (int cz = -2; cz <= 1; ++cz) {
++                Chunk c = world.getChunkIfLoaded(cx, cz);
++                LightPropagationParityTest.set(Chunk.class, c, "locX", cx);
++                LightPropagationParityTest.set(Chunk.class, c, "locZ", cz);
++                LightPropagationParityTest.set(Chunk.class, c, "done", true);
++                LightPropagationParityTest.set(Chunk.class, c, "lit", true);
++                LightPropagationParityTest.set(Chunk.class, c, "h", new int[256]);
++                LightPropagationParityTest.set(Chunk.class, c, "i", new boolean[256]);
++                LightPropagationParityTest.set(Chunk.class, c, "y", new java.util.concurrent.ConcurrentLinkedQueue<BlockPosition>());
++                int minH = Integer.MAX_VALUE;
++                for (int h : c.heightMap) {
++                    if (h < minH) {
++                        minH = h;
++                    }
++                }
++                LightPropagationParityTest.set(Chunk.class, c, "v", minH);
++            }
++        }
++        return world;
++    }
++
++    @Test
++    public void toggleOffAndColdEditsMatchVanilla() throws Exception {
++        Lighting.deferHotRegionLight = false;
++        WorldServer offWorld = buildInitializedWorld(101L);
++
++        Lighting.deferHotRegionLight = true;
++        Lighting.hotRegionThreshold = 16;
++        WorldServer coldWorld = buildInitializedWorld(101L);
++
++        // 6 edits (< threshold 16): must stay COLD and match toggle-off nibbles + heightMap bit-for-bit
++        for (int i = 0; i < 6; ++i) {
++            BlockPosition p = new BlockPosition(i, 20, 2);
++            offWorld.setTypeAndData(p, Blocks.STONE.getBlockData(), 2);
++            coldWorld.setTypeAndData(p, Blocks.STONE.getBlockData(), 2);
++        }
++        Chunk offChunk = offWorld.getChunkIfLoaded(0, 0);
++        Chunk coldChunk = coldWorld.getChunkIfLoaded(0, 0);
++        assertFalse(coldChunk.isSectionHotLight(1));
++        assertFalse(coldWorld.isChunkHotLight(coldChunk.chunkKey));
++        assertArrayEquals(offChunk.heightMap, coldChunk.heightMap);
++        for (int s = 0; s < 16; ++s) {
++            assertArrayEquals(offChunk.getSections()[s].getSkyLightArray().asBytesReadOnly(),
++                    coldChunk.getSections()[s].getSkyLightArray().asBytesReadOnly());
++            assertArrayEquals(offChunk.getSections()[s].getEmittedLightArray().asBytesReadOnly(),
++                    coldChunk.getSections()[s].getEmittedLightArray().asBytesReadOnly());
++        }
++    }
++
++    @Test
++    public void hotSectionKeepsSyncHeightMapOverEmptySections() throws Exception {
++        Lighting.deferHotRegionLight = false;
++        WorldServer vanilla = buildInitializedWorld(202L);
++        Lighting.deferHotRegionLight = true;
++        WorldServer hot = buildInitializedWorld(202L);
++
++        // Null out section 3 (y=48..63) in both worlds to exercise section-skipping heightMap scan
++        vanilla.getChunkIfLoaded(0, 0).getSections()[3] = Chunk.a;
++        hot.getChunkIfLoaded(0, 0).getSections()[3] = Chunk.a;
++
++        // Place a roof at y=68 across x=0..7, z=0..1 (16 edits -> heats section 4)
++        for (int x = 0; x < 8; ++x) {
++            for (int z = 0; z < 2; ++z) {
++                BlockPosition p = new BlockPosition(x, 68, z);
++                Lighting.deferHotRegionLight = false;
++                vanilla.setTypeAndData(p, Blocks.STONE.getBlockData(), 2);
++                Lighting.deferHotRegionLight = true;
++                hot.setTypeAndData(p, Blocks.STONE.getBlockData(), 2);
++            }
++        }
++        Chunk vChunk = vanilla.getChunkIfLoaded(0, 0);
++        Chunk hChunk = hot.getChunkIfLoaded(0, 0);
++        assertTrue(hChunk.isSectionHotLight(4));
++        assertArrayEquals(vChunk.heightMap, hChunk.heightMap);
++
++        // Break half the roof (drops heightMap across empty section 3 down to stone floor!)
++        for (int x = 0; x < 4; ++x) {
++            for (int z = 0; z < 2; ++z) {
++                BlockPosition p = new BlockPosition(x, 68, z);
++                Lighting.deferHotRegionLight = false;
++                vanilla.setTypeAndData(p, Blocks.AIR.getBlockData(), 2);
++                Lighting.deferHotRegionLight = true;
++                hot.setTypeAndData(p, Blocks.AIR.getBlockData(), 2);
++            }
++        }
++        assertArrayEquals("heightMap must match MCP-940 every tick while HOT", vChunk.heightMap, hChunk.heightMap);
++        for (int x = 0; x < 8; ++x) {
++            for (int z = 0; z < 2; ++z) {
++                assertEquals(vChunk.canSeeSky(x, 40, z), hChunk.canSeeSky(x, 40, z));
++            }
++        }
++        // Skylight under the remaining roof (x=6, y=67, z=0) was updated to <15 in vanilla, deferred (still 15) in hot
++        assertTrue("vanilla skylight under roof must drop", vChunk.getBrightness(EnumSkyBlock.SKY, 6, 67, 0) < 15);
++        assertEquals("hot skylight under roof must be deferred while HOT", 15, hChunk.getBrightness(EnumSkyBlock.SKY, 6, 67, 0));
++        assertTrue("HotLightTracker must record pending chunk", hot.hasPendingHotLight(hChunk.chunkKey));
++
++        // Chunk.b(false) skips recheckGaps while chunk is HOT
++        LightPropagationParityTest.set(Chunk.class, hChunk, "m", true);
++        hChunk.b(false);
++        assertTrue("recheckGaps (m) must be skipped while chunk is HOT", hChunk.getSections() != null);
++        // Verify m stayed true by reflection
++        java.lang.reflect.Field mField = Chunk.class.getDeclaredField("m");
++        mField.setAccessible(true);
++        assertTrue("m flag must remain true because recheckGaps was skipped", mField.getBoolean(hChunk));
++
++        // Chunk.n() skips HOT section 4 (x starts at 4 -> section 4)
++        LightPropagationParityTest.set(Chunk.class, hChunk, "x", 4);
++        hChunk.n();
++        assertEquals("skylight at x=6,y=67,z=0 must remain untouched by Chunk.n() while section 4 is HOT",
++                15, hChunk.getBrightness(EnumSkyBlock.SKY, 6, 67, 0));
++    }
++
++    @Test
++    public void unlitBypassEmissionToggleAndDirectWorldW() throws Exception {
++        WorldServer world = buildInitializedWorld(303L);
++        Chunk chunk = world.getChunkIfLoaded(0, 0);
++        LightPropagationParityTest.set(Chunk.class, chunk, "lit", false);
++
++        // Unlit chunk must bypass deferral even above threshold
++        for (int i = 0; i < 12; ++i) {
++            world.setTypeAndData(new BlockPosition(i, 20, 0), Blocks.STONE.getBlockData(), 2);
++        }
++        assertFalse(chunk.isSectionHotLight(1));
++        assertFalse(world.hasPendingHotLight(chunk.chunkKey));
++
++        // Relit chunk -> heat up section 1, then test direct world.w(pos) & emission toggle
++        LightPropagationParityTest.set(Chunk.class, chunk, "lit", true);
++        for (int i = 0; i < 12; ++i) {
++            world.setTypeAndData(new BlockPosition(i, 20, 1), Blocks.STONE.getBlockData(), 2);
++        }
++        assertTrue(chunk.isSectionHotLight(1));
++
++        // Direct world.w(pos) must NOT be suppressed inside HOT section
++        BlockPosition torchPos = new BlockPosition(4, 22, 4);
++        LightPropagationParityTest.setBlock(world, 4, 22, 4, Blocks.TORCH.getBlockData());
++        assertEquals(0, world.getBrightness(EnumSkyBlock.BLOCK, 5, 22, 4));
++        world.w(torchPos);
++        assertEquals(13, world.getBrightness(EnumSkyBlock.BLOCK, 5, 22, 4));
++
++        // hotRegionDeferEmission = false -> REDSTONE_ORE -> LIT_REDSTONE_ORE (opacity unchanged, emission 0->9) updates immediately even in HOT section
++        LightPropagationParityTest.setBlock(world, 8, 22, 8, Blocks.REDSTONE_ORE.getBlockData());
++        Lighting.hotRegionDeferEmission = false;
++        world.setTypeAndData(new BlockPosition(8, 22, 8), Blocks.LIT_REDSTONE_ORE.getBlockData(), 2);
++        assertEquals(8, world.getBrightness(EnumSkyBlock.BLOCK, 9, 22, 8));
++    }
++}
