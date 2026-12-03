@@ -1,0 +1,273 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Thu, 3 Dec 2026 12:49:09 +0700
+Subject: [PATCH 250/250] fix: discard stale ticks before redstone guard and
+ exempt fluids
+
+
+diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
+index 5d9dd86..7508a87 100644
+--- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
++++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
+@@ -67,6 +67,12 @@ public class RedstoneGuard implements IConfigModule {
+     )
+     public static int maxScheduledTicksPerChunkPerTick = 1024;
+ 
++    @ConfigInfo(
++        baseName = "exempt-fluids",
++        comments = "Exempt BlockFluids (water and lava) scheduled ticks from the per-chunk scheduled-tick cap so high-rate ore generators never stall under redstone-guard. Default true."
++    )
++    public static boolean exemptFluids = true;
++
+     @ConfigInfo(
+         baseName = "unloaded-chunk-tick-backoff-ticks",
+         comments = "Delay in ticks when re-scheduling a block tick in an unloaded chunk instead of immediate delay 0. Default 20."
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index b10b7a6..7df7885 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -861,20 +861,22 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                         Chunk chunk = this.getChunkIfLoaded(nextticklistentry.a.getX() >> 4, nextticklistentry.a.getZ() >> 4);
+                         if (chunk != null) { // Antarctic - single chunk lookup for loaded check + block state
+                             IBlockData iblockdata = this.captureTreeGeneration ? this.getType(nextticklistentry.a) : chunk.getBlockData(nextticklistentry.a.getX(), nextticklistentry.a.getY(), nextticklistentry.a.getZ());
+-                            if (guardTicks) {
+-                                boolean isObserverFallingEdge = iblockdata.getBlock() instanceof BlockObserver && ((Boolean) iblockdata.get(BlockObserver.a)).booleanValue();
+-                                if (!isObserverFallingEdge) {
+-                                    int count = tickChunkCounts.addTo(chunk.chunkKey, 1);
+-                                    if (count >= com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.maxScheduledTicksPerChunkPerTick) {
+-                                        this.a(nextticklistentry.a, nextticklistentry.a(), 1, nextticklistentry.c);
+-                                        continue;
++                            if (iblockdata.getMaterial() != Material.AIR && Block.a(iblockdata.getBlock(), nextticklistentry.a())) {
++                                if (guardTicks) {
++                                    Block tickBlock = iblockdata.getBlock();
++                                    boolean isExempt = (com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.exemptFluids && tickBlock instanceof BlockFluids)
++                                            || (tickBlock instanceof BlockObserver && ((Boolean) iblockdata.get(BlockObserver.a)).booleanValue());
++                                    if (!isExempt) {
++                                        int count = tickChunkCounts.addTo(chunk.chunkKey, 1);
++                                        if (count >= com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.maxScheduledTicksPerChunkPerTick) {
++                                            this.a(nextticklistentry.a, nextticklistentry.a(), 1, nextticklistentry.c);
++                                            continue;
++                                        }
+                                     }
+                                 }
+-                            }
+-                            co.aikar.timings.Timing timing = iblockdata.getBlock().getTiming(); // Paper
+-                            timing.startTiming(); // Paper
++                                co.aikar.timings.Timing timing = iblockdata.getBlock().getTiming(); // Paper
++                                timing.startTiming(); // Paper
+ 
+-                            if (iblockdata.getMaterial() != Material.AIR && Block.a(iblockdata.getBlock(), nextticklistentry.a())) {
+                                 try {
+                                     stopPhysicsEvent = !paperConfig.firePhysicsEventForRedstone && (iblockdata.getBlock() instanceof BlockDiodeAbstract || iblockdata.getBlock() instanceof BlockRedstoneTorch); // Paper
+                                     iblockdata.getBlock().b((World) this, nextticklistentry.a, iblockdata, this.random);
+@@ -884,9 +886,11 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+ 
+                                     CrashReportSystemDetails.a(crashreportsystemdetails, nextticklistentry.a, iblockdata);
+                                     throw new ReportedException(crashreport);
+-                                } finally { stopPhysicsEvent = false; } // Paper
++                                } finally {
++                                    stopPhysicsEvent = false; // Paper
++                                    timing.stopTiming(); // Paper
++                                }
+                             }
+-                            timing.stopTiming(); // Paper
+                         } else {
+                             if (com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.enabled) {
+                                 this.a(nextticklistentry.a, nextticklistentry.a(), com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.unloadedChunkTickBackoffTicks, nextticklistentry.c);
+diff --git a/test/java/net/minecraft/server/RedstoneGuardTest.java b/test/java/net/minecraft/server/RedstoneGuardTest.java
+index e93d73f..f8a2ddb 100644
+--- a/test/java/net/minecraft/server/RedstoneGuardTest.java
++++ b/test/java/net/minecraft/server/RedstoneGuardTest.java
+@@ -34,6 +34,7 @@ public class RedstoneGuardTest {
+     private int prevMaxDiode = RedstoneGuard.maxDiodeUpdatesPerChunkPerWindow;
+     private int prevMaxNote = RedstoneGuard.maxNoteBlockPlaysPerChunkPerWindow;
+     private int prevMaxScheduled = RedstoneGuard.maxScheduledTicksPerChunkPerTick;
++    private boolean prevExemptFluids = RedstoneGuard.exemptFluids;
+     private int prevUnloadedBackoff = RedstoneGuard.unloadedChunkTickBackoffTicks;
+ 
+     @BeforeClass
+@@ -64,6 +65,7 @@ public class RedstoneGuardTest {
+         RedstoneGuard.maxDiodeUpdatesPerChunkPerWindow = prevMaxDiode;
+         RedstoneGuard.maxNoteBlockPlaysPerChunkPerWindow = prevMaxNote;
+         RedstoneGuard.maxScheduledTicksPerChunkPerTick = prevMaxScheduled;
++        RedstoneGuard.exemptFluids = prevExemptFluids;
+         RedstoneGuard.unloadedChunkTickBackoffTicks = prevUnloadedBackoff;
+     }
+ 
+@@ -556,4 +558,176 @@ public class RedstoneGuardTest {
+         System.out.printf("E2_BENCH observer_cube_40t unguarded_sched=%d (%d us) guarded_sched=%d (%d us)%n",
+                 unguardedScheduled, unguardedNs / 1000, guardedScheduled, guardedNs / 1000);
+     }
++
++    @Test
++    public void testStaleScheduledTicksDoNotConsumeQuotaOrRequeue() throws Exception {
++        RedstoneGuard.enabled = true;
++        RedstoneGuard.maxScheduledTicksPerChunkPerTick = 8;
++        RedstoneGuard.exemptFluids = true;
++
++        MockWorldServer world = newMockWorld();
++        Chunk chunk = newLoadedChunk(world, 0, 0);
++
++        final int[] validCount = {0};
++        Block validBlock = new Block(Material.STONE) {
++            @Override
++            public void b(World w, BlockPosition p, IBlockData d, Random r) {
++                validCount[0]++;
++            }
++        };
++        validBlock.timing = NOOP_TIMING;
++
++        // 50 stale entries (25 AIR, 25 mismatched block type) scheduled ahead of 8 valid entries
++        for (int i = 0; i < 25; i++) {
++            BlockPosition airPos = new BlockPosition(i & 15, 20 + (i >> 4), 0);
++            world.a(airPos, validBlock, 0);
++        }
++        for (int i = 0; i < 25; i++) {
++            BlockPosition mismatchPos = new BlockPosition(i & 15, 30 + (i >> 4), 0);
++            setBlock(chunk, mismatchPos, Blocks.STONE.getBlockData());
++            world.a(mismatchPos, validBlock, 0);
++        }
++        for (int i = 0; i < 8; i++) {
++            BlockPosition validPos = new BlockPosition(i, 64, 0);
++            setBlock(chunk, validPos, validBlock.getBlockData());
++            world.a(validPos, validBlock, 0);
++        }
++
++        world.recordedSchedules.clear();
++        world.a(false);
++
++        assertEquals(8, validCount[0]);
++        assertTrue("Stale ticks must be discarded, not re-queued", world.recordedSchedules.isEmpty());
++    }
++
++    @Test
++    public void testFluidTicksExemptFromScheduledTickQuotaWhenConfigured() throws Exception {
++        RedstoneGuard.enabled = true;
++        RedstoneGuard.maxScheduledTicksPerChunkPerTick = 8;
++
++        final int[] fluidTicks = {0};
++        final int[] stoneTicks = {0};
++        BlockFlowing testFluid = new BlockFlowing(Material.WATER) {
++            @Override
++            public void b(World w, BlockPosition p, IBlockData d, Random r) {
++                fluidTicks[0]++;
++            }
++        };
++        testFluid.timing = NOOP_TIMING;
++        Block testStone = new Block(Material.STONE) {
++            @Override
++            public void b(World w, BlockPosition p, IBlockData d, Random r) {
++                stoneTicks[0]++;
++            }
++        };
++        testStone.timing = NOOP_TIMING;
++
++        // exemptFluids = true: all 20 fluid ticks run, non-fluid ticks capped at 8 (4 deferred)
++        RedstoneGuard.exemptFluids = true;
++        MockWorldServer worldExempt = newMockWorld();
++        Chunk chunkExempt = newLoadedChunk(worldExempt, 0, 0);
++        for (int i = 0; i < 20; i++) {
++            BlockPosition fp = new BlockPosition(i & 15, 40 + (i >> 4), 0);
++            setBlock(chunkExempt, fp, testFluid.getBlockData());
++            worldExempt.a(fp, testFluid, 0);
++        }
++        for (int i = 0; i < 12; i++) {
++            BlockPosition sp = new BlockPosition(i, 64, 0);
++            setBlock(chunkExempt, sp, testStone.getBlockData());
++            worldExempt.a(sp, testStone, 0);
++        }
++        worldExempt.recordedSchedules.clear();
++        worldExempt.a(false);
++
++        assertEquals(20, fluidTicks[0]);
++        assertEquals(8, stoneTicks[0]);
++        assertEquals(4, worldExempt.recordedSchedules.size());
++
++        // exemptFluids = false: fluid ticks share the 8-tick chunk cap
++        fluidTicks[0] = 0;
++        stoneTicks[0] = 0;
++        RedstoneGuard.exemptFluids = false;
++        MockWorldServer worldCapped = newMockWorld();
++        Chunk chunkCapped = newLoadedChunk(worldCapped, 0, 0);
++        for (int i = 0; i < 20; i++) {
++            BlockPosition fp = new BlockPosition(i & 15, 40 + (i >> 4), 0);
++            setBlock(chunkCapped, fp, testFluid.getBlockData());
++            worldCapped.a(fp, testFluid, 0);
++        }
++        for (int i = 0; i < 12; i++) {
++            BlockPosition sp = new BlockPosition(i, 64, 0);
++            setBlock(chunkCapped, sp, testStone.getBlockData());
++            worldCapped.a(sp, testStone, 0);
++        }
++        worldCapped.recordedSchedules.clear();
++        worldCapped.a(false);
++
++        assertEquals(8, fluidTicks[0] + stoneTicks[0]);
++        assertEquals(24, worldCapped.recordedSchedules.size());
++    }
++
++    @Test
++    public void testStaleAndFluidTickThroughputPerf() throws Exception {
++        RedstoneGuard.enabled = true;
++        RedstoneGuard.maxScheduledTicksPerChunkPerTick = 1024;
++        RedstoneGuard.exemptFluids = true;
++
++        MockWorldServer world = newMockWorld();
++        Chunk chunk = newLoadedChunk(world, 0, 0);
++
++        final int[] fluidCount = {0};
++        final int[] validCount = {0};
++        BlockFlowing testFluid = new BlockFlowing(Material.WATER) {
++            @Override
++            public void b(World w, BlockPosition p, IBlockData d, Random r) {
++                fluidCount[0]++;
++            }
++        };
++        testFluid.timing = NOOP_TIMING;
++        Block validBlock = new Block(Material.STONE) {
++            @Override
++            public void b(World w, BlockPosition p, IBlockData d, Random r) {
++                validCount[0]++;
++            }
++        };
++        validBlock.timing = NOOP_TIMING;
++
++        BlockPosition[] stalePositions = new BlockPosition[1000];
++        for (int i = 0; i < 1000; i++) {
++            stalePositions[i] = new BlockPosition(i & 15, 10 + ((i >> 4) & 3), (i >> 6) & 15);
++        }
++        BlockPosition[] validPositions = new BlockPosition[256];
++        for (int i = 0; i < 256; i++) {
++            validPositions[i] = new BlockPosition(i & 15, 40 + (i >> 8), (i >> 4) & 15);
++            setBlock(chunk, validPositions[i], validBlock.getBlockData());
++        }
++        BlockPosition[] fluidPositions = new BlockPosition[512];
++        for (int i = 0; i < 512; i++) {
++            fluidPositions[i] = new BlockPosition(i & 15, 60 + (i >> 8), (i >> 4) & 15);
++            setBlock(chunk, fluidPositions[i], testFluid.getBlockData());
++        }
++
++        long t0 = System.nanoTime();
++        for (int tick = 0; tick < 20; tick++) {
++            world.worldTime = 100L + tick;
++            for (int i = 0; i < 1000; i++) {
++                world.a(stalePositions[i], validBlock, 0);
++            }
++            for (int i = 0; i < 256; i++) {
++                world.a(validPositions[i], validBlock, 0);
++            }
++            for (int i = 0; i < 512; i++) {
++                world.a(fluidPositions[i], testFluid, 0);
++            }
++            world.recordedSchedules.clear();
++            world.a(false);
++            assertEquals(0, world.recordedSchedules.size());
++        }
++        long elapsedUs = (System.nanoTime() - t0) / 1000;
++
++        assertEquals(20 * 256, validCount[0]);
++        assertEquals(20 * 512, fluidCount[0]);
++        System.out.printf("PERF stale_1000+valid_256+fluid_512_20t total_us=%d per_tick_us=%.1f%n",
++                elapsedUs, elapsedUs / 20.0);
++    }
+ }
