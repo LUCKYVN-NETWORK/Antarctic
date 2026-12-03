@@ -1,0 +1,372 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Thu, 3 Dec 2026 23:57:57 +0700
+Subject: [PATCH 254/254] fix: sync stale client light sections on quiescence
+ without breaking predictions
+
+
+diff --git a/main/java/net/minecraft/server/PlayerChunk.java b/main/java/net/minecraft/server/PlayerChunk.java
+index 10cdf4d..aa3d81b 100644
+--- a/main/java/net/minecraft/server/PlayerChunk.java
++++ b/main/java/net/minecraft/server/PlayerChunk.java
+@@ -29,6 +29,7 @@ public class PlayerChunk {
+     int antarcticAllIdx = -1;
+     int antarcticSendIdx = -1;
+     int antarcticLoadIdx = -1;
++    int antarcticStaleLightMask; // Antarctic - sections sent to clients with deferred hot light
+     // Antarctic end
+ 
+     // CraftBukkit start - add fields
+@@ -148,6 +149,7 @@ public class PlayerChunk {
+             this.done = true;
+             if (this.c.isEmpty()) return true; // Reaper - Fix MC-120780
+             PacketPlayOutMapChunk packetplayoutmapchunk = new PacketPlayOutMapChunk(this.chunk, '\uffff');
++            this.recordHotStaleLight(0xFFFF);
+             Iterator iterator = this.c.iterator();
+ 
+             while (iterator.hasNext()) {
+@@ -165,6 +167,7 @@ public class PlayerChunk {
+         if (this.done) {
+             this.chunk.world.chunkPacketBlockController.onChunkPacketCreate(this.chunk, '\uffff', true); // Paper - Anti-Xray - Load nearby chunks if necessary
+             entityplayer.playerConnection.sendPacket(new PacketPlayOutMapChunk(this.chunk, '\uffff'));
++            this.recordHotStaleLight(0xFFFF);
+             this.playerChunkMap.getWorld().getTracker().a(entityplayer, this.chunk);
+         }
+     }
+@@ -210,7 +213,37 @@ public class PlayerChunk {
+         }
+     }
+ 
++    void recordHotStaleLight(int sentMask) {
++        if (this.chunk == null || this.c.isEmpty() || !com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferHotRegionLight) {
++            return;
++        }
++        me.stella.antarctic.light.HotLightTracker tracker = this.chunk.world.getHotLightTrackerIfPresent();
++        if (tracker != null) {
++            int dirty = tracker.dirtySectionMask(this.chunk.chunkKey);
++            if (dirty != 0) {
++                this.antarcticStaleLightMask |= (sentMask & dirty);
++            }
++        }
++    }
++
++    void flushStaleLightUpdate(int settledMask) {
++        int mask = this.antarcticStaleLightMask & settledMask;
++        if (mask == 0) {
++            return;
++        }
++        this.antarcticStaleLightMask &= ~mask;
++        if (!this.done || this.chunk == null || this.c.isEmpty()) {
++            return;
++        }
++        if (this.dirtyCount == 64) {
++            this.h |= mask;
++        } else {
++            this.sendLightUpdate(mask);
++        }
++    }
++
+     void sendLightUpdate(int sectionMask) {
++        this.antarcticStaleLightMask &= ~sectionMask;
+         if (this.done && this.chunk != null && !this.c.isEmpty() && sectionMask != 0) {
+             this.a((Packet) (new PacketPlayOutMapChunk(this.chunk, sectionMask)));
+         }
+@@ -236,6 +269,7 @@ public class PlayerChunk {
+                 } else if (this.dirtyCount == 64) {
+                     // Paper - Anti-Xray - Loading chunks here could cause a ConcurrentModificationException #1104
+                     //this.chunk.world.chunkPacketBlockController.onChunkPacketCreate(this.chunk, this.h, true); // Paper - Anti-Xray - Load nearby chunks if necessary
++                    this.recordHotStaleLight(this.h);
+                     this.a((Packet) (new PacketPlayOutMapChunk(this.chunk, this.h)));
+                 } else {
+                     this.a((Packet) (new PacketPlayOutMultiBlockChange(this.dirtyCount, this.dirtyBlocks, this.chunk)));
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index 13c7ccf..c8eb6d5 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -895,10 +895,18 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                         }
+                     },
+                     (chunkKey, clearedHotMask, settledDirtyMask, bulkPromoted) -> {
+-                        Chunk chunk = this.getChunkIfLoaded((int) chunkKey, (int) (chunkKey >>> 32));
++                        int cx = (int) chunkKey;
++                        int cz = (int) (chunkKey >>> 32);
++                        Chunk chunk = this.getChunkIfLoaded(cx, cz);
+                         if (chunk != null) {
+                             chunk.clearHotLightSections(clearedHotMask);
+                         }
++                        if (!bulkPromoted && settledDirtyMask != 0 && this.getPlayerChunkMap() != null) {
++                            PlayerChunk pc = this.getPlayerChunkMap().getChunk(cx, cz);
++                            if (pc != null) {
++                                pc.flushStaleLightUpdate(settledDirtyMask);
++                            }
++                        }
+                     },
+                     this.antarcticHotBulkBatch,
+                     (chunkKey, localX, y, localZ) -> {
+@@ -949,8 +957,18 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                 if (cz > maxCz) maxCz = cz;
+             }
+             long spanArea = (long) (maxCx - minCx + 1) * (long) (maxCz - minCz + 1);
++            final RelightService.SyncChunkWriteCallback onChunkWritten = this.getPlayerChunkMap() != null
++                    ? (chunkKey, writtenMask) -> {
++                        if (writtenMask != 0) {
++                            PlayerChunk pc = this.getPlayerChunkMap().getChunk((int) chunkKey, (int) (chunkKey >>> 32));
++                            if (pc != null) {
++                                pc.flushStaleLightUpdate(writtenMask);
++                            }
++                        }
++                    }
++                    : null;
+             if (spanArea <= 64L) {
+-                RelightService.relightTileSync(this, allPending.toLongArray(), this.antarcticSyncHotLightEngine, this.antarcticSyncHotLightScratch, null);
++                RelightService.relightTileSync(this, allPending.toLongArray(), this.antarcticSyncHotLightEngine, this.antarcticSyncHotLightScratch, onChunkWritten);
+             } else {
+                 it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<it.unimi.dsi.fastutil.longs.LongArrayList> byTile = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+                 for (int i = 0; i < allPending.size(); ++i) {
+@@ -980,7 +998,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                         }
+                         break;
+                     }
+-                    RelightService.relightTileSync(this, tileChunks.toLongArray(), this.antarcticSyncHotLightEngine, this.antarcticSyncHotLightScratch, null);
++                    RelightService.relightTileSync(this, tileChunks.toLongArray(), this.antarcticSyncHotLightEngine, this.antarcticSyncHotLightScratch, onChunkWritten);
+                     tilesDone++;
+                 }
+             }
+diff --git a/test/java/net/minecraft/server/HotLightClientPacketSyncTest.java b/test/java/net/minecraft/server/HotLightClientPacketSyncTest.java
+new file mode 100644
+index 0000000..d56d840
+--- /dev/null
++++ b/test/java/net/minecraft/server/HotLightClientPacketSyncTest.java
+@@ -0,0 +1,232 @@
++package net.minecraft.server;
++
++import static org.junit.Assert.assertEquals;
++
++import com.destroystokyo.paper.config.toml.modules.optimizations.Lighting;
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.List;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import sun.misc.Unsafe;
++
++/**
++ * Stage 4 client-protocol simulation:
++ * - < 64 edits/tick (OreGen): 0 PacketPlayOutMapChunk during HOT and 0 on settle.
++ * - >= 64 edits/tick (explosive pickaxe): 0 premature sendLightUpdate while HOT (including across maxDeferTicks) and
++ *   exactly 1 PacketPlayOutMapChunk on quiescence.
++ * - sendChunk mid-HOT receives 1 partial PacketPlayOutMapChunk on quiescence.
++ * - Same-tick dirtyCount == 64 + quiescence merges into 1 PacketPlayOutMapChunk.
++ */
++public class HotLightClientPacketSyncTest {
++
++    private static Unsafe unsafe;
++    private boolean prevAsyncCatcher;
++
++    @BeforeClass
++    public static void bootstrap() throws Exception {
++        LightPropagationParityTest.bootstrap();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        unsafe = (Unsafe) f.get(null);
++    }
++
++    @Before
++    public void setUp() {
++        this.prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        Lighting.deferHotRegionLight = true;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 8;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 20;
++        Lighting.hotRegionBulkRelightThreshold = 512;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++        Lighting.asyncBulkRelight = false;
++    }
++
++    @After
++    public void restoreDefaults() {
++        org.spigotmc.AsyncCatcher.enabled = this.prevAsyncCatcher;
++        Lighting.deferHotRegionLight = false;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 16;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 60;
++        Lighting.hotRegionBulkRelightThreshold = 256;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++        Lighting.asyncBulkRelight = false;
++    }
++
++    private static final class CapturingConnection extends PlayerConnection {
++        final List<Packet<?>> packets = new ArrayList<>();
++
++        CapturingConnection(EntityPlayer player) {
++            super(null, null, player);
++        }
++
++        @Override
++        public void sendPacket(Packet<?> packet) {
++            this.packets.add(packet);
++        }
++
++        int countMapChunkPackets() {
++            int count = 0;
++            for (Packet<?> p : this.packets) {
++                if (p instanceof PacketPlayOutMapChunk) {
++                    count++;
++                }
++            }
++            return count;
++        }
++    }
++
++    private static final class StubPlayerChunkMap extends PlayerChunkMap {
++        private final WorldServer world;
++        private PlayerChunk tracked;
++
++        StubPlayerChunkMap(WorldServer world) {
++            super(world);
++            this.world = world;
++        }
++
++        @Override
++        public WorldServer getWorld() {
++            return this.world;
++        }
++
++        @Override
++        public PlayerChunk getChunk(int x, int z) {
++            return (this.tracked != null && x == 0 && z == 0) ? this.tracked : null;
++        }
++
++        @Override
++        public void a(PlayerChunk playerchunk) {
++            // no-op for test
++        }
++    }
++
++    private static PlayerChunk attachPlayerChunk(WorldServer world, Chunk chunk, List<CapturingConnection> outConn) throws Exception {
++        LightPropagationParityTest.set(Chunk.class, chunk, "tileEntities", new java.util.HashMap<BlockPosition, TileEntity>());
++        LightPropagationParityTest.set(Chunk.class, chunk, "g", new byte[256]);
++        @SuppressWarnings("unchecked")
++        List<Entity>[] slices = new List[16];
++        for (int i = 0; i < 16; ++i) {
++            slices[i] = java.util.Collections.emptyList();
++        }
++        LightPropagationParityTest.set(Chunk.class, chunk, "entitySlices", slices);
++        LightPropagationParityTest.set(World.class, world, "players", new ArrayList<EntityHuman>());
++        EntityTracker tracker = new EntityTracker(world);
++        LightPropagationParityTest.set(WorldServer.class, world, "tracker", tracker);
++        StubPlayerChunkMap pcm = (StubPlayerChunkMap) unsafe.allocateInstance(StubPlayerChunkMap.class);
++        LightPropagationParityTest.set(StubPlayerChunkMap.class, pcm, "world", world);
++        LightPropagationParityTest.set(WorldServer.class, world, "manager", pcm);
++
++        PlayerChunk pc = (PlayerChunk) unsafe.allocateInstance(PlayerChunk.class);
++        LightPropagationParityTest.set(PlayerChunk.class, pc, "playerChunkMap", pcm);
++        LightPropagationParityTest.set(PlayerChunk.class, pc, "location", new ChunkCoordIntPair(0, 0));
++        LightPropagationParityTest.set(PlayerChunk.class, pc, "dirtyBlocks", new short[64]);
++        LightPropagationParityTest.set(PlayerChunk.class, pc, "c", new ArrayList<EntityPlayer>());
++        LightPropagationParityTest.set(PlayerChunk.class, pc, "done", true);
++        pc.chunk = chunk;
++        pcm.tracked = pc;
++
++        EntityPlayer player = (EntityPlayer) unsafe.allocateInstance(EntityPlayer.class);
++        CapturingConnection conn = (CapturingConnection) unsafe.allocateInstance(CapturingConnection.class);
++        LightPropagationParityTest.set(CapturingConnection.class, conn, "packets", new ArrayList<Packet<?>>());
++        player.playerConnection = conn;
++        pc.c.add(player);
++        outConn.add(conn);
++        return pc;
++    }
++
++    @Test
++    public void under64EditsSendZeroMapChunkDuringHotAndSettle() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(701L);
++        Chunk chunk = world.getChunkIfLoaded(0, 0);
++        List<CapturingConnection> conns = new ArrayList<>();
++        PlayerChunk pc = attachPlayerChunk(world, chunk, conns);
++        CapturingConnection conn = conns.get(0);
++
++        // 16 edits (< 64) -> MultiBlockChange path, never MapChunk
++        world.worldData.setTime(10L);
++        for (int i = 0; i < 16; ++i) {
++            world.setTypeAndData(new BlockPosition(i, 20, 2), Blocks.STONE.getBlockData(), 2);
++            pc.a(i, 20, 2);
++        }
++        pc.d();
++        assertEquals(0, conn.countMapChunkPackets());
++
++        // Quiesce at tick 30 -> still 0 MapChunk packets
++        world.worldData.setTime(30L);
++        world.flushHotLightUpdates();
++        assertEquals(0, conn.countMapChunkPackets());
++    }
++
++    @Test
++    public void over64EditsSyncsStrictlyOnQuiescenceNotMaxDeferTicks() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(702L);
++        Chunk chunk = world.getChunkIfLoaded(0, 0);
++        List<CapturingConnection> conns = new ArrayList<>();
++        PlayerChunk pc = attachPlayerChunk(world, chunk, conns);
++        CapturingConnection conn = conns.get(0);
++
++        // 64+ edits in section 1 -> triggers dirtyCount == 64 MapChunk during HOT
++        world.worldData.setTime(10L);
++        for (int x = 0; x < 8; ++x) {
++            for (int z = 0; z < 8; ++z) {
++                world.setTypeAndData(new BlockPosition(x, 20, z), Blocks.STONE.getBlockData(), 2);
++                pc.a(x, 20, z);
++            }
++        }
++        pc.d();
++        assertEquals("dirtyCount==64 sends initial MapChunk", 1, conn.countMapChunkPackets());
++
++        // Keep chunk HOT at tick 25 and flush at tick 31 (maxDeferTicks=20 elapsed -> periodic Tier-1 refresh)
++        world.worldData.setTime(25L);
++        world.setTypeAndData(new BlockPosition(0, 21, 0), Blocks.STONE.getBlockData(), 2);
++        world.worldData.setTime(31L);
++        world.flushHotLightUpdates();
++        assertEquals("periodic refresh while HOT must NOT send MapChunk", 1, conn.countMapChunkPackets());
++
++        // Quiesce at tick 50 -> emits exactly 1 MapChunk sync
++        world.worldData.setTime(50L);
++        world.flushHotLightUpdates();
++        assertEquals("quiescence must emit exactly 1 light-sync MapChunk", 2, conn.countMapChunkPackets());
++    }
++
++    @Test
++    public void sendChunkMidHotAndSameTick64MergeIntoSinglePacket() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(703L);
++        Chunk chunk = world.getChunkIfLoaded(0, 0);
++        List<CapturingConnection> conns = new ArrayList<>();
++        PlayerChunk pc = attachPlayerChunk(world, chunk, conns);
++        CapturingConnection conn = conns.get(0);
++
++        world.worldData.setTime(10L);
++        for (int i = 0; i < 16; ++i) {
++            world.setTypeAndData(new BlockPosition(i, 20, 4), Blocks.STONE.getBlockData(), 2);
++        }
++        // New viewer enters mid-HOT via sendChunk -> receives initial full MapChunk (with stale light)
++        pc.sendChunk(pc.c.get(0));
++        assertEquals(1, conn.countMapChunkPackets());
++
++        // On quiescence tick, chunk also hits dirtyCount == 64 -> must merge into ONE MapChunk in pc.d()!
++        for (int x = 0; x < 8; ++x) {
++            for (int z = 0; z < 8; ++z) {
++                pc.a(x, 21, z);
++            }
++        }
++        world.worldData.setTime(30L);
++        world.flushHotLightUpdates(); // merges into pc.h since dirtyCount == 64
++        assertEquals("must not emit separate packet before pc.d()", 1, conn.countMapChunkPackets());
++        pc.d(); // emits 1 merged MapChunk
++        assertEquals("same-tick dirtyCount==64 + quiescence must emit 1 merged MapChunk", 2, conn.countMapChunkPackets());
++    }
++}
