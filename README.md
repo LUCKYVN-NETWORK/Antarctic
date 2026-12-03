@@ -15,7 +15,9 @@
     <a href="#architecture--highlights">Highlights</a> &nbsp;&bull;&nbsp;
     <a href="#benchmarks">Benchmarks</a> &nbsp;&bull;&nbsp;
     <a href="#quick-start--building-from-source">Quick Start</a> &nbsp;&bull;&nbsp;
+    <a href="#sample-jvm-tuning">JVM Tuning</a> &nbsp;&bull;&nbsp;
     <a href="#configuration">Configuration</a> &nbsp;&bull;&nbsp;
+    <a href="https://github.com/LUCKYVN-NETWORK/Antarctic/wiki">Wiki</a> &nbsp;&bull;&nbsp;
     <a href="#branches">Branches</a>
   </p>
 </div>
@@ -154,27 +156,60 @@ bash scripts/test-patches.sh
 
 ---
 
-## Configuration
+## Sample JVM Tuning
 
-Antarctic ships with strict `1.12.2` vanilla defaults in **`antarctic.toml`** and exposes modular opt-in engines for high-load servers:
+Recommended production runtime: **Amazon Corretto 21** (Java 21+) with **Generational ZGC** for sub-millisecond GC pauses under high player and plugin load.
 
-| Module | Key Options | Default |
-| :--- | :--- | :--- |
-| `[optimizations.physics]` | `optimize-voxel-collisions` | `true` |
-| `[optimizations.redstone]` | `implementation` (`"vanilla"` \| `"eigencraft"` \| `"alternate-current"`) | `"vanilla"` |
-| `[optimizations.rails]` | `optimize-powered-rails` | `false` |
-| `[optimizations.lighting]` | `defer-light-updates`, `async-bulk-relight`, `verify-after-relight` | `true` / `false` / `true` |
-| `[optimizations.mob-spawning]` | `support-first-spawn-filtering`, `precheck-light-mode`, `per-player-mob-spawns` | `true` / `"single-roll"` / `false` |
-| `[concurrency.*]` | `virtual-threads.chat-executor`, `virtual-threads.authenticator`, `async-playerdata-saving` | `true` / `true` / `false` |
+```bash
+java -Xms24G -Xmx24G \
+  -XX:+UseZGC -XX:+ZGenerational \
+  -XX:+AlwaysPreTouch \
+  -XX:+DisableExplicitGC \
+  -XX:+PerfDisableSharedMem \
+  -jar Antarctic.jar nogui
+```
+
+| Flag | Purpose |
+| :--- | :--- |
+| `-Xms24G -Xmx24G` | Lock min/max heap to eliminate runtime heap resizing jitter (scale to host RAM while leaving OS and Netty/zlib off-heap headroom). |
+| `-XX:+UseZGC -XX:+ZGenerational` | Enable Java 21 Generational ZGC for low-latency concurrent collection across young and old generations. |
+| `-XX:+AlwaysPreTouch` | Pre-fault and zero-page heap memory at startup instead of taking page-fault stalls during gameplay. |
+| `-XX:+DisableExplicitGC` | Prevent plugins or libraries calling `System.gc()` from triggering stop-the-world GC pauses. |
+| `-XX:+PerfDisableSharedMem` | Disable `/tmp/hsperfdata` shared-memory stat updates to avoid disk/filesystem I/O stalls during GC/safepoints. |
+
+> [!TIP]
+> **Production Reference (Skyblock):** Benched on a **120-plugin** Skyblock server with **220 concurrent players**, achieving **`~19.81` TPS average** and **`19.53` TPS 95th percentile**.
+
+> [!NOTE]
+> **`jdk.incubator.vector` is not used:** Antarctic does not currently call the Java Vector API (`jdk.incubator.vector`), so `--add-modules=jdk.incubator.vector` is intentionally omitted.
 
 ---
 
-## Branches
+## Configuration
 
-| Branch | Role |
-| :--- | :--- |
-| **[`dev`](https://github.com/LUCKYVN-NETWORK/Antarctic/tree/dev)** *(default)* | Active development, audited backports, and performance engineering. Target all PRs here. |
-| **[`main`](https://github.com/LUCKYVN-NETWORK/Antarctic/tree/main)** *(protected)* | Production-verified snapshots and release builds. |
+Antarctic ships with strict `1.12.2` vanilla defaults in **`antarctic.toml`** (**45 modules / 145 keys**), supports `--antarctic` / `--antarctic-settings` CLI path overrides, hot-reloads via `/antarctic reload` (with transactional validation rollback), and automatically migrates legacy `antarctic.yml` files on first boot.
+
+Full documentation is maintained in the **[Antarctic Configuration Wiki](https://github.com/LUCKYVN-NETWORK/Antarctic/wiki)**:
+
+| Category | Wiki Page | Key Highlights |
+| :--- | :--- | :--- |
+| `[optimizations.*]` *(23)* | [**Optimizations**](https://github.com/LUCKYVN-NETWORK/Antarctic/wiki/Optimizations) | `physics`, `redstone` (`"vanilla"` \| `"eigencraft"` \| `"alternate-current"`), `rails`, `lighting` (`defer-light-updates`, `async-bulk-relight`), `chunk-memory`, `mob-spawning`, `dab`, `farm-ai-culling`, `entity-physics-guard`, `redstone-guard` |
+| `[gameplay.*]` *(9)* | [**Gameplay**](https://github.com/LUCKYVN-NETWORK/Antarctic/wiki/Gameplay) | `spawner-settings`, `collisions`, `knockback`, `death-item-drop-knockback`, `merge-checks`, `player`, `tripwire`, `world`, `chunk-overload-dupe` |
+| `[fixes.*]` *(5)* | [**Fixes &amp; Security**](https://github.com/LUCKYVN-NETWORK/Antarctic/wiki/Fixes-and-Security) | `log4j-exploit`, `books`, `map-decorations`, `piston-duplication`, `vanilla-bug-fix` (MC-301114 `CombatTracker`) |
+| `[concurrency.*]` &amp; `[network.*]` *(3)* | [**Concurrency &amp; Network**](https://github.com/LUCKYVN-NETWORK/Antarctic/wiki/Concurrency-and-Network) | `virtual-threads` (`authenticator`, `chat-executor`, `bukkit-async-scheduler`, `profile-lookup`), `async-playerdata-saving`, `deflate` |
+| `[misc.*]` *(5)* | [**Misc**](https://github.com/LUCKYVN-NETWORK/Antarctic/wiki/Misc) | `rebrand`, `privacy`, `disable-world-data-saving`, `tps`, `vanilla-username-check` |
+| Full Template | [**Full Default `antarctic.toml`**](https://github.com/LUCKYVN-NETWORK/Antarctic/wiki/Full-Default-Config) | Complete copy-pasteable default `antarctic.toml` |
+
+---
+
+## Branches &amp; Project State
+
+Both branches are currently synced at **[`b2026.12`](https://github.com/LUCKYVN-NETWORK/Antarctic/releases/tag/b2026.12)** (Java `21+`, Netty `4.1.141.Final`, Log4j `2.17.2` + native Log4j protection, 45-module `antarctic.toml`, and verified `1.12.2` plugin parity across Citizens, Shopkeepers, ProtocolLib, PacketEvents, and ViaVersion):
+
+| Branch | State | Role |
+| :--- | :--- | :--- |
+| **[`dev`](https://github.com/LUCKYVN-NETWORK/Antarctic/tree/dev)** *(default)* | Synced at `b2026.12` | Active development, audited backports, and performance engineering. Target all PRs here. |
+| **[`main`](https://github.com/LUCKYVN-NETWORK/Antarctic/tree/main)** | Synced at `b2026.12` | Production-verified snapshots and release builds. |
 
 ---
 
