@@ -1,0 +1,223 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Fri, 4 Dec 2026 00:03:00 +0700
+Subject: [PATCH 255/255] fix: persist hot light marker on save and unload and
+ trim tracker maps
+
+
+diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
+index 1ff76e5..943fa7e 100644
+--- a/main/java/net/minecraft/server/ChunkProviderServer.java
++++ b/main/java/net/minecraft/server/ChunkProviderServer.java
+@@ -797,6 +797,7 @@ public class ChunkProviderServer implements IChunkProvider {
+             chunk.antarcticLightPending = true;
+         }
+         this.world.pendingLight.clearChunk(chunk.chunkKey);
++        this.clearHotLightOnUnload(chunk);
+         RelightService relightService = this.world.getRelightServiceIfPresent();
+         if (relightService != null) {
+             relightService.onChunkUnload(chunk.chunkKey);
+@@ -811,6 +812,15 @@ public class ChunkProviderServer implements IChunkProvider {
+         this.chunks.remove(chunk.chunkKey);
+         return true;
+     }
++
++    void clearHotLightOnUnload(Chunk chunk) {
++        if (this.world.hasPendingHotLight(chunk.chunkKey)) {
++            chunk.antarcticLightPending = true;
++            this.world.getHotLightTrackerIfPresent().clearChunk(chunk.chunkKey);
++        }
++        this.world.clearWaitingNeighborRelight(chunk.chunkKey);
++        chunk.antarcticLightHeat = null;
++    }
+     // CraftBukkit end
+ 
+     public boolean e() {
+diff --git a/main/java/net/minecraft/server/ChunkRegionLoader.java b/main/java/net/minecraft/server/ChunkRegionLoader.java
+index 196fe25..3e8bef6 100644
+--- a/main/java/net/minecraft/server/ChunkRegionLoader.java
++++ b/main/java/net/minecraft/server/ChunkRegionLoader.java
+@@ -313,6 +313,9 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
+         if (world != null && world.pendingLight != null && world.pendingLight.hasPending(chunk.chunkKey)) {
+             return true;
+         }
++        if (world != null && world.hasPendingHotLight(chunk.chunkKey)) {
++            return true;
++        }
+         if (world instanceof WorldServer) {
+             RelightService service = ((WorldServer) world).getRelightServiceIfPresent();
+             return service != null && service.isPending(chunk.chunkKey);
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index c8eb6d5..0dd7bb9 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -810,6 +810,18 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+             this.relightService.shutdown();
+             this.relightService = null;
+         }
++        if (this.antarcticHotLight != null) {
++            this.antarcticHotLight.clear();
++        }
++        if (this.antarcticPendingSyncBulkChunks != null) {
++            this.antarcticPendingSyncBulkChunks.clear();
++        }
++        if (this.antarcticPendingSyncBulkSet != null) {
++            this.antarcticPendingSyncBulkSet.clear();
++        }
++        if (this.antarcticWaitingNeighborRelights != null) {
++            this.antarcticWaitingNeighborRelights.clear();
++        }
+     }
+ 
+     @Override
+@@ -1880,6 +1892,12 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         if (this.pendingLight != null) {
+             this.pendingLight.trim();
+         }
++        if (this.antarcticHotLight != null) {
++            this.antarcticHotLight.trim();
++        }
++        if (this.antarcticWaitingNeighborRelights != null) {
++            this.antarcticWaitingNeighborRelights.trim(Math.max(16, this.antarcticWaitingNeighborRelights.size() * 2));
++        }
+     }
+ 
+     public DefinedStructureManager y() {
+diff --git a/test/java/net/minecraft/server/HotLightLifecycleAndPersistenceTest.java b/test/java/net/minecraft/server/HotLightLifecycleAndPersistenceTest.java
+new file mode 100644
+index 0000000..c08f5b0
+--- /dev/null
++++ b/test/java/net/minecraft/server/HotLightLifecycleAndPersistenceTest.java
+@@ -0,0 +1,132 @@
++package net.minecraft.server;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
++
++import com.destroystokyo.paper.config.toml.modules.optimizations.Lighting;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++/**
++ * Stage 5 lifecycle & persistence verification:
++ * - ChunkRegionLoader.captureLightPending returns true while HOT and false after quiescence.
++ * - ChunkProviderServer.unloadChunk stamps antarcticLightPending, clears HotLightTracker & waitingNeighborRelights,
++ *   and nulls chunk.antarcticLightHeat across 1,000 hot chunks (zero leaks).
++ * - WorldServer.trimAuxMaps compacts tracker maps while keeping live hot entries intact.
++ */
++public class HotLightLifecycleAndPersistenceTest {
++
++    private boolean prevAsyncCatcher;
++    private WorldServer activeWorld;
++
++    @BeforeClass
++    public static void bootstrap() throws Exception {
++        LightPropagationParityTest.bootstrap();
++    }
++
++    @Before
++    public void setUp() {
++        this.prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        Lighting.deferHotRegionLight = true;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 8;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 60;
++        Lighting.hotRegionBulkRelightThreshold = 256;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++        Lighting.asyncBulkRelight = false;
++    }
++
++    @After
++    public void restoreDefaults() {
++        if (this.activeWorld != null) {
++            this.activeWorld.shutdownRelightService();
++            this.activeWorld = null;
++        }
++        org.spigotmc.AsyncCatcher.enabled = this.prevAsyncCatcher;
++        Lighting.deferHotRegionLight = false;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 16;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 60;
++        Lighting.hotRegionBulkRelightThreshold = 256;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++        Lighting.asyncBulkRelight = false;
++    }
++
++    @Test
++    public void captureLightPendingTracksHotChunksUntilSettled() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(801L);
++        this.activeWorld = world;
++        Chunk chunk = world.getChunkIfLoaded(0, 0);
++        assertFalse(ChunkRegionLoader.captureLightPending(world, chunk));
++
++        world.worldData.setTime(10L);
++        for (int i = 0; i < 12; ++i) {
++            world.setTypeAndData(new BlockPosition(i, 20, 2), Blocks.STONE.getBlockData(), 2);
++        }
++        assertTrue(world.hasPendingHotLight(chunk.chunkKey));
++        assertTrue("HOT chunk must report captureLightPending=true", ChunkRegionLoader.captureLightPending(world, chunk));
++
++        // Quiesce -> captureLightPending returns false
++        world.worldData.setTime(30L);
++        world.flushHotLightUpdates();
++        assertFalse(world.hasPendingHotLight(chunk.chunkKey));
++        assertFalse(ChunkRegionLoader.captureLightPending(world, chunk));
++    }
++
++    @Test
++    public void unloadingThousandHotChunksLeaksZeroEntriesAndTrimsCleanly() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(802L);
++        this.activeWorld = world;
++        LightPropagationParityTest.set(World.class, world, "players", new java.util.ArrayList<EntityHuman>());
++        LightPropagationParityTest.set(WorldServer.class, world, "manager", new PlayerChunkMap(world));
++        ChunkProviderServer cps = (ChunkProviderServer) world.getChunkProvider();
++
++        // Populate 1,000 hot chunks with pending tracker cells + waiting neighbor relights + chunk heat arrays
++        me.stella.antarctic.light.HotLightTracker tracker = world.getOrCreateHotLightTracker();
++        Chunk[] hotChunks = new Chunk[1000];
++        for (int idx = 0; idx < 1000; ++idx) {
++            int cx = 10 + (idx % 50);
++            int cz = 10 + (idx / 50);
++            long key = ChunkCoordIntPair.a(cx, cz);
++            Chunk c = new Chunk(world, cx, cz);
++            c.antarcticLightHeat = new long[16];
++            c.antarcticLightHeat[1] = 1L << 48;
++            cps.chunks.put(key, c);
++            tracker.recordMutation(key, 1, 20, 1, 1, 10L);
++            world.markWaitingNeighborRelight(key);
++            hotChunks[idx] = c;
++        }
++        assertEquals(1000, tracker.trackedChunks());
++        assertEquals(1000, tracker.tier1CellCount());
++
++        // Unload all 1,000 chunks via ChunkProviderServer unload cleanup hook
++        for (Chunk c : hotChunks) {
++            cps.clearHotLightOnUnload(c);
++            cps.chunks.remove(c.chunkKey);
++            assertTrue("unloaded hot chunk must carry antarcticLightPending=true", c.antarcticLightPending);
++            assertNull("unloaded chunk must release antarcticLightHeat", c.antarcticLightHeat);
++        }
++
++        assertEquals(0, tracker.trackedChunks());
++        assertEquals(0, tracker.tier1CellCount());
++        assertTrue(world.antarcticWaitingNeighborRelights.isEmpty());
++
++        // Add 1 live hot chunk, call trimAuxMaps(), and verify it stays intact
++        long liveKey = ChunkCoordIntPair.a(0, 0);
++        tracker.recordMutation(liveKey, 2, 20, 2, 1, 20L);
++        world.trimAuxMaps();
++        assertEquals(1, tracker.trackedChunks());
++        assertTrue(world.hasPendingHotLight(liveKey));
++    }
++}
