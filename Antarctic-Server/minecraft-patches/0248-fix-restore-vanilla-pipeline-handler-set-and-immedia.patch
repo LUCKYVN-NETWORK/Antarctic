@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 20:52:59 +0700
-Subject: [PATCH 248/255] fix: restore vanilla pipeline handler set and
+Subject: [PATCH 248/256] fix: restore vanilla pipeline handler set and
  immediate flush semantics
 
 
