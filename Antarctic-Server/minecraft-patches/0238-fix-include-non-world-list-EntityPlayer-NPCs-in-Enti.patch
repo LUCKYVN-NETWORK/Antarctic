@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 15:15:38 +0700
-Subject: [PATCH 238/252] fix: include non-world-list EntityPlayer NPCs in
+Subject: [PATCH 238/253] fix: include non-world-list EntityPlayer NPCs in
  EntityTracker chunk queries
 
 

@@ -1,0 +1,765 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Thu, 3 Dec 2026 23:50:12 +0700
+Subject: [PATCH 253/253] feat: flush quiesced hot light updates via budgeted
+ replay and batched relight
+
+
+diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
+index 3e29d35..bf57315 100644
+--- a/main/java/net/minecraft/server/RelightService.java
++++ b/main/java/net/minecraft/server/RelightService.java
+@@ -462,7 +462,112 @@ public final class RelightService {
+         }
+     }
+ 
++    @FunctionalInterface
++    interface SyncChunkWriteCallback {
++        void onWritten(long chunkKey, int writtenSectionMask);
++    }
++
++    /** Synchronous 8x8-tile relight for Tier-2 hot-light fallback when asyncBulkRelight is disabled. */
++    static int relightTileSync(
++            WorldServer world,
++            long[] chunkKeys,
++            LightEngine engine,
++            LightEngine.Scratch scratch,
++            SyncChunkWriteCallback onChunkWritten) {
++        if (chunkKeys == null || chunkKeys.length == 0) {
++            return 0;
++        }
++        boolean hasSky = world.worldProvider != null && world.worldProvider.m();
++        int minX = Integer.MAX_VALUE;
++        int maxX = Integer.MIN_VALUE;
++        int minZ = Integer.MAX_VALUE;
++        int maxZ = Integer.MIN_VALUE;
++
++        List<TargetChunkSnapshot> targets = new ArrayList<>(chunkKeys.length);
++        LongOpenHashSet targetKeySet = new LongOpenHashSet(chunkKeys.length);
++        for (long key : chunkKeys) {
++            if (!targetKeySet.add(key)) {
++                continue;
++            }
++            int cx = (int) key;
++            int cz = (int) (key >>> 32);
++            Chunk chunk = world.getChunkIfLoaded(cx, cz);
++            if (chunk == null) {
++                continue;
++            }
++            if (cx < minX) minX = cx;
++            if (cx > maxX) maxX = cx;
++            if (cz < minZ) minZ = cz;
++            if (cz > maxZ) maxZ = cz;
++            targets.add(snapshotTargetChunk(chunk, cx, cz, key));
++        }
++        if (targets.isEmpty()) {
++            return 0;
++        }
++
++        int regionMinX = minX - 1;
++        int regionMinZ = minZ - 1;
++        int width = (maxX - minX) + 3;
++        int depth = (maxZ - minZ) + 3;
++        LightRegion region = new LightRegion(regionMinX, regionMinZ, width, depth, hasSky);
++        for (TargetChunkSnapshot snap : targets) {
++            region.put(snap.cx, snap.cz, snap.column, true);
++        }
++        for (int cx = regionMinX; cx < regionMinX + width; ++cx) {
++            for (int cz = regionMinZ; cz < regionMinZ + depth; ++cz) {
++                long key = ChunkCoordIntPair.a(cx, cz);
++                if (targetKeySet.contains(key)) {
++                    continue;
++                }
++                Chunk ring = world.getChunkIfLoaded(cx, cz);
++                if (ring != null) {
++                    region.put(cx, cz, snapshotRingChunk(ring, hasSky), false);
++                }
++            }
++        }
++
++        LightResult syncResult = engine.relight(region, scratch);
++        RelightService service = world.getRelightServiceIfPresent();
++        int applied = 0;
++        for (TargetChunkSnapshot snap : targets) {
++            Chunk live = world.getChunkIfLoaded(snap.cx, snap.cz);
++            if (live != snap.chunk) {
++                continue;
++            }
++            int writtenMask = writeLightToChunkStatic(world, service, live, snap.cx, snap.cz, snap.heights, syncResult, hasSky, false);
++            if (onChunkWritten != null) {
++                onChunkWritten.onWritten(snap.key, writtenMask);
++            }
++            applied++;
++        }
++        for (TargetChunkSnapshot snap : targets) {
++            Chunk live = world.getChunkIfLoaded(snap.cx, snap.cz);
++            if (live != snap.chunk) {
++                continue;
++            }
++            if (service != null) {
++                service.onChunkApplied(live, snap.cx, snap.cz);
++            } else {
++                verifyAndRepairBordersStatic(world, null, live, snap.cx, snap.cz);
++            }
++        }
++        return applied;
++    }
++
+     private void writeLightToChunk(Chunk live, int cx, int cz, int[] computedHeights, LightResult result, boolean hasSky) {
++        writeLightToChunkStatic(this.world, this, live, cx, cz, computedHeights, result, hasSky, true);
++    }
++
++    private static int writeLightToChunkStatic(
++            WorldServer world,
++            RelightService service,
++            Chunk live,
++            int cx,
++            int cz,
++            int[] computedHeights,
++            LightResult result,
++            boolean hasSky,
++            boolean sendClientUpdate) {
+         // Clarification 1: write recomputed HeightMaps back to Chunk.r() if stale
+         int[] liveHeights = live.r();
+         if (liveHeights != null && liveHeights.length == 256) {
+@@ -498,8 +603,8 @@ public final class RelightService {
+             changedSectionMask |= (1 << s);
+             ChunkSection sec = sections[s];
+             if (sec == Chunk.a) {
+-                IBlockData[] predefined = this.world.chunkPacketBlockController != null
+-                    ? this.world.chunkPacketBlockController.getPredefinedBlockData(live, s)
++                IBlockData[] predefined = world.chunkPacketBlockController != null
++                    ? world.chunkPacketBlockController.getPredefinedBlockData(live, s)
+                     : null;
+                 sec = new ChunkSection(s << 4, hasSky, predefined);
+                 sections[s] = sec;
+@@ -523,7 +628,7 @@ public final class RelightService {
+         }
+ 
+         // Clarification 3: mark dirty, lit=true, clear carried marker only if no newer tiles remain pending, and resend to watching clients
+-        if (this.pendingChunkCounts.get(live.chunkKey) <= 1) {
++        if (service == null || service.pendingChunkCounts.get(live.chunkKey) <= 1) {
+             live.antarcticLightPending = false;
+         }
+         live.f(true);
+@@ -531,12 +636,13 @@ public final class RelightService {
+         if (Lighting.saveAfterRelight) {
+             live.setLastSaved(0L);
+         }
+-        if (changedSectionMask != 0 && this.world.getPlayerChunkMap() != null) {
+-            PlayerChunk playerChunk = this.world.getPlayerChunkMap().getChunk(cx, cz);
++        if (sendClientUpdate && changedSectionMask != 0 && world.getPlayerChunkMap() != null) {
++            PlayerChunk playerChunk = world.getPlayerChunkMap().getChunk(cx, cz);
+             if (playerChunk != null) {
+                 playerChunk.sendLightUpdate(changedSectionMask);
+             }
+         }
++        return changedSectionMask;
+     }
+ 
+     /** Main-thread on-demand consistency check for the entire chunk (all sections, sky and block). */
+@@ -587,36 +693,67 @@ public final class RelightService {
+ 
+     /** Post-apply border shell verification (Design §6): queues repairs into PendingLightRegistry with a 3-attempt cap. */
+     void onChunkApplied(Chunk live, int cx, int cz) {
++        verifyAndRepairBordersStatic(this.world, this, live, cx, cz);
++    }
++
++    private static void verifyAndRepairBordersStatic(WorldServer world, RelightService service, Chunk live, int cx, int cz) {
+         if (!Lighting.verifyAfterRelight) {
+             return;
+         }
+-        LightChecker.Report report = verifyChunk(this.world, cx, cz, LightChecker.Scope.BORDER, MAX_BORDER_REPAIRS_PER_VERIFY);
++        LightChecker.Report report = verifyChunk(world, cx, cz, LightChecker.Scope.BORDER, MAX_BORDER_REPAIRS_PER_VERIFY);
+         if (report == null) {
+             return;
+         }
+         if (report.consistent()) {
+-            this.nonConvergedAttempts.remove(live.chunkKey);
++            if (service != null) {
++                service.nonConvergedAttempts.remove(live.chunkKey);
++            }
+             return;
+         }
+-        int attempts = this.nonConvergedAttempts.addTo(live.chunkKey, 1) + 1;
+-        if (attempts > MAX_BORDER_REPAIR_ATTEMPTS) {
+-            if (attempts == MAX_BORDER_REPAIR_ATTEMPTS + 1) {
+-                LOGGER.warn("Light border verification for chunk {},{} did not converge after {} attempts ({} inconsistent border cells); pausing automatic repair until next trigger",
+-                    cx, cz, MAX_BORDER_REPAIR_ATTEMPTS, report.violations());
++        me.stella.antarctic.light.HotLightTracker tracker = world.getHotLightTrackerIfPresent();
++        boolean westHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx - 1, cz));
++        boolean eastHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx + 1, cz));
++        boolean northHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx, cz - 1));
++        boolean southHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx, cz + 1));
++
++        int[] positions = report.positions();
++        int nonHotCount = 0;
++        for (int packed : positions) {
++            int lx = me.stella.antarctic.collection.PendingLightRegistry.unpackX(packed);
++            int lz = me.stella.antarctic.collection.PendingLightRegistry.unpackZ(packed);
++            if ((lx == 0 && westHot) || (lx == 15 && eastHot) || (lz == 0 && northHot) || (lz == 15 && southHot)) {
++                continue;
+             }
++            nonHotCount++;
++        }
++        if (nonHotCount == 0) {
+             return;
+         }
+-        int[] positions = report.positions();
++        if (service != null) {
++            int attempts = service.nonConvergedAttempts.addTo(live.chunkKey, 1) + 1;
++            if (attempts > MAX_BORDER_REPAIR_ATTEMPTS) {
++                if (attempts == MAX_BORDER_REPAIR_ATTEMPTS + 1) {
++                    LOGGER.warn("Light border verification for chunk {},{} did not converge after {} attempts ({} inconsistent border cells); pausing automatic repair until next trigger",
++                        cx, cz, MAX_BORDER_REPAIR_ATTEMPTS, nonHotCount);
++                }
++                return;
++            }
++        }
+         boolean addedAny = false;
+         for (int packed : positions) {
+-            if (this.world.pendingLight.add(live.chunkKey, packed)) {
++            int lx = me.stella.antarctic.collection.PendingLightRegistry.unpackX(packed);
++            int lz = me.stella.antarctic.collection.PendingLightRegistry.unpackZ(packed);
++            if ((lx == 0 && westHot) || (lx == 15 && eastHot) || (lz == 0 && northHot) || (lz == 15 && southHot)) {
++                continue;
++            }
++            if (world.pendingLight.add(live.chunkKey, packed)) {
+                 addedAny = true;
+             }
+         }
+         if (addedAny) {
+             live.antarcticLightPending = true;
+             if (live.areNeighborsLoaded(1)) {
+-                this.world.pendingLight.markReady(live.chunkKey);
++                world.pendingLight.markReady(live.chunkKey);
+             }
+         }
+     }
+diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
+index 977b4a5..4380ed1 100644
+--- a/main/java/net/minecraft/server/World.java
++++ b/main/java/net/minecraft/server/World.java
+@@ -411,6 +411,23 @@ public abstract class World implements IBlockAccess {
+     // Antarctic start - light checks vanilla discards at partially loaded borders, replayed once the neighbors load
+     public final me.stella.antarctic.collection.PendingLightRegistry pendingLight = new me.stella.antarctic.collection.PendingLightRegistry(com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferredLightMaxEntries);
+     me.stella.antarctic.light.HotLightTracker antarcticHotLight; // Antarctic - lazy hot-region light tracker
++    it.unimi.dsi.fastutil.longs.LongOpenHashSet antarcticWaitingNeighborRelights; // Antarctic - lazy bulk hot-relight wait set
++
++    void markWaitingNeighborRelight(long chunkKey) {
++        if (this.antarcticWaitingNeighborRelights == null) {
++            this.antarcticWaitingNeighborRelights = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(8);
++        }
++        this.antarcticWaitingNeighborRelights.add(chunkKey);
++    }
++
++    void clearWaitingNeighborRelight(long chunkKey) {
++        if (this.antarcticWaitingNeighborRelights != null) {
++            this.antarcticWaitingNeighborRelights.remove(chunkKey);
++        }
++    }
++
++    void onWaitingNeighborRelightReady(long chunkKey) {
++    }
+ 
+     long getHotLightTick() {
+         return this.worldData != null ? this.worldData.getTime() : (long) MinecraftServer.currentTick;
+@@ -4321,7 +4338,8 @@ public abstract class World implements IBlockAccess {
+ 
+     /** Called after a chunk has been linked to its neighbors: queue every chunk around it whose 3x3 neighborhood is now complete. */
+     public void onChunkNeighborsLinked(Chunk chunk) {
+-        if (this.pendingLight.pendingChunks() == 0) {
++        boolean hasWaitingBulk = this.antarcticWaitingNeighborRelights != null && !this.antarcticWaitingNeighborRelights.isEmpty();
++        if (this.pendingLight.pendingChunks() == 0 && !hasWaitingBulk) {
+             return;
+         }
+ 
+@@ -4329,19 +4347,24 @@ public abstract class World implements IBlockAccess {
+             for (int dz = -1; dz <= 1; ++dz) {
+                 Chunk candidate = dx == 0 && dz == 0 ? chunk : this.getChunkIfLoaded(chunk.locX + dx, chunk.locZ + dz);
+ 
+-                if (candidate != null && this.pendingLight.hasPending(candidate.chunkKey) && candidate.areNeighborsLoaded(1)) {
+-                    // Antarctic start - T-bulk: promote large per-chunk deferred backlogs into one async bulk relight
+-                    int bulkThreshold = com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.autoRelightDeferredThreshold;
+-                    if (bulkThreshold > 0
+-                        && com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.asyncBulkRelight
+-                        && this instanceof WorldServer
+-                        && this.pendingLight.pendingCount(candidate.chunkKey) > bulkThreshold) {
+-                        this.pendingLight.clearChunk(candidate.chunkKey);
+-                        ((WorldServer) this).relightChunks(new long[]{candidate.chunkKey});
+-                    } else {
+-                        this.pendingLight.markReady(candidate.chunkKey);
++                if (candidate != null && candidate.areNeighborsLoaded(1)) {
++                    if (hasWaitingBulk && this.antarcticWaitingNeighborRelights.remove(candidate.chunkKey)) {
++                        this.onWaitingNeighborRelightReady(candidate.chunkKey);
++                    }
++                    if (this.pendingLight.hasPending(candidate.chunkKey)) {
++                        // Antarctic start - T-bulk: promote large per-chunk deferred backlogs into one async bulk relight
++                        int bulkThreshold = com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.autoRelightDeferredThreshold;
++                        if (bulkThreshold > 0
++                            && com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.asyncBulkRelight
++                            && this instanceof WorldServer
++                            && this.pendingLight.pendingCount(candidate.chunkKey) > bulkThreshold) {
++                            this.pendingLight.clearChunk(candidate.chunkKey);
++                            ((WorldServer) this).relightChunks(new long[]{candidate.chunkKey});
++                        } else {
++                            this.pendingLight.markReady(candidate.chunkKey);
++                        }
++                        // Antarctic end
+                     }
+-                    // Antarctic end
+                 }
+             }
+         }
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index 7df7885..13c7ccf 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -72,6 +72,11 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+     private final BlockPosition.MutableBlockPosition antarcticTickProbePos = new BlockPosition.MutableBlockPosition(); // Antarctic - zero-alloc tick probe
+     private final NextTickListEntry antarcticTickProbe = NextTickListEntry.createProbe(this.antarcticTickProbePos); // Antarctic
+     private RelightService relightService; // Antarctic - lazy async bulk relight service (active only when optimizations.lighting.async-bulk-relight=true)
++    private me.stella.antarctic.light.LightEngine antarcticSyncHotLightEngine; // Antarctic - lazy sync fallback for Tier-2 hot relights
++    private me.stella.antarctic.light.LightEngine.Scratch antarcticSyncHotLightScratch;
++    private it.unimi.dsi.fastutil.longs.LongArrayList antarcticHotBulkBatch;
++    private it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue antarcticPendingSyncBulkChunks;
++    private it.unimi.dsi.fastutil.longs.LongOpenHashSet antarcticPendingSyncBulkSet;
+ 
+     // CraftBukkit start
+     private static Throwable getAddToWorldStackTrace(Entity entity) {
+@@ -349,6 +354,9 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         timings.chunkTicks.stopTiming(); // Paper
+         this.methodProfiler.c("chunkMap");
+         timings.doChunkMap.startTiming(); // Spigot
++        if (com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferHotRegionLight) { // Antarctic - flush quiesced hot-region light updates before relight & flush
++            this.flushHotLightUpdates();
++        }
+         if (this.relightService != null) { // Antarctic - apply finished async relights before deferred replay & flush
+             this.relightService.tick();
+         }
+@@ -803,6 +811,182 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+             this.relightService = null;
+         }
+     }
++
++    @Override
++    void onWaitingNeighborRelightReady(long chunkKey) {
++        if (com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.asyncBulkRelight) {
++            this.relightChunks(new long[]{chunkKey});
++        } else {
++            this.enqueueSyncBulkRelight(chunkKey);
++        }
++    }
++
++    private void enqueueSyncBulkRelight(long chunkKey) {
++        if (this.antarcticPendingSyncBulkChunks == null) {
++            this.antarcticPendingSyncBulkChunks = new it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue();
++            this.antarcticPendingSyncBulkSet = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
++        }
++        if (this.antarcticPendingSyncBulkSet.add(chunkKey)) {
++            this.antarcticPendingSyncBulkChunks.enqueue(chunkKey);
++        }
++    }
++
++    int flushHotLightUpdates() {
++        boolean hasSyncQueue = this.antarcticPendingSyncBulkChunks != null && !this.antarcticPendingSyncBulkChunks.isEmpty();
++        if (this.antarcticHotLight == null && !hasSyncQueue) {
++            return 0;
++        }
++        int replayed = 0;
++        if (this.antarcticHotLight != null && !this.antarcticHotLight.isEmpty()) {
++            if (this.antarcticHotBulkBatch == null) {
++                this.antarcticHotBulkBatch = new it.unimi.dsi.fastutil.longs.LongArrayList(16);
++            } else {
++                this.antarcticHotBulkBatch.clear();
++            }
++            final boolean hasSky = this.worldProvider != null && this.worldProvider.m();
++            replayed = this.antarcticHotLight.drain(
++                    this.getHotLightTick(),
++                    com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionSettleDelayTicks,
++                    com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionMaxDeferTicks,
++                    com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.hotRegionFlushBudgetPerTick,
++                    chunkKey -> {
++                        Chunk chunk = this.getChunkIfLoaded((int) chunkKey, (int) (chunkKey >>> 32));
++                        if (chunk == null) {
++                            return me.stella.antarctic.light.HotLightTracker.Gate.GONE;
++                        }
++                        return chunk.areNeighborsLoaded(1)
++                                ? me.stella.antarctic.light.HotLightTracker.Gate.READY
++                                : me.stella.antarctic.light.HotLightTracker.Gate.UNLOADED_NEIGHBORS;
++                    },
++                    (chunkKey, localX, y, localZ) -> {
++                        int wx = ((int) chunkKey << 4) + localX;
++                        int wz = ((int) (chunkKey >>> 32) << 4) + localZ;
++                        this.w(new BlockPosition(wx, y, wz));
++                    },
++                    (chunkKey, localX, localZ, minY, maxY) -> {
++                        if (!hasSky) {
++                            return;
++                        }
++                        int cx = (int) chunkKey;
++                        int cz = (int) (chunkKey >>> 32);
++                        Chunk chunk = this.getChunkIfLoaded(cx, cz);
++                        if (chunk == null) {
++                            return;
++                        }
++                        int h = chunk.heightMap[localZ << 4 | localX] & 255;
++                        ChunkSection[] sections = chunk.getSections();
++                        int lo = Math.max(0, minY);
++                        int hi = Math.min(255, maxY);
++                        for (int y = lo; y <= hi; ++y) {
++                            ChunkSection sec = sections[y >> 4];
++                            if (sec != Chunk.a) {
++                                sec.a(localX, y & 15, localZ, y >= h ? 15 : 0);
++                            }
++                        }
++                        int wx = (cx << 4) + localX;
++                        int wz = (cz << 4) + localZ;
++                        int startY = Math.max(0, lo - 1);
++                        for (int y = startY; y <= hi; ++y) {
++                            this.c(EnumSkyBlock.SKY, new BlockPosition(wx, y, wz));
++                            this.c(EnumSkyBlock.SKY, new BlockPosition(wx - 1, y, wz));
++                            this.c(EnumSkyBlock.SKY, new BlockPosition(wx + 1, y, wz));
++                            this.c(EnumSkyBlock.SKY, new BlockPosition(wx, y, wz - 1));
++                            this.c(EnumSkyBlock.SKY, new BlockPosition(wx, y, wz + 1));
++                        }
++                    },
++                    (chunkKey, clearedHotMask, settledDirtyMask, bulkPromoted) -> {
++                        Chunk chunk = this.getChunkIfLoaded((int) chunkKey, (int) (chunkKey >>> 32));
++                        if (chunk != null) {
++                            chunk.clearHotLightSections(clearedHotMask);
++                        }
++                    },
++                    this.antarcticHotBulkBatch,
++                    (chunkKey, localX, y, localZ) -> {
++                        if (this.pendingLight != null && com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.deferLightUpdates) {
++                            if (hasSky) {
++                                this.pendingLight.add(chunkKey, me.stella.antarctic.collection.PendingLightRegistry.pack(localX, y, localZ, true));
++                            }
++                            this.pendingLight.add(chunkKey, me.stella.antarctic.collection.PendingLightRegistry.pack(localX, y, localZ, false));
++                        }
++                    },
++                    chunkKey -> {
++                        Chunk chunk = this.getChunkIfLoaded((int) chunkKey, (int) (chunkKey >>> 32));
++                        if (chunk != null) {
++                            chunk.antarcticLightPending = true;
++                        }
++                        this.markWaitingNeighborRelight(chunkKey);
++                    });
++
++            if (!this.antarcticHotBulkBatch.isEmpty()) {
++                if (com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.asyncBulkRelight) {
++                    this.relightChunks(this.antarcticHotBulkBatch.toLongArray());
++                } else {
++                    for (int i = 0; i < this.antarcticHotBulkBatch.size(); ++i) {
++                        this.enqueueSyncBulkRelight(this.antarcticHotBulkBatch.getLong(i));
++                    }
++                }
++                this.antarcticHotBulkBatch.clear();
++            }
++        }
++
++        if (this.antarcticPendingSyncBulkChunks != null && !this.antarcticPendingSyncBulkChunks.isEmpty()) {
++            if (this.antarcticSyncHotLightEngine == null) {
++                this.antarcticSyncHotLightEngine = new me.stella.antarctic.light.LightEngine();
++                this.antarcticSyncHotLightScratch = new me.stella.antarctic.light.LightEngine.Scratch();
++            }
++            it.unimi.dsi.fastutil.longs.LongArrayList allPending = new it.unimi.dsi.fastutil.longs.LongArrayList(this.antarcticPendingSyncBulkChunks.size());
++            int minCx = Integer.MAX_VALUE, maxCx = Integer.MIN_VALUE;
++            int minCz = Integer.MAX_VALUE, maxCz = Integer.MIN_VALUE;
++            while (!this.antarcticPendingSyncBulkChunks.isEmpty()) {
++                long key = this.antarcticPendingSyncBulkChunks.dequeueLong();
++                this.antarcticPendingSyncBulkSet.remove(key);
++                allPending.add(key);
++                int cx = (int) key;
++                int cz = (int) (key >>> 32);
++                if (cx < minCx) minCx = cx;
++                if (cx > maxCx) maxCx = cx;
++                if (cz < minCz) minCz = cz;
++                if (cz > maxCz) maxCz = cz;
++            }
++            long spanArea = (long) (maxCx - minCx + 1) * (long) (maxCz - minCz + 1);
++            if (spanArea <= 64L) {
++                RelightService.relightTileSync(this, allPending.toLongArray(), this.antarcticSyncHotLightEngine, this.antarcticSyncHotLightScratch, null);
++            } else {
++                it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<it.unimi.dsi.fastutil.longs.LongArrayList> byTile = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
++                for (int i = 0; i < allPending.size(); ++i) {
++                    long key = allPending.getLong(i);
++                    long tileKey = ChunkCoordIntPair.a(Math.floorDiv((int) key, 8), Math.floorDiv((int) (key >>> 32), 8));
++                    it.unimi.dsi.fastutil.longs.LongArrayList list = byTile.get(tileKey);
++                    if (list == null) {
++                        list = new it.unimi.dsi.fastutil.longs.LongArrayList(8);
++                        byTile.put(tileKey, list);
++                    }
++                    list.add(key);
++                }
++                long deadline = System.nanoTime() + com.destroystokyo.paper.config.toml.modules.optimizations.Lighting.relightApplyBudgetMs * 1_000_000L;
++                int tilesDone = 0;
++                var it = byTile.values().iterator();
++                while (it.hasNext()) {
++                    it.unimi.dsi.fastutil.longs.LongArrayList tileChunks = it.next();
++                    if (tilesDone > 0 && System.nanoTime() >= deadline) {
++                        for (int i = 0; i < tileChunks.size(); ++i) {
++                            this.enqueueSyncBulkRelight(tileChunks.getLong(i));
++                        }
++                        while (it.hasNext()) {
++                            it.unimi.dsi.fastutil.longs.LongArrayList rem = it.next();
++                            for (int i = 0; i < rem.size(); ++i) {
++                                this.enqueueSyncBulkRelight(rem.getLong(i));
++                            }
++                        }
++                        break;
++                    }
++                    RelightService.relightTileSync(this, tileChunks.toLongArray(), this.antarcticSyncHotLightEngine, this.antarcticSyncHotLightScratch, null);
++                    tilesDone++;
++                }
++            }
++        }
++        return replayed;
++    }
+     // Antarctic end
+ 
+     public boolean a(boolean flag) {
+diff --git a/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java b/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
+index f7b86dc..6e52123 100644
+--- a/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
++++ b/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
+@@ -58,6 +58,7 @@ public class HotLightChunkWorldParityTest {
+ 
+     static WorldServer buildInitializedWorld(long seed) throws Exception {
+         WorldServer world = LightPropagationParityTest.buildWorld(seed, new LightPropagationParityTest.StubProvider[1]);
++        LightPropagationParityTest.set(World.class, world, "random", new java.util.Random(seed));
+         world.worldData = new WorldData(new WorldSettings(seed, EnumGamemode.SURVIVAL, false, false, WorldType.NORMAL), "test");
+         java.lang.reflect.Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+         uf.setAccessible(true);
+diff --git a/test/java/net/minecraft/server/HotLightFlushParityTest.java b/test/java/net/minecraft/server/HotLightFlushParityTest.java
+new file mode 100644
+index 0000000..5a6d199
+--- /dev/null
++++ b/test/java/net/minecraft/server/HotLightFlushParityTest.java
+@@ -0,0 +1,225 @@
++package net.minecraft.server;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNotNull;
++import static org.junit.Assert.assertTrue;
++
++import com.destroystokyo.paper.config.toml.modules.optimizations.Lighting;
++import java.util.concurrent.TimeUnit;
++import me.stella.antarctic.light.LightChecker;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++/**
++ * Stage 3 simulation & parity tests:
++ * - Tier-1 OreGen (under-water + open-sky roof placed/broken + emitting blocks) settles to 0 LightChecker violations.
++ * - Tier-2 multi-chunk explosive-pickaxe mines settle to 0 violations under both asyncBulkRelight=true and false.
++ * - Unloaded neighbors hand off cleanly to PendingLightRegistry and converge on reload.
++ * - Neighboring chunk A settling beside still-HOT chunk B does not thrash PendingLightRegistry.
++ */
++public class HotLightFlushParityTest {
++
++    private boolean prevAsyncCatcher;
++    private WorldServer activeWorld;
++
++    @BeforeClass
++    public static void bootstrap() throws Exception {
++        LightPropagationParityTest.bootstrap();
++    }
++
++    @Before
++    public void setUp() {
++        this.prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        Lighting.deferHotRegionLight = true;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 8;
++        Lighting.hotRegionSettleDelayTicks = 10;
++        Lighting.hotRegionMaxDeferTicks = 60;
++        Lighting.hotRegionBulkRelightThreshold = 256;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++        Lighting.asyncBulkRelight = false;
++        Lighting.verifyAfterRelight = true;
++        Lighting.deferLightUpdates = true;
++    }
++
++    @After
++    public void restoreDefaults() {
++        if (this.activeWorld != null) {
++            this.activeWorld.shutdownRelightService();
++            this.activeWorld = null;
++        }
++        org.spigotmc.AsyncCatcher.enabled = this.prevAsyncCatcher;
++        Lighting.deferHotRegionLight = false;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 16;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 60;
++        Lighting.hotRegionBulkRelightThreshold = 256;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++        Lighting.asyncBulkRelight = false;
++        Lighting.verifyAfterRelight = true;
++        Lighting.deferLightUpdates = true;
++    }
++
++    private WorldServer newWorld(long seed) throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(seed);
++        this.activeWorld = world;
++        return world;
++    }
++
++    private static void advanceTime(WorldServer world, long tick) {
++        world.worldData.setTime(tick);
++    }
++
++    private static void assertAllLoadedClean(WorldServer world, int minCx, int maxCx, int minCz, int maxCz) {
++        for (int cx = minCx; cx <= maxCx; ++cx) {
++            for (int cz = minCz; cz <= maxCz; ++cz) {
++                LightChecker.Report report = RelightService.verifyChunk(world, cx, cz, LightChecker.Scope.ALL, 16);
++                assertNotNull(report);
++                assertEquals("chunk " + cx + "," + cz + " has light violations: " + report.violations(), 0, report.violations());
++            }
++        }
++    }
++
++    @Test
++    public void tier1OreGenRoofAndEmissionSettleToZeroViolations() throws Exception {
++        WorldServer world = newWorld(401L);
++        advanceTime(world, 10L);
++
++        // Under-roof/water-style OreGen churn at y=2 (below stone surface top>=4) + open-sky roof placed then half-broken + LIT_REDSTONE_ORE
++        for (int cycle = 0; cycle < 4; ++cycle) {
++            advanceTime(world, 10L + cycle * 2L);
++            for (int x = 2; x < 6; ++x) {
++                for (int z = 2; z < 6; ++z) {
++                    world.setTypeAndData(new BlockPosition(x, 2, z), Blocks.AIR.getBlockData(), 2);
++                }
++            }
++            advanceTime(world, 11L + cycle * 2L);
++            for (int x = 2; x < 6; ++x) {
++                for (int z = 2; z < 6; ++z) {
++                    IBlockData ore = ((x + z) & 1) == 0 ? Blocks.STONE.getBlockData() : Blocks.REDSTONE_ORE.getBlockData();
++                    world.setTypeAndData(new BlockPosition(x, 2, z), ore, 2);
++                }
++            }
++        }
++        // Leave one permanent cavity + LIT_REDSTONE_ORE + open-sky roof (newH > oldH) then break half (newH < oldH)
++        world.setTypeAndData(new BlockPosition(3, 2, 3), Blocks.AIR.getBlockData(), 2);
++        world.setTypeAndData(new BlockPosition(4, 2, 4), Blocks.LIT_REDSTONE_ORE.getBlockData(), 2);
++        for (int x = 1; x < 4; ++x) {
++            for (int z = 1; z < 4; ++z) {
++                world.setTypeAndData(new BlockPosition(x, 30, z), Blocks.STONE.getBlockData(), 2);
++            }
++        }
++        world.setTypeAndData(new BlockPosition(2, 30, 2), Blocks.AIR.getBlockData(), 2);
++
++        Chunk c = world.getChunkIfLoaded(0, 0);
++        assertTrue(c.isSectionHotLight(0));
++        assertTrue(world.hasPendingHotLight(c.chunkKey));
++
++        // Quiesce after settleDelayTicks (10)
++        advanceTime(world, 30L);
++        int replayed = world.flushHotLightUpdates();
++        assertTrue("expected Tier-1 cells replayed (replayed=" + replayed + ")", replayed > 0);
++        assertFalse(c.isSectionHotLight(0));
++        assertFalse(world.hasPendingHotLight(c.chunkKey));
++        assertAllLoadedClean(world, -1, 1, -1, 1);
++    }
++
++    @Test
++    public void tier2MultiChunkSyncAndAsyncSettleToZeroViolations() throws Exception {
++        for (boolean async : new boolean[]{false, true}) {
++            Lighting.asyncBulkRelight = async;
++            Lighting.hotRegionBulkRelightThreshold = 64;
++            WorldServer world = newWorld(500L + (async ? 1 : 0));
++            advanceTime(world, 5L);
++
++            // Carve a 20x4x20 explosive-pickaxe quarry spanning 4 chunks (0..1, 0..1)
++            for (int x = 6; x < 26; ++x) {
++                for (int z = 6; z < 26; ++z) {
++                    for (int y = 16; y < 20; ++y) {
++                        world.setTypeAndData(new BlockPosition(x, y, z), Blocks.STONE.getBlockData(), 2);
++                    }
++                }
++            }
++            for (int x = 8; x < 24; ++x) {
++                for (int z = 8; z < 24; ++z) {
++                    for (int y = 17; y < 19; ++y) {
++                        world.setTypeAndData(new BlockPosition(x, y, z), Blocks.AIR.getBlockData(), 2);
++                    }
++                }
++            }
++
++            advanceTime(world, 20L);
++            for (int tick = 0; tick < 20; ++tick) {
++                world.flushHotLightUpdates();
++                if (async) {
++                    RelightService service = world.getRelightService();
++                    assertNotNull(service);
++                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
++                    while (service.pendingTileCount() > 0 && System.nanoTime() < deadline) {
++                        service.tick();
++                        Thread.sleep(1);
++                    }
++                    assertEquals(0, service.pendingTileCount());
++                }
++                world.drainDeferredLight(1024);
++            }
++            assertAllLoadedClean(world, -1, 1, -1, 1);
++            world.shutdownRelightService();
++            this.activeWorld = null;
++        }
++    }
++
++    @Test
++    public void unloadedNeighborHandoffAndHotNeighborBorderGuard() throws Exception {
++        WorldServer world = newWorld(601L);
++        advanceTime(world, 10L);
++
++        // 1. Pure Tier-1 cell handoff (y=2 below heightMap) on chunk (0,0) and chunk (1,0)
++        for (int i = 0; i < 12; ++i) {
++            world.setTypeAndData(new BlockPosition(i, 2, 4), Blocks.AIR.getBlockData(), 2);
++            world.setTypeAndData(new BlockPosition(16 + i, 2, 4), Blocks.AIR.getBlockData(), 2);
++        }
++        // Keep chunk (1,0) hot at tick 18 while chunk (0,0) quiesces at tick 21
++        advanceTime(world, 18L);
++        world.setTypeAndData(new BlockPosition(16, 2, 5), Blocks.GLOWSTONE.getBlockData(), 2);
++
++        Chunk c0 = world.getChunkIfLoaded(0, 0);
++        LightPropagationParityTest.set(Chunk.class, c0, "neighbors", 0);
++        advanceTime(world, 21L);
++        world.flushHotLightUpdates();
++        assertTrue("pure Tier-1 unloaded neighbor handoff must populate pendingLight", world.pendingLight.hasPending(c0.chunkKey));
++
++        // Restore neighbors and drain pendingLight
++        LightPropagationParityTest.set(Chunk.class, c0, "neighbors", -1);
++        world.onChunkNeighborsLinked(c0);
++        world.drainDeferredLight(1024);
++        assertFalse(world.pendingLight.hasPending(c0.chunkKey));
++
++        // 2. Bulk / height-column handoff (y=20 above heightMap) on chunk (-1,0)
++        advanceTime(world, 22L);
++        for (int i = 0; i < 12; ++i) {
++            world.setTypeAndData(new BlockPosition(-16 + i, 20, 4), Blocks.STONE.getBlockData(), 2);
++        }
++        Chunk cm1 = world.getChunkIfLoaded(-1, 0);
++        LightPropagationParityTest.set(Chunk.class, cm1, "neighbors", 0);
++        advanceTime(world, 35L);
++        world.flushHotLightUpdates();
++        assertTrue("bulk/height unloaded handoff must set antarcticLightPending", cm1.antarcticLightPending);
++
++        // Restore neighbors -> onChunkNeighborsLinked schedules sync relight, flushHotLightUpdates completes it
++        LightPropagationParityTest.set(Chunk.class, cm1, "neighbors", -1);
++        world.onChunkNeighborsLinked(cm1);
++        world.flushHotLightUpdates();
++        world.drainDeferredLight(1024);
++        assertAllLoadedClean(world, -1, 1, -1, 1);
++    }
++}
