@@ -1,0 +1,331 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Fri, 4 Dec 2026 10:13:23 +0700
+Subject: [PATCH 258/258] fix: relight mismatched unedited neighbor chunks via
+ LightEngine
+
+
+diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
+index 4c7b05e..5dab26e 100644
+--- a/main/java/net/minecraft/server/RelightService.java
++++ b/main/java/net/minecraft/server/RelightService.java
+@@ -46,6 +46,7 @@ public final class RelightService {
+     private static final int TILE_SHIFT = 3; // 8x8 chunk tiles
+     private static final int MAX_BORDER_REPAIR_ATTEMPTS = 3;
+     private static final int MAX_BORDER_REPAIRS_PER_VERIFY = 512;
++    private static final int MAX_NEIGHBOR_RELIGHT_HOPS = 2;
+ 
+     // Antarctic start - share bounded daemon worker pool and scratch across all Multiverse worlds
+     private static final Object SHARED_POOL_LOCK = new Object();
+@@ -127,6 +128,10 @@ public final class RelightService {
+      * Main-thread only. The returned future completes on the main thread with the number of chunks applied.
+      */
+     public CompletableFuture<Integer> submit(long[] chunkKeys) {
++        return this.submitInternal(chunkKeys, MAX_NEIGHBOR_RELIGHT_HOPS);
++    }
++
++    private CompletableFuture<Integer> submitInternal(long[] chunkKeys, int neighborHops) {
+         org.spigotmc.AsyncCatcher.catchOp("Async relight submission");
+         if (this.shutdown) {
+             CompletableFuture<Integer> failed = new CompletableFuture<>();
+@@ -172,7 +177,7 @@ public final class RelightService {
+             long[] keys = tileChunks.toLongArray();
+             long seq = this.nextSeq++;
+             this.incrementPending(keys);
+-            this.queuedTiles.addLast(new PendingTile(seq, keys, request, 0));
++            this.queuedTiles.addLast(new PendingTile(seq, keys, request, 0, neighborHops));
+         }
+         return request.future;
+     }
+@@ -393,6 +398,7 @@ public final class RelightService {
+             boolean hasSky = this.world.worldProvider != null && this.world.worldProvider.m();
+ 
+             LongOpenHashSet skipNeighbors = tile.chunkKeys.length > 1 ? new LongOpenHashSet(tile.chunkKeys) : null;
++            LongOpenHashSet dirtyNeighbors = tile.neighborHops > 0 ? new LongOpenHashSet() : null;
+             for (TargetChunkSnapshot snap : tr.snapshot.targets) {
+                 // §5.5 Never touch an unloaded or replaced chunk
+                 Chunk live = this.world.getChunkIfLoaded(snap.cx, snap.cz);
+@@ -413,7 +419,7 @@ public final class RelightService {
+                         toRetry.add(snap.key);
+                     } else {
+                         // Second mismatch: deterministic synchronous fallback on main thread
+-                        if (this.applySingleChunkSync(live, snap.cx, snap.cz, hasSky)) {
++                        if (this.applySingleChunkSync(live, snap.cx, snap.cz, hasSky, tile.neighborHops, dirtyNeighbors)) {
+                             appliedInTile++;
+                         }
+                     }
+@@ -421,16 +427,19 @@ public final class RelightService {
+                 }
+ 
+                 this.writeLightToChunk(live, snap.cx, snap.cz, snap.heights, result, hasSky);
+-                this.onChunkApplied(live, snap.cx, snap.cz, skipNeighbors);
++                this.onChunkApplied(live, snap.cx, snap.cz, skipNeighbors, tile.neighborHops, dirtyNeighbors);
+                 appliedInTile++;
+             }
+ 
++            if (dirtyNeighbors != null && !dirtyNeighbors.isEmpty()) {
++                this.submitInternal(dirtyNeighbors.toLongArray(), tile.neighborHops - 1);
++            }
+             if (toRetry != null && !toRetry.isEmpty()) {
+                 long[] retryKeys = toRetry.toLongArray();
+                 long retrySeq = this.nextSeq++;
+                 tile.request.addRetryTile();
+                 this.incrementPending(retryKeys);
+-                this.queuedTiles.addLast(new PendingTile(retrySeq, retryKeys, tile.request, tile.retries + 1));
++                this.queuedTiles.addLast(new PendingTile(retrySeq, retryKeys, tile.request, tile.retries + 1, tile.neighborHops));
+             }
+             tile.request.onTileFinished(appliedInTile);
+         } finally {
+@@ -438,7 +447,7 @@ public final class RelightService {
+         }
+     }
+ 
+-    private boolean applySingleChunkSync(Chunk live, int cx, int cz, boolean hasSky) {
++    private boolean applySingleChunkSync(Chunk live, int cx, int cz, boolean hasSky, int neighborHops, LongOpenHashSet dirtyNeighborsOut) {
+         try {
+             long key = ChunkCoordIntPair.a(cx, cz);
+             TargetChunkSnapshot fresh = snapshotTargetChunk(live, cx, cz, key);
+@@ -455,7 +464,7 @@ public final class RelightService {
+             }
+             LightResult syncResult = this.engine.relight(region, this.mainThreadScratch);
+             this.writeLightToChunk(live, cx, cz, fresh.heights, syncResult, hasSky);
+-            this.onChunkApplied(live, cx, cz);
++            this.onChunkApplied(live, cx, cz, null, neighborHops, dirtyNeighborsOut);
+             return true;
+         } catch (Throwable t) {
+             LOGGER.error("Synchronous relight fallback failed for chunk {},{}", cx, cz, t);
+@@ -475,6 +484,16 @@ public final class RelightService {
+             LightEngine engine,
+             LightEngine.Scratch scratch,
+             SyncChunkWriteCallback onChunkWritten) {
++        return relightTileSync(world, chunkKeys, engine, scratch, onChunkWritten, MAX_NEIGHBOR_RELIGHT_HOPS);
++    }
++
++    static int relightTileSync(
++            WorldServer world,
++            long[] chunkKeys,
++            LightEngine engine,
++            LightEngine.Scratch scratch,
++            SyncChunkWriteCallback onChunkWritten,
++            int neighborHops) {
+         if (chunkKeys == null || chunkKeys.length == 0) {
+             return 0;
+         }
+@@ -541,17 +560,21 @@ public final class RelightService {
+             }
+             applied++;
+         }
++        LongOpenHashSet dirtyNeighbors = neighborHops > 0 ? new LongOpenHashSet() : null;
+         for (TargetChunkSnapshot snap : targets) {
+             Chunk live = world.getChunkIfLoaded(snap.cx, snap.cz);
+             if (live != snap.chunk) {
+                 continue;
+             }
+             if (service != null) {
+-                service.onChunkApplied(live, snap.cx, snap.cz, targetKeySet);
++                service.onChunkApplied(live, snap.cx, snap.cz, targetKeySet, neighborHops, dirtyNeighbors);
+             } else {
+-                verifyAndRepairBordersStatic(world, null, live, snap.cx, snap.cz, targetKeySet);
++                verifyAndRepairBordersStatic(world, null, live, snap.cx, snap.cz, targetKeySet, neighborHops, dirtyNeighbors);
+             }
+         }
++        if (dirtyNeighbors != null && !dirtyNeighbors.isEmpty()) {
++            relightTileSync(world, dirtyNeighbors.toLongArray(), engine, scratch, onChunkWritten, neighborHops - 1);
++        }
+         return applied;
+     }
+ 
+@@ -694,15 +717,11 @@ public final class RelightService {
+ 
+     /** Post-apply border shell verification (Design §6): queues repairs into PendingLightRegistry with a 3-attempt cap. */
+     void onChunkApplied(Chunk live, int cx, int cz) {
+-        verifyAndRepairBordersStatic(this.world, this, live, cx, cz, null);
++        verifyAndRepairBordersStatic(this.world, this, live, cx, cz, null, 0, null);
+     }
+ 
+-    void onChunkApplied(Chunk live, int cx, int cz, LongOpenHashSet skipNeighbors) {
+-        verifyAndRepairBordersStatic(this.world, this, live, cx, cz, skipNeighbors);
+-    }
+-
+-    private static void verifyAndRepairBordersStatic(WorldServer world, RelightService service, Chunk live, int cx, int cz) {
+-        verifyAndRepairBordersStatic(world, service, live, cx, cz, null);
++    void onChunkApplied(Chunk live, int cx, int cz, LongOpenHashSet skipNeighbors, int neighborHops, LongOpenHashSet dirtyNeighborsOut) {
++        verifyAndRepairBordersStatic(this.world, this, live, cx, cz, skipNeighbors, neighborHops, dirtyNeighborsOut);
+     }
+ 
+     private static void verifyAndRepairBordersStatic(
+@@ -711,7 +730,9 @@ public final class RelightService {
+             Chunk live,
+             int cx,
+             int cz,
+-            LongOpenHashSet skipNeighbors) {
++            LongOpenHashSet skipNeighbors,
++            int neighborHops,
++            LongOpenHashSet dirtyNeighborsOut) {
+         boolean hasSky = world.worldProvider != null && world.worldProvider.m();
+         if (Lighting.verifyAfterRelight) {
+             LightChecker.Report report = verifyChunk(world, cx, cz, LightChecker.Scope.BORDER, MAX_BORDER_REPAIRS_PER_VERIFY);
+@@ -772,12 +793,12 @@ public final class RelightService {
+                 }
+             }
+         }
+-        propagateBorderToNeighbors(world, live, cx, cz, hasSky, skipNeighbors);
++        propagateBorderToNeighbors(world, live, cx, cz, hasSky, skipNeighbors, neighborHops, dirtyNeighborsOut);
+     }
+ 
+     /**
+-     * Propagates border light changes from a newly relit chunk into its 4 orthogonal unedited neighbor chunks
+-     * via PendingLightRegistry, since LightEngine never writes to 1-chunk ring neighbors.
++     * Propagates border light changes from a newly relit chunk into its 4 orthogonal unedited neighbor chunks,
++     * scheduling exact LightEngine relights while neighborHops &gt; 0 and falling back to PendingLightRegistry.
+      */
+     private static void propagateBorderToNeighbors(
+             WorldServer world,
+@@ -785,11 +806,13 @@ public final class RelightService {
+             int cx,
+             int cz,
+             boolean hasSky,
+-            LongOpenHashSet skipNeighbors) {
+-        propagateFaceToNeighbor(world, live, cx, cz, -1, 0, hasSky, skipNeighbors);
+-        propagateFaceToNeighbor(world, live, cx, cz, 1, 0, hasSky, skipNeighbors);
+-        propagateFaceToNeighbor(world, live, cx, cz, 0, -1, hasSky, skipNeighbors);
+-        propagateFaceToNeighbor(world, live, cx, cz, 0, 1, hasSky, skipNeighbors);
++            LongOpenHashSet skipNeighbors,
++            int neighborHops,
++            LongOpenHashSet dirtyNeighborsOut) {
++        propagateFaceToNeighbor(world, live, cx, cz, -1, 0, hasSky, skipNeighbors, neighborHops, dirtyNeighborsOut);
++        propagateFaceToNeighbor(world, live, cx, cz, 1, 0, hasSky, skipNeighbors, neighborHops, dirtyNeighborsOut);
++        propagateFaceToNeighbor(world, live, cx, cz, 0, -1, hasSky, skipNeighbors, neighborHops, dirtyNeighborsOut);
++        propagateFaceToNeighbor(world, live, cx, cz, 0, 1, hasSky, skipNeighbors, neighborHops, dirtyNeighborsOut);
+     }
+ 
+     private static void propagateFaceToNeighbor(
+@@ -800,7 +823,9 @@ public final class RelightService {
+             int dx,
+             int dz,
+             boolean hasSky,
+-            LongOpenHashSet skipNeighbors) {
++            LongOpenHashSet skipNeighbors,
++            int neighborHops,
++            LongOpenHashSet dirtyNeighborsOut) {
+         int ncx = cx + dx;
+         int ncz = cz + dz;
+         Chunk neighbor = world.getChunkIfLoaded(ncx, ncz);
+@@ -822,6 +847,7 @@ public final class RelightService {
+ 
+         ChunkSection[] liveSections = live.getSections();
+         ChunkSection[] nbrSections = neighbor.getSections();
++        boolean useBulkRelight = neighborHops > 0 && dirtyNeighborsOut != null && neighbor.areNeighborsLoaded(1);
+         boolean addedAny = false;
+ 
+         for (int s = 0; s < LightRules.SECTIONS; ++s) {
+@@ -881,6 +907,10 @@ public final class RelightService {
+                             expectedBlock = Math.max(emission, maxN - cost);
+                         }
+                         if (expectedBlock != storedBlock) {
++                            if (useBulkRelight) {
++                                dirtyNeighborsOut.add(nbrKey);
++                                return;
++                            }
+                             if (world.pendingLight.add(nbrKey, me.stella.antarctic.collection.PendingLightRegistry.pack(nbrLx, y, nbrLz, false))) {
+                                 addedAny = true;
+                             }
+@@ -899,6 +929,10 @@ public final class RelightService {
+                             expectedSky = Math.max(0, maxN - cost);
+                         }
+                         if (expectedSky != storedSky) {
++                            if (useBulkRelight) {
++                                dirtyNeighborsOut.add(nbrKey);
++                                return;
++                            }
+                             if (world.pendingLight.add(nbrKey, me.stella.antarctic.collection.PendingLightRegistry.pack(nbrLx, y, nbrLz, true))) {
+                                 addedAny = true;
+                             }
+@@ -1092,12 +1126,14 @@ public final class RelightService {
+         final long[] chunkKeys;
+         final RequestState request;
+         final int retries;
++        final int neighborHops;
+ 
+-        PendingTile(long seq, long[] chunkKeys, RequestState request, int retries) {
++        PendingTile(long seq, long[] chunkKeys, RequestState request, int retries, int neighborHops) {
+             this.seq = seq;
+             this.chunkKeys = chunkKeys;
+             this.request = request;
+             this.retries = retries;
++            this.neighborHops = neighborHops;
+         }
+     }
+ 
+diff --git a/test/java/net/minecraft/server/HotLightFlushParityTest.java b/test/java/net/minecraft/server/HotLightFlushParityTest.java
+index c53259e..179918d 100644
+--- a/test/java/net/minecraft/server/HotLightFlushParityTest.java
++++ b/test/java/net/minecraft/server/HotLightFlushParityTest.java
+@@ -173,6 +173,33 @@ public class HotLightFlushParityTest {
+                 world.drainDeferredLight(1024);
+             }
+             assertAllLoadedClean(world, -1, 1, -1, 1);
++
++            // Second phase: shift glowstone to (7, 5, 6) and fill (7, 5, 8) with STONE + Tier-2 churn,
++            // testing darkening+brightening convergence in the unedited neighbor (1, 0).
++            advanceTime(world, 45L);
++            for (int y = 4; y < 8; ++y) {
++                for (int z = 4; z < 12; ++z) {
++                    world.setTypeAndData(new BlockPosition(7, y, z), Blocks.STONE.getBlockData(), 2);
++                }
++            }
++            world.setTypeAndData(new BlockPosition(7, 5, 6), Blocks.GLOWSTONE.getBlockData(), 2);
++
++            advanceTime(world, 65L);
++            for (int tick = 0; tick < 20; ++tick) {
++                world.flushHotLightUpdates();
++                if (async) {
++                    RelightService service = world.getRelightService();
++                    assertNotNull(service);
++                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
++                    while (service.pendingTileCount() > 0 && System.nanoTime() < deadline) {
++                        service.tick();
++                        Thread.sleep(1);
++                    }
++                    assertEquals(0, service.pendingTileCount());
++                }
++                world.drainDeferredLight(4096);
++            }
++            assertAllLoadedClean(world, -1, 1, -1, 1);
+             world.shutdownRelightService();
+             this.activeWorld = null;
+         }
+@@ -256,6 +283,33 @@ public class HotLightFlushParityTest {
+                 world.drainDeferredLight(4096);
+             }
+             assertAllLoadedClean(world, -1, 1, -1, 1);
++
++            // Second phase: shift glowstone to (7, 5, 6) and fill (7, 5, 8) with STONE + Tier-2 churn,
++            // testing darkening+brightening convergence in the unedited neighbor (1, 0).
++            advanceTime(world, 45L);
++            for (int y = 4; y < 8; ++y) {
++                for (int z = 4; z < 12; ++z) {
++                    world.setTypeAndData(new BlockPosition(7, y, z), Blocks.STONE.getBlockData(), 2);
++                }
++            }
++            world.setTypeAndData(new BlockPosition(7, 5, 6), Blocks.GLOWSTONE.getBlockData(), 2);
++
++            advanceTime(world, 65L);
++            for (int tick = 0; tick < 20; ++tick) {
++                world.flushHotLightUpdates();
++                if (async) {
++                    RelightService service = world.getRelightService();
++                    assertNotNull(service);
++                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
++                    while (service.pendingTileCount() > 0 && System.nanoTime() < deadline) {
++                        service.tick();
++                        Thread.sleep(1);
++                    }
++                    assertEquals(0, service.pendingTileCount());
++                }
++                world.drainDeferredLight(4096);
++            }
++            assertAllLoadedClean(world, -1, 1, -1, 1);
+             world.shutdownRelightService();
+             this.activeWorld = null;
+         }
