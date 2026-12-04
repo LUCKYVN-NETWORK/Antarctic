@@ -52,15 +52,16 @@ jobs:
       - name: Build server jar
         run: ./gradlew buildServerJar
 
-      - name: Build paperclip (optional; requires upstream workdir layout)
-        run: ./gradlew paperclip
-        continue-on-error: true
+      - name: Build Antarctic-Clip launcher jar
+        run: ./gradlew buildClipJar
 
       - name: Upload jar artifact
         uses: actions/upload-artifact@v7
         with:
           name: antarctic-${{ github.ref_name }}
-          path: Antarctic-Server/build/libs/Antarctic-b*.jar
+          path: |
+            Antarctic-Server/build/libs/Antarctic-b*.jar
+            Antarctic-Clip/build/libs/Antarctic-clip-b*.jar
 
       - name: Create GitHub release
         if: startsWith(github.ref, 'refs/tags/')
@@ -70,4 +71,5 @@ jobs:
           gh release create "${{ github.ref_name }}" \
             --title "Antarctic ${{ github.ref_name }}" \
             --generate-notes \
-            Antarctic-Server/build/libs/Antarctic-b*.jar
+            Antarctic-Server/build/libs/Antarctic-b*.jar \
+            Antarctic-Clip/build/libs/Antarctic-clip-b*.jar

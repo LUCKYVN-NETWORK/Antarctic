@@ -69,8 +69,14 @@ jobs:
       - name: Build runnable server jar
         run: ./gradlew buildServerJar -x test
 
+      - name: Build and verify Antarctic-Clip launcher jar
+        run: ./gradlew buildClipJar
+
       - name: API test suite
         run: ./gradlew :Antarctic-API:test
+
+      - name: Antarctic-Clip test suite
+        run: ./gradlew :Antarctic-Clip:test
 
       - name: Targeted server regression tests
         run: ./gradlew :Antarctic-Server:cleanTest :Antarctic-Server:test --tests "com.destroystokyo.paper.*" --tests "me.stella.antarctic.*" --tests "net.minecraft.server.*" --tests "org.bukkit.event.EventShortCircuitTest"
