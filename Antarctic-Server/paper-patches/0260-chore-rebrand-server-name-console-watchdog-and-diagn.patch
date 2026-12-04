@@ -1,0 +1,246 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Fri, 4 Dec 2026 13:23:10 +0700
+Subject: [PATCH 260/260] chore: rebrand server name, console, watchdog, and
+ diagnostics to Antarctic
+
+
+diff --git a/main/java/com/destroystokyo/paper/AntarcticCommand.java b/main/java/com/destroystokyo/paper/AntarcticCommand.java
+index f332597..69811a6 100644
+--- a/main/java/com/destroystokyo/paper/AntarcticCommand.java
++++ b/main/java/com/destroystokyo/paper/AntarcticCommand.java
+@@ -63,8 +63,10 @@ public class AntarcticCommand extends Command {
+             console.server.reloadCount++;
+ 
+             Command.broadcastCommandMessage(sender, ChatColor.GREEN + "Antarctic config reload complete.");
+-        } else if (args[0].equalsIgnoreCase("version")) {
++        } else if (args[0].equalsIgnoreCase("version") || args[0].equalsIgnoreCase("ver")) {
+             Command.broadcastCommandMessage(sender, "This server is running " + Bukkit.getName() + " version " + Bukkit.getVersion() + " (Implementing API version " + Bukkit.getBukkitVersion() + ")");
++        } else {
++            sender.sendMessage(ChatColor.RED + "Usage: " + usageMessage);
+         }
+ 
+         return true;
+diff --git a/main/java/com/destroystokyo/paper/Metrics.java b/main/java/com/destroystokyo/paper/Metrics.java
+index e257d6b..19a5572 100644
+--- a/main/java/com/destroystokyo/paper/Metrics.java
++++ b/main/java/com/destroystokyo/paper/Metrics.java
+@@ -578,7 +578,7 @@ public class Metrics {
+             boolean logFailedRequests = config.getBoolean("logFailedRequests", false);
+             // Only start Metrics, if it's enabled in the config
+             if (config.getBoolean("enabled", true)) {
+-                Metrics metrics = new Metrics("Paper", serverUUID, logFailedRequests, Bukkit.getLogger());
++                Metrics metrics = new Metrics("Antarctic", serverUUID, logFailedRequests, Bukkit.getLogger());
+ 
+                 metrics.addCustomChart(new Metrics.SimplePie("minecraft_version", () -> {
+                     String minecraftVersion = Bukkit.getVersion();
+@@ -588,7 +588,7 @@ public class Metrics {
+ 
+                 metrics.addCustomChart(new Metrics.SingleLineChart("players", () -> Bukkit.getOnlinePlayers().size()));
+                 metrics.addCustomChart(new Metrics.SimplePie("online_mode", () -> Bukkit.getOnlineMode() ? "online" : "offline"));
+-                metrics.addCustomChart(new Metrics.SimplePie("paper_version", () -> (Metrics.class.getPackage().getImplementationVersion() != null) ? Metrics.class.getPackage().getImplementationVersion() : "unknown"));
++                metrics.addCustomChart(new Metrics.SimplePie("antarctic_version", () -> (Metrics.class.getPackage().getImplementationVersion() != null) ? Metrics.class.getPackage().getImplementationVersion() : "unknown"));
+ 
+                 metrics.addCustomChart(new Metrics.DrilldownPie("java_version", () -> {
+                     Map<String, Map<String, Integer>> map = new HashMap<>();
+diff --git a/main/java/com/destroystokyo/paper/console/PaperConsole.java b/main/java/com/destroystokyo/paper/console/PaperConsole.java
+index 116d1b3..70774c8 100644
+--- a/main/java/com/destroystokyo/paper/console/PaperConsole.java
++++ b/main/java/com/destroystokyo/paper/console/PaperConsole.java
+@@ -17,7 +17,7 @@ public final class PaperConsole extends SimpleTerminalConsole {
+     @Override
+     protected LineReader buildReader(LineReaderBuilder builder) {
+         return super.buildReader(builder
+-                .appName("Paper")
++                .appName("Antarctic")
+                 .completer(new ConsoleCommandCompleter(this.server))
+         );
+     }
+diff --git a/main/java/net/minecraft/server/ChunkRegionLoader.java b/main/java/net/minecraft/server/ChunkRegionLoader.java
+index 3e8bef6..49600b7 100644
+--- a/main/java/net/minecraft/server/ChunkRegionLoader.java
++++ b/main/java/net/minecraft/server/ChunkRegionLoader.java
+@@ -461,7 +461,7 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
+                 Entity entity = (Entity) iterator.next();
+                 // Paper start
+                 if ((int)Math.floor(entity.locX) >> 4 != chunk.locX || (int)Math.floor(entity.locZ) >> 4 != chunk.locZ) {
+-                    LogManager.getLogger().warn(entity + " is not in this chunk, skipping save. This a bug fix to a vanilla bug. Do not report this to PaperMC please.");
++                    LogManager.getLogger().warn(entity + " is not in this chunk, skipping save. This a bug fix to a vanilla bug. Do not report this to Antarctic please.");
+                     toUpdate.add(entity);
+                     continue;
+                 }
+diff --git a/main/java/net/minecraft/server/MCUtil.java b/main/java/net/minecraft/server/MCUtil.java
+index 4539b56..3bb7fce 100644
+--- a/main/java/net/minecraft/server/MCUtil.java
++++ b/main/java/net/minecraft/server/MCUtil.java
+@@ -19,7 +19,7 @@ import java.util.function.Supplier;
+ import java.util.regex.Pattern;
+ 
+ public final class MCUtil {
+-    private static final Executor asyncExecutor = Executors.newSingleThreadExecutor(new ThreadFactoryBuilder().setNameFormat("Paper Async Task Handler Thread - %1$d").build());
++    private static final Executor asyncExecutor = Executors.newSingleThreadExecutor(new ThreadFactoryBuilder().setNameFormat("Antarctic Async Task Handler Thread - %1$d").build());
+ 
+     private MCUtil() {}
+ 
+diff --git a/main/java/net/minecraft/server/RegionFileCache.java b/main/java/net/minecraft/server/RegionFileCache.java
+index 3a17a20..2e89479 100644
+--- a/main/java/net/minecraft/server/RegionFileCache.java
++++ b/main/java/net/minecraft/server/RegionFileCache.java
+@@ -127,7 +127,7 @@ public class RegionFileCache {
+         // Antarctic end
+     }
+     private static void printOversizedLog(String msg, File file, int x, int z) {
+-        org.apache.logging.log4j.LogManager.getLogger().fatal(msg + " (" + file.toString().replaceAll(".+[\\\\/]", "") + " - " + x + "," + z + ") Go clean it up to remove this message. /minecraft:tp " + (x<<4)+" 128 "+(z<<4) + " - DO NOT REPORT THIS TO PAPER - You may ask for help on Discord, but do not file an issue. These error messages can not be removed.");
++        org.apache.logging.log4j.LogManager.getLogger().fatal(msg + " (" + file.toString().replaceAll(".+[\\\\/]", "") + " - " + x + "," + z + ") Go clean it up to remove this message. /minecraft:tp " + (x<<4)+" 128 "+(z<<4) + " - DO NOT REPORT THIS TO ANTARCTIC - You may ask for help on Discord, but do not file an issue. These error messages can not be removed.");
+     }
+ 
+     private static final int DEFAULT_SIZE_THRESHOLD = 1024 * 8;
+diff --git a/main/java/org/bukkit/craftbukkit/CraftServer.java b/main/java/org/bukkit/craftbukkit/CraftServer.java
+index 1038b43..c081694 100644
+--- a/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -143,7 +143,7 @@ import javax.annotation.Nonnull; // Paper
+ 
+ 
+ public final class CraftServer implements Server {
+-    private final String serverName = "Paper";
++    private final String serverName = com.destroystokyo.paper.Antarctic.NAME;
+     private final String serverVersion;
+     private final String bukkitVersion = Versioning.getBukkitVersion();
+     private final Logger logger = Logger.getLogger("Minecraft");
+diff --git a/main/java/org/bukkit/craftbukkit/Main.java b/main/java/org/bukkit/craftbukkit/Main.java
+index e76df95..f03d814 100644
+--- a/main/java/org/bukkit/craftbukkit/Main.java
++++ b/main/java/org/bukkit/craftbukkit/Main.java
+@@ -220,7 +220,7 @@ public class Main {
+                     if (buildDate.before(deadline.getTime())) {
+                         // Paper start - This is some stupid bullshit
+                         System.err.println("*** Warning, you've not updated in a while! ***");
+-                        System.err.println("*** Please download a new build as per instructions from https://paperci.emc.gs/ ***"); // Paper
++                        System.err.println("*** Please download a new build as per instructions from https://github.com/LUCKYVN-NETWORK/Antarctic/releases ***"); // Paper
+                         //System.err.println("*** Server will start in 15 seconds ***");
+                         //Thread.sleep(TimeUnit.SECONDS.toMillis(15));
+                         // Paper End
+diff --git a/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java b/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+index 223afc7..5ff8a2c 100644
+--- a/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
++++ b/main/java/org/bukkit/craftbukkit/scheduler/CraftScheduler.java
+@@ -441,7 +441,7 @@ public class CraftScheduler implements BukkitScheduler {
+                 parsePending();
+             } else {
+                 //debugTail = debugTail.setNext(new CraftAsyncDebugger(currentTick + RECENT_TICKS, task.getOwner(), task.getTaskClass())); // Paper
+-                task.getOwner().getLogger().log(Level.SEVERE, "Unexpected Async Task in the Sync Scheduler. Report this to Paper"); // Paper
++                task.getOwner().getLogger().log(Level.SEVERE, "Unexpected Async Task in the Sync Scheduler. Report this to Antarctic"); // Paper
+                 // We don't need to parse pending
+                 // (async tasks must live with race-conditions if they attempt to cancel between these few lines of code)
+             }
+diff --git a/main/java/org/spigotmc/WatchdogThread.java b/main/java/org/spigotmc/WatchdogThread.java
+index 93dc698..d0b55a1 100644
+--- a/main/java/org/spigotmc/WatchdogThread.java
++++ b/main/java/org/spigotmc/WatchdogThread.java
+@@ -24,7 +24,7 @@ public class WatchdogThread extends Thread
+ 
+     private WatchdogThread(long timeoutTime, boolean restart)
+     {
+-        super( "Paper Watchdog Thread" );
++        super( "Antarctic Watchdog Thread" );
+         this.timeoutTime = timeoutTime;
+         this.restart = restart;
+         earlyWarningEvery = Math.min(PaperConfig.watchdogPrintEarlyWarningEvery, timeoutTime); // Paper
+@@ -73,9 +73,9 @@ public class WatchdogThread extends Thread
+                 if ( isLongTimeout )
+                 {
+                 log.log( Level.SEVERE, "The server has stopped responding!" );
+-                log.log( Level.SEVERE, "Please report this to https://github.com/PaperMC/Paper/issues" );
++                log.log( Level.SEVERE, "Please report this to https://github.com/LUCKYVN-NETWORK/Antarctic/issues" );
+                 log.log( Level.SEVERE, "Be sure to include ALL relevant console errors and Minecraft crash reports" );
+-                log.log( Level.SEVERE, "Paper version: " + Bukkit.getServer().getVersion() );
++                log.log( Level.SEVERE, "Antarctic version: " + Bukkit.getServer().getVersion() );
+                 //
+                 if(net.minecraft.server.World.haveWeSilencedAPhysicsCrash)
+                 {
+@@ -98,12 +98,12 @@ public class WatchdogThread extends Thread
+                 // Paper end
+                 } else
+                 {
+-                    log.log(Level.SEVERE, "--- DO NOT REPORT THIS TO PAPER - THIS IS NOT A BUG OR A CRASH ---");
++                    log.log(Level.SEVERE, "--- DO NOT REPORT THIS TO ANTARCTIC - THIS IS NOT A BUG OR A CRASH ---");
+                     log.log(Level.SEVERE, "The server has not responded for " + (currentTime - lastTick) / 1000 + " seconds! Creating thread dump");
+                 }
+                 // Paper end - Different message for short timeout
+                 log.log( Level.SEVERE, "------------------------------" );
+-                log.log( Level.SEVERE, "Server thread dump (Look for plugins here before reporting to Paper!):" );
++                log.log( Level.SEVERE, "Server thread dump (Look for plugins here before reporting to Antarctic!):" );
+                 dumpThread( ManagementFactory.getThreadMXBean().getThreadInfo( MinecraftServer.getServer().primaryThread.getId(), Integer.MAX_VALUE ), log );
+                 log.log( Level.SEVERE, "------------------------------" );
+                 //
+@@ -117,7 +117,7 @@ public class WatchdogThread extends Thread
+                     dumpThread( thread, log );
+                 }
+                 } else {
+-                    log.log(Level.SEVERE, "--- DO NOT REPORT THIS TO PAPER - THIS IS NOT A BUG OR A CRASH ---");
++                    log.log(Level.SEVERE, "--- DO NOT REPORT THIS TO ANTARCTIC - THIS IS NOT A BUG OR A CRASH ---");
+                 }
+ 
+ 
+diff --git a/test/java/com/destroystokyo/paper/AntarcticBrandingTest.java b/test/java/com/destroystokyo/paper/AntarcticBrandingTest.java
+new file mode 100644
+index 0000000..563ed6f
+--- /dev/null
++++ b/test/java/com/destroystokyo/paper/AntarcticBrandingTest.java
+@@ -0,0 +1,55 @@
++package com.destroystokyo.paper;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertTrue;
++
++import java.lang.reflect.Constructor;
++import java.lang.reflect.Proxy;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++import org.bukkit.ChatColor;
++import org.bukkit.command.CommandSender;
++import org.junit.Test;
++import org.spigotmc.WatchdogThread;
++
++public class AntarcticBrandingTest {
++
++    @Test
++    public void antarcticCommandMetadataTabCompleteAndUnknownUsage() {
++        AntarcticCommand cmd = new AntarcticCommand();
++        assertEquals("antarctic", cmd.getName());
++        assertEquals("Antarctic related commands", cmd.getDescription());
++        assertEquals("/antarctic [reload | version]", cmd.getUsage());
++        assertEquals(Arrays.asList("reload", "version"), cmd.tabComplete(null, "antarctic", new String[]{""}, null));
++        assertEquals(Arrays.asList("version"), cmd.tabComplete(null, "antarctic", new String[]{"ver"}, null));
++
++        List<String> messages = new ArrayList<>();
++        CommandSender sender = (CommandSender) Proxy.newProxyInstance(
++            CommandSender.class.getClassLoader(),
++            new Class<?>[]{CommandSender.class},
++            (proxy, method, args) -> {
++                if ("hasPermission".equals(method.getName())) {
++                    return true;
++                }
++                if ("sendMessage".equals(method.getName()) && args != null && args.length == 1 && args[0] instanceof String) {
++                    messages.add((String) args[0]);
++                    return null;
++                }
++                return null;
++            }
++        );
++
++        assertTrue(cmd.execute(sender, "antarctic", new String[]{"unknown"}));
++        assertEquals(1, messages.size());
++        assertEquals(ChatColor.RED + "Usage: /antarctic [reload | version]", messages.get(0));
++    }
++
++    @Test
++    public void watchdogThreadUsesAntarcticName() throws Exception {
++        Constructor<WatchdogThread> ctor = WatchdogThread.class.getDeclaredConstructor(long.class, boolean.class);
++        ctor.setAccessible(true);
++        WatchdogThread thread = ctor.newInstance(60_000L, false);
++        assertEquals("Antarctic Watchdog Thread", thread.getName());
++    }
++}
