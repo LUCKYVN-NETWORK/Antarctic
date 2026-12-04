@@ -1,0 +1,447 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Fri, 4 Dec 2026 09:49:23 +0700
+Subject: [PATCH 257/257] fix: propagate relight border changes into unedited
+ neighbor chunks
+
+
+diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
+index bf57315..4c7b05e 100644
+--- a/main/java/net/minecraft/server/RelightService.java
++++ b/main/java/net/minecraft/server/RelightService.java
+@@ -392,6 +392,7 @@ public final class RelightService {
+             LongArrayList toRetry = null;
+             boolean hasSky = this.world.worldProvider != null && this.world.worldProvider.m();
+ 
++            LongOpenHashSet skipNeighbors = tile.chunkKeys.length > 1 ? new LongOpenHashSet(tile.chunkKeys) : null;
+             for (TargetChunkSnapshot snap : tr.snapshot.targets) {
+                 // §5.5 Never touch an unloaded or replaced chunk
+                 Chunk live = this.world.getChunkIfLoaded(snap.cx, snap.cz);
+@@ -420,7 +421,7 @@ public final class RelightService {
+                 }
+ 
+                 this.writeLightToChunk(live, snap.cx, snap.cz, snap.heights, result, hasSky);
+-                this.onChunkApplied(live, snap.cx, snap.cz);
++                this.onChunkApplied(live, snap.cx, snap.cz, skipNeighbors);
+                 appliedInTile++;
+             }
+ 
+@@ -546,9 +547,9 @@ public final class RelightService {
+                 continue;
+             }
+             if (service != null) {
+-                service.onChunkApplied(live, snap.cx, snap.cz);
++                service.onChunkApplied(live, snap.cx, snap.cz, targetKeySet);
+             } else {
+-                verifyAndRepairBordersStatic(world, null, live, snap.cx, snap.cz);
++                verifyAndRepairBordersStatic(world, null, live, snap.cx, snap.cz, targetKeySet);
+             }
+         }
+         return applied;
+@@ -693,69 +694,315 @@ public final class RelightService {
+ 
+     /** Post-apply border shell verification (Design §6): queues repairs into PendingLightRegistry with a 3-attempt cap. */
+     void onChunkApplied(Chunk live, int cx, int cz) {
+-        verifyAndRepairBordersStatic(this.world, this, live, cx, cz);
++        verifyAndRepairBordersStatic(this.world, this, live, cx, cz, null);
++    }
++
++    void onChunkApplied(Chunk live, int cx, int cz, LongOpenHashSet skipNeighbors) {
++        verifyAndRepairBordersStatic(this.world, this, live, cx, cz, skipNeighbors);
+     }
+ 
+     private static void verifyAndRepairBordersStatic(WorldServer world, RelightService service, Chunk live, int cx, int cz) {
+-        if (!Lighting.verifyAfterRelight) {
++        verifyAndRepairBordersStatic(world, service, live, cx, cz, null);
++    }
++
++    private static void verifyAndRepairBordersStatic(
++            WorldServer world,
++            RelightService service,
++            Chunk live,
++            int cx,
++            int cz,
++            LongOpenHashSet skipNeighbors) {
++        boolean hasSky = world.worldProvider != null && world.worldProvider.m();
++        if (Lighting.verifyAfterRelight) {
++            LightChecker.Report report = verifyChunk(world, cx, cz, LightChecker.Scope.BORDER, MAX_BORDER_REPAIRS_PER_VERIFY);
++            if (report != null) {
++                if (report.consistent()) {
++                    if (service != null) {
++                        service.nonConvergedAttempts.remove(live.chunkKey);
++                    }
++                } else {
++                    me.stella.antarctic.light.HotLightTracker tracker = world.getHotLightTrackerIfPresent();
++                    boolean westHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx - 1, cz));
++                    boolean eastHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx + 1, cz));
++                    boolean northHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx, cz - 1));
++                    boolean southHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx, cz + 1));
++
++                    int[] positions = report.positions();
++                    int nonHotCount = 0;
++                    for (int packed : positions) {
++                        int lx = me.stella.antarctic.collection.PendingLightRegistry.unpackX(packed);
++                        int lz = me.stella.antarctic.collection.PendingLightRegistry.unpackZ(packed);
++                        if ((lx == 0 && westHot) || (lx == 15 && eastHot) || (lz == 0 && northHot) || (lz == 15 && southHot)) {
++                            continue;
++                        }
++                        nonHotCount++;
++                    }
++                    if (nonHotCount > 0) {
++                        boolean allowRepair = true;
++                        if (service != null) {
++                            int attempts = service.nonConvergedAttempts.addTo(live.chunkKey, 1) + 1;
++                            if (attempts > MAX_BORDER_REPAIR_ATTEMPTS) {
++                                if (attempts == MAX_BORDER_REPAIR_ATTEMPTS + 1) {
++                                    LOGGER.warn("Light border verification for chunk {},{} did not converge after {} attempts ({} inconsistent border cells); pausing automatic repair until next trigger",
++                                        cx, cz, MAX_BORDER_REPAIR_ATTEMPTS, nonHotCount);
++                                }
++                                allowRepair = false;
++                            }
++                        }
++                        if (allowRepair) {
++                            boolean addedAny = false;
++                            for (int packed : positions) {
++                                int lx = me.stella.antarctic.collection.PendingLightRegistry.unpackX(packed);
++                                int lz = me.stella.antarctic.collection.PendingLightRegistry.unpackZ(packed);
++                                if ((lx == 0 && westHot) || (lx == 15 && eastHot) || (lz == 0 && northHot) || (lz == 15 && southHot)) {
++                                    continue;
++                                }
++                                if (world.pendingLight.add(live.chunkKey, packed)) {
++                                    addedAny = true;
++                                }
++                            }
++                            if (addedAny) {
++                                live.antarcticLightPending = true;
++                                if (live.areNeighborsLoaded(1)) {
++                                    world.pendingLight.markReady(live.chunkKey);
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++        propagateBorderToNeighbors(world, live, cx, cz, hasSky, skipNeighbors);
++    }
++
++    /**
++     * Propagates border light changes from a newly relit chunk into its 4 orthogonal unedited neighbor chunks
++     * via PendingLightRegistry, since LightEngine never writes to 1-chunk ring neighbors.
++     */
++    private static void propagateBorderToNeighbors(
++            WorldServer world,
++            Chunk live,
++            int cx,
++            int cz,
++            boolean hasSky,
++            LongOpenHashSet skipNeighbors) {
++        propagateFaceToNeighbor(world, live, cx, cz, -1, 0, hasSky, skipNeighbors);
++        propagateFaceToNeighbor(world, live, cx, cz, 1, 0, hasSky, skipNeighbors);
++        propagateFaceToNeighbor(world, live, cx, cz, 0, -1, hasSky, skipNeighbors);
++        propagateFaceToNeighbor(world, live, cx, cz, 0, 1, hasSky, skipNeighbors);
++    }
++
++    private static void propagateFaceToNeighbor(
++            WorldServer world,
++            Chunk live,
++            int cx,
++            int cz,
++            int dx,
++            int dz,
++            boolean hasSky,
++            LongOpenHashSet skipNeighbors) {
++        int ncx = cx + dx;
++        int ncz = cz + dz;
++        Chunk neighbor = world.getChunkIfLoaded(ncx, ncz);
++        if (neighbor == null) {
+             return;
+         }
+-        LightChecker.Report report = verifyChunk(world, cx, cz, LightChecker.Scope.BORDER, MAX_BORDER_REPAIRS_PER_VERIFY);
+-        if (report == null) {
++        long nbrKey = neighbor.chunkKey;
++        if (skipNeighbors != null && skipNeighbors.contains(nbrKey)) {
+             return;
+         }
+-        if (report.consistent()) {
+-            if (service != null) {
+-                service.nonConvergedAttempts.remove(live.chunkKey);
+-            }
++        if (world.isChunkHotLight(nbrKey)) {
+             return;
+         }
+-        me.stella.antarctic.light.HotLightTracker tracker = world.getHotLightTrackerIfPresent();
+-        boolean westHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx - 1, cz));
+-        boolean eastHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx + 1, cz));
+-        boolean northHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx, cz - 1));
+-        boolean southHot = tracker != null && tracker.isChunkHot(ChunkCoordIntPair.a(cx, cz + 1));
+-
+-        int[] positions = report.positions();
+-        int nonHotCount = 0;
+-        for (int packed : positions) {
+-            int lx = me.stella.antarctic.collection.PendingLightRegistry.unpackX(packed);
+-            int lz = me.stella.antarctic.collection.PendingLightRegistry.unpackZ(packed);
+-            if ((lx == 0 && westHot) || (lx == 15 && eastHot) || (lz == 0 && northHot) || (lz == 15 && southHot)) {
+-                continue;
++
++        // Far neighbor on the opposite side of the checked cell, plus perpendicular corner chunks
++        Chunk farNeighbor = world.getChunkIfLoaded(ncx + dx, ncz + dz);
++        Chunk perpNeg = dx != 0 ? world.getChunkIfLoaded(ncx, ncz - 1) : world.getChunkIfLoaded(ncx - 1, ncz);
++        Chunk perpPos = dx != 0 ? world.getChunkIfLoaded(ncx, ncz + 1) : world.getChunkIfLoaded(ncx + 1, ncz);
++
++        ChunkSection[] liveSections = live.getSections();
++        ChunkSection[] nbrSections = neighbor.getSections();
++        boolean addedAny = false;
++
++        for (int s = 0; s < LightRules.SECTIONS; ++s) {
++            ChunkSection liveSec = liveSections[s];
++            ChunkSection nbrSec = nbrSections[s];
++            int baseY = s << 4;
++            if (liveSec == Chunk.a && nbrSec == Chunk.a) {
++                boolean anyUnderSky = false;
++                for (int i = 0; i < 16; ++i) {
++                    int liveLx = dx == -1 ? 0 : (dx == 1 ? 15 : i);
++                    int liveLz = dz == -1 ? 0 : (dz == 1 ? 15 : i);
++                    int nbrLx = dx == -1 ? 15 : (dx == 1 ? 0 : i);
++                    int nbrLz = dz == -1 ? 15 : (dz == 1 ? 0 : i);
++                    if (live.b(liveLx, liveLz) > baseY || neighbor.b(nbrLx, nbrLz) > baseY) {
++                        anyUnderSky = true;
++                        break;
++                    }
++                }
++                if (!anyUnderSky) {
++                    continue;
++                }
++            }
++
++            for (int i = 0; i < 16; ++i) {
++                int liveLx = dx == -1 ? 0 : (dx == 1 ? 15 : i);
++                int liveLz = dz == -1 ? 0 : (dz == 1 ? 15 : i);
++                int nbrLx = dx == -1 ? 15 : (dx == 1 ? 0 : i);
++                int nbrLz = dz == -1 ? 15 : (dz == 1 ? 0 : i);
++                int nbrHeight = neighbor.b(nbrLx, nbrLz);
++
++                for (int ly = 0; ly < 16; ++ly) {
++                    int y = baseY + ly;
++                    int liveBlock = getSectionLight(liveSec, false, liveLx, ly, liveLz);
++                    int storedBlock = getSectionLight(nbrSec, false, nbrLx, ly, nbrLz);
++                    int liveSky = hasSky ? getSectionLight(liveSec, true, liveLx, ly, liveLz) : 0;
++                    int storedSky = hasSky ? getSectionLight(nbrSec, true, nbrLx, ly, nbrLz) : 0;
++
++                    boolean checkBlock = liveBlock > 1 || storedBlock > 0;
++                    boolean checkSky = hasSky && !((liveSky == LightRules.MAX_LIGHT && storedSky == LightRules.MAX_LIGHT && y >= nbrHeight)
++                            || (liveSky <= 1 && storedSky == 0 && y < nbrHeight));
++                    if (!checkBlock && !checkSky) {
++                        continue;
++                    }
++
++                    IBlockData nbrData = nbrSec != Chunk.a ? nbrSec.getType(nbrLx, ly, nbrLz) : Blocks.AIR.getBlockData();
++                    byte packedCell = LightRules.pack(nbrData.c(), nbrData.d());
++                    int cost = LightRules.cost(packedCell);
++                    int emission = LightRules.emission(packedCell);
++
++                    // Block light check on neighbor's border cell (nbrLx, y, nbrLz)
++                    if (checkBlock) {
++                        int expectedBlock;
++                        if (cost >= LightRules.BLOCKED) {
++                            expectedBlock = 0;
++                        } else {
++                            int maxN = maxNeighborLight(neighbor, live, farNeighbor, perpNeg, perpPos, nbrLx, y, nbrLz, dx, dz, false);
++                            expectedBlock = Math.max(emission, maxN - cost);
++                        }
++                        if (expectedBlock != storedBlock) {
++                            if (world.pendingLight.add(nbrKey, me.stella.antarctic.collection.PendingLightRegistry.pack(nbrLx, y, nbrLz, false))) {
++                                addedAny = true;
++                            }
++                        }
++                    }
++
++                    // Sky light check on neighbor's border cell (nbrLx, y, nbrLz)
++                    if (checkSky) {
++                        int expectedSky;
++                        if (y >= nbrHeight) {
++                            expectedSky = LightRules.MAX_LIGHT;
++                        } else if (cost >= LightRules.BLOCKED) {
++                            expectedSky = 0;
++                        } else {
++                            int maxN = maxNeighborLight(neighbor, live, farNeighbor, perpNeg, perpPos, nbrLx, y, nbrLz, dx, dz, true);
++                            expectedSky = Math.max(0, maxN - cost);
++                        }
++                        if (expectedSky != storedSky) {
++                            if (world.pendingLight.add(nbrKey, me.stella.antarctic.collection.PendingLightRegistry.pack(nbrLx, y, nbrLz, true))) {
++                                addedAny = true;
++                            }
++                        }
++                    }
++                }
+             }
+-            nonHotCount++;
+         }
+-        if (nonHotCount == 0) {
+-            return;
++
++        if (addedAny) {
++            neighbor.antarcticLightPending = true;
++            if (neighbor.areNeighborsLoaded(1)) {
++                world.pendingLight.markReady(nbrKey);
++            }
+         }
+-        if (service != null) {
+-            int attempts = service.nonConvergedAttempts.addTo(live.chunkKey, 1) + 1;
+-            if (attempts > MAX_BORDER_REPAIR_ATTEMPTS) {
+-                if (attempts == MAX_BORDER_REPAIR_ATTEMPTS + 1) {
+-                    LOGGER.warn("Light border verification for chunk {},{} did not converge after {} attempts ({} inconsistent border cells); pausing automatic repair until next trigger",
+-                        cx, cz, MAX_BORDER_REPAIR_ATTEMPTS, nonHotCount);
+-                }
+-                return;
++    }
++
++    private static int maxNeighborLight(
++            Chunk neighbor,
++            Chunk live,
++            Chunk farNeighbor,
++            Chunk perpNeg,
++            Chunk perpPos,
++            int lx,
++            int y,
++            int lz,
++            int dx,
++            int dz,
++            boolean sky) {
++        int max = 0;
++        // Up / Down
++        if (y + 1 <= 255) {
++            int v = getChunkLight(neighbor, sky, lx, y + 1, lz);
++            if (v > max) max = v;
++        } else if (sky) {
++            return LightRules.MAX_LIGHT;
++        }
++        if (y - 1 >= 0) {
++            int v = getChunkLight(neighbor, sky, lx, y - 1, lz);
++            if (v > max) max = v;
++        }
++        // X-axis neighbors
++        int wx = lx - 1;
++        if (wx >= 0) {
++            int v = getChunkLight(neighbor, sky, wx, y, lz);
++            if (v > max) max = v;
++        } else {
++            Chunk src = dx == 1 ? live : (dx == -1 ? farNeighbor : perpNeg);
++            if (src != null) {
++                int v = getChunkLight(src, sky, 15, y, lz);
++                if (v > max) max = v;
+             }
+         }
+-        boolean addedAny = false;
+-        for (int packed : positions) {
+-            int lx = me.stella.antarctic.collection.PendingLightRegistry.unpackX(packed);
+-            int lz = me.stella.antarctic.collection.PendingLightRegistry.unpackZ(packed);
+-            if ((lx == 0 && westHot) || (lx == 15 && eastHot) || (lz == 0 && northHot) || (lz == 15 && southHot)) {
+-                continue;
++        int ex = lx + 1;
++        if (ex <= 15) {
++            int v = getChunkLight(neighbor, sky, ex, y, lz);
++            if (v > max) max = v;
++        } else {
++            Chunk src = dx == -1 ? live : (dx == 1 ? farNeighbor : perpPos);
++            if (src != null) {
++                int v = getChunkLight(src, sky, 0, y, lz);
++                if (v > max) max = v;
+             }
+-            if (world.pendingLight.add(live.chunkKey, packed)) {
+-                addedAny = true;
++        }
++        // Z-axis neighbors
++        int nz = lz - 1;
++        if (nz >= 0) {
++            int v = getChunkLight(neighbor, sky, lx, y, nz);
++            if (v > max) max = v;
++        } else {
++            Chunk src = dz == 1 ? live : (dz == -1 ? farNeighbor : perpNeg);
++            if (src != null) {
++                int v = getChunkLight(src, sky, lx, y, 15);
++                if (v > max) max = v;
+             }
+         }
+-        if (addedAny) {
+-            live.antarcticLightPending = true;
+-            if (live.areNeighborsLoaded(1)) {
+-                world.pendingLight.markReady(live.chunkKey);
++        int sz = lz + 1;
++        if (sz <= 15) {
++            int v = getChunkLight(neighbor, sky, lx, y, sz);
++            if (v > max) max = v;
++        } else {
++            Chunk src = dz == -1 ? live : (dz == 1 ? farNeighbor : perpPos);
++            if (src != null) {
++                int v = getChunkLight(src, sky, lx, y, 0);
++                if (v > max) max = v;
+             }
+         }
++        return max;
++    }
++
++    private static int getChunkLight(Chunk chunk, boolean sky, int lx, int y, int lz) {
++        ChunkSection sec = chunk.getSections()[y >> 4];
++        return getSectionLight(sec, sky, lx, y & 15, lz);
++    }
++
++    private static int getSectionLight(ChunkSection sec, boolean sky, int lx, int ly, int lz) {
++        if (sec == Chunk.a) {
++            return sky ? LightRules.MAX_LIGHT : 0;
++        }
++        NibbleArray arr = sky ? sec.getSkyLightArray() : sec.getEmittedLightArray();
++        if (arr == null) {
++            return sky ? LightRules.MAX_LIGHT : 0;
++        }
++        return arr.a(lx, ly, lz);
+     }
+ 
+     public void onChunkUnload(long chunkKey) {
+diff --git a/test/java/net/minecraft/server/HotLightFlushParityTest.java b/test/java/net/minecraft/server/HotLightFlushParityTest.java
+index 5a6d199..c53259e 100644
+--- a/test/java/net/minecraft/server/HotLightFlushParityTest.java
++++ b/test/java/net/minecraft/server/HotLightFlushParityTest.java
+@@ -222,4 +222,42 @@ public class HotLightFlushParityTest {
+         world.drainDeferredLight(1024);
+         assertAllLoadedClean(world, -1, 1, -1, 1);
+     }
++
++    @Test
++    public void tier2GlowstoneNearChunkEdgeSpillsIntoUneditedNeighborWithZeroViolations() throws Exception {
++        for (boolean async : new boolean[] {false, true}) {
++            Lighting.asyncBulkRelight = async;
++            Lighting.hotRegionBulkRelightThreshold = 32;
++            WorldServer world = newWorld(700L + (async ? 1 : 0));
++            advanceTime(world, 5L);
++
++            // Only edit chunk (0, 0); keep neighbor (1, 0) completely unedited.
++            // Place GLOWSTONE at lx=7 (within 14 blocks of x=16 in chunk (1,0)) + enough churn for Tier 2.
++            for (int y = 4; y < 8; ++y) {
++                for (int z = 4; z < 12; ++z) {
++                    world.setTypeAndData(new BlockPosition(7, y, z), Blocks.STONE.getBlockData(), 2);
++                }
++            }
++            world.setTypeAndData(new BlockPosition(7, 5, 8), Blocks.GLOWSTONE.getBlockData(), 2);
++
++            advanceTime(world, 20L);
++            for (int tick = 0; tick < 20; ++tick) {
++                world.flushHotLightUpdates();
++                if (async) {
++                    RelightService service = world.getRelightService();
++                    assertNotNull(service);
++                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
++                    while (service.pendingTileCount() > 0 && System.nanoTime() < deadline) {
++                        service.tick();
++                        Thread.sleep(1);
++                    }
++                    assertEquals(0, service.pendingTileCount());
++                }
++                world.drainDeferredLight(4096);
++            }
++            assertAllLoadedClean(world, -1, 1, -1, 1);
++            world.shutdownRelightService();
++            this.activeWorld = null;
++        }
++    }
+ }
