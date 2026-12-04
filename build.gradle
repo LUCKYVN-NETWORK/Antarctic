@@ -30,7 +30,7 @@ subprojects {
     }
     tasks.named('compileJava') {
         doFirst {
-            if (!rootProject.file('Antarctic-Server/libs/minecraft-server-1.12.2-mapped.jar').exists()) {
+            if (project.name != 'Antarctic-Clip' && !rootProject.file('Antarctic-Server/libs/minecraft-server-1.12.2-mapped.jar').exists()) {
                 throw new GradleException('Run setupSources before building.')
             }
         }
@@ -68,6 +68,12 @@ tasks.register('buildServerJar') {
     group = 'build'
     description = 'Builds the complete runnable Antarctic server JAR archive.'
     dependsOn ':Antarctic-Server:serverJar'
+}
+
+tasks.register('buildClipJar') {
+    group = 'build'
+    description = 'Builds the Mojang-clean Antarctic-Clip binary-patch launcher JAR.'
+    dependsOn ':Antarctic-Clip:clipJar'
 }
 
 tasks.register('paperclip', Exec) {

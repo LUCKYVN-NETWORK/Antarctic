@@ -21,6 +21,7 @@
 build/
 out/
 /work/
+/cache/
 run/
 *.log
 logs/

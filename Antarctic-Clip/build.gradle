@@ -1,0 +1,191 @@
+plugins {
+    id 'com.gradleup.shadow' version '8.3.6' apply false
+}
+
+dependencies {
+    implementation 'io.sigpipe:jbsdiff:1.0'
+    implementation 'org.apache.commons:commons-compress:1.27.1'
+
+    testImplementation 'junit:junit:4.12'
+}
+
+def antarcticBuildVersion = providers.gradleProperty('antarcticBuildVersion').getOrElse('2026.12')
+def vanillaMcVersion = '1.12.2'
+def vanillaSha256 = 'fe1f9274e6dad9191bf6e6e8e36ee6ebc737f373603df0946aafcded0d53167e'
+def vanillaPrimaryUrl = 'https://piston-data.mojang.com/v1/objects/886945bfb2b978778c3a0288fd7fab09d315b25f/server.jar'
+def vanillaFallbackUrl = 'https://launcher.mojang.com/mc/game/1.12.2/server/886945bfb2b978778c3a0288fd7fab09d315b25f/server.jar'
+
+def resolveVanillaJarFile = {
+    if (providers.gradleProperty('vanillaJar').isPresent()) {
+        File custom = file(providers.gradleProperty('vanillaJar').get())
+        if (custom.isFile()) {
+            return custom
+        }
+        throw new GradleException("Specified -PvanillaJar does not exist: ${custom}")
+    }
+    File upstreamJar = rootProject.file(".upstream/Paper/work/Minecraft/${vanillaMcVersion}/${vanillaMcVersion}.jar")
+    if (upstreamJar.isFile()) {
+        return upstreamJar
+    }
+    File workJar = rootProject.file("work/Minecraft/${vanillaMcVersion}/${vanillaMcVersion}.jar")
+    if (workJar.isFile()) {
+        return workJar
+    }
+    return layout.buildDirectory.file("vanilla/${vanillaMcVersion}.jar").get().asFile
+}
+
+def sha256Of = { File f ->
+    def md = java.security.MessageDigest.getInstance('SHA-256')
+    f.withInputStream { is ->
+        byte[] buf = new byte[65536]
+        int read
+        while ((read = is.read(buf)) != -1) {
+            md.update(buf, 0, read)
+        }
+    }
+    return md.digest().collect { String.format('%02x', it) }.join()
+}
+
+def resolveVanillaJar = tasks.register('resolveVanillaJar') {
+    group = 'build'
+    description = 'Ensures the official vanilla 1.12.2 server JAR is present and SHA-256 verified.'
+    def outFile = resolveVanillaJarFile()
+    outputs.file(outFile)
+    doLast {
+        if (outFile.isFile()) {
+            String actual = sha256Of(outFile)
+            if (actual == vanillaSha256) {
+                return
+            }
+            logger.warn("Vanilla jar {} had SHA-256 {}, expected {}; re-downloading.", outFile, actual, vanillaSha256)
+        }
+        outFile.parentFile.mkdirs()
+        File tmp = new File(outFile.parentFile, "${outFile.name}.tmp")
+        Exception lastErr = null
+        for (String urlStr : [vanillaPrimaryUrl, vanillaFallbackUrl]) {
+            try {
+                logger.lifecycle("Downloading vanilla ${vanillaMcVersion} server JAR from ${urlStr}...")
+                new URL(urlStr).withInputStream { input ->
+                    tmp.withOutputStream { output -> input.transferTo(output) }
+                }
+                String actual = sha256Of(tmp)
+                if (actual != vanillaSha256) {
+                    throw new GradleException("Downloaded vanilla jar SHA-256 mismatch: got ${actual}, expected ${vanillaSha256}")
+                }
+                java.nio.file.Files.move(
+                    tmp.toPath(),
+                    outFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+                return
+            } catch (Exception e) {
+                lastErr = e
+                tmp.delete()
+            }
+        }
+        throw new GradleException("Failed to resolve vanilla ${vanillaMcVersion} server JAR", lastErr)
+    }
+}
+
+evaluationDependsOn(':Antarctic-Server')
+def patchOutputDir = layout.buildDirectory.dir('generated-patch')
+def serverJarTask = project(':Antarctic-Server').tasks.named('serverJar')
+
+def generateAntarcticPatch = tasks.register('generateAntarcticPatch', JavaExec) {
+    group = 'build'
+    description = 'Generates the BSDIFF40 binary patch and metadata between vanilla 1.12.2 and Antarctic server JAR.'
+    dependsOn resolveVanillaJar, serverJarTask, tasks.named('classes')
+    mainClass = 'me.stella.antarctic.clip.PatchGenerator'
+    classpath = sourceSets.main.runtimeClasspath
+    maxHeapSize = '1536m'
+
+    def vanillaFile = resolveVanillaJar.map { it.outputs.files.singleFile }
+    def patchedFile = serverJarTask.flatMap { it.archiveFile }
+    inputs.file(vanillaFile)
+    inputs.file(patchedFile)
+    inputs.property('mcVersion', vanillaMcVersion)
+    inputs.property('buildVersion', antarcticBuildVersion)
+    outputs.dir(patchOutputDir)
+
+    doFirst {
+        def outDir = patchOutputDir.get().asFile
+        outDir.deleteDir()
+        outDir.mkdirs()
+        args(
+            vanillaFile.get().absolutePath,
+            patchedFile.get().asFile.absolutePath,
+            outDir.absolutePath,
+            vanillaMcVersion,
+            antarcticBuildVersion,
+            'org.bukkit.craftbukkit.Main'
+        )
+    }
+}
+
+def clipAttributes = [
+    'Main-Class': 'me.stella.antarctic.clip.AntarcticClip',
+    'Implementation-Title': 'Antarctic-Clip',
+    'Implementation-Version': project.version,
+    'Implementation-Build': antarcticBuildVersion,
+    'Implementation-Vendor': 'Antarctic'
+]
+
+def clipJar = tasks.register('clipJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    group = 'build'
+    description = 'Builds the runnable Mojang-clean Antarctic-Clip binary-patch launcher JAR.'
+    dependsOn generateAntarcticPatch, tasks.named('classes')
+    archiveFileName = "Antarctic-clip-b${antarcticBuildVersion}.jar"
+    manifest { attributes(clipAttributes) }
+    from(sourceSets.main.output)
+    from(patchOutputDir)
+    configurations = [project.configurations.runtimeClasspath]
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'META-INF/LICENSE*', 'META-INF/NOTICE*'
+}
+
+def verifyClipJar = tasks.register('verifyClipJar') {
+    group = 'verification'
+    description = 'Verifies Antarctic-Clip JAR layout, metadata hashes, and Mojang-clean packaging.'
+    def jarFileProvider = clipJar.flatMap { it.archiveFile }
+    inputs.file(jarFileProvider)
+    doLast {
+        def problems = []
+        new java.util.zip.ZipFile(jarFileProvider.get().asFile).withCloseable { zip ->
+            ['me/stella/antarctic/clip/AntarcticClip.class',
+             'META-INF/antarctic-clip.properties',
+             'antarctic.patch'].each { entry ->
+                if (zip.getEntry(entry) == null) {
+                    problems << "missing ${entry}"
+                }
+            }
+            def leaked = zip.entries().collect { it.name }.findAll {
+                it.startsWith('net/minecraft/server/') || it.startsWith('org/bukkit/')
+            }
+            if (leaked) {
+                problems << "Mojang/Bukkit classes leaked into Antarctic-Clip jar: ${leaked.take(3)}"
+            }
+            def manifest = zip.getInputStream(zip.getEntry('META-INF/MANIFEST.MF')).withCloseable {
+                new java.util.jar.Manifest(it)
+            }
+            if (manifest.mainAttributes.getValue('Main-Class') != 'me.stella.antarctic.clip.AntarcticClip') {
+                problems << "unexpected Main-Class: ${manifest.mainAttributes.getValue('Main-Class')}"
+            }
+            def propsEntry = zip.getEntry('META-INF/antarctic-clip.properties')
+            if (propsEntry != null) {
+                def props = new Properties()
+                zip.getInputStream(propsEntry).withCloseable { props.load(it) }
+                ['originalHash', 'patchedHash'].each { key ->
+                    String val = props.getProperty(key, '')
+                    if (!(val ==~ /[0-9a-f]{64}/)) {
+                        problems << "invalid ${key} in antarctic-clip.properties: '${val}'"
+                    }
+                }
+            }
+        }
+        if (problems) {
+            throw new GradleException('Antarctic-Clip jar verification failed:\n - ' + problems.join('\n - '))
+        }
+        logger.lifecycle('Antarctic-Clip jar layout verified.')
+    }
+}
+tasks.named('clipJar') { finalizedBy 'verifyClipJar' }
