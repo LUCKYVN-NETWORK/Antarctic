@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Fri, 4 Dec 2026 10:26:49 +0700
+Subject: [PATCH 259/259] fix: initialize implicit skylight on sections created
+ by relight
+
+
+diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
+index 5dab26e..3fa2c83 100644
+--- a/main/java/net/minecraft/server/RelightService.java
++++ b/main/java/net/minecraft/server/RelightService.java
+@@ -617,6 +617,9 @@ public final class RelightService {
+ 
+         // Clarification 2: write nibbles and instantiate missing sections directly without Chunk.initLighting()
+         int changedSectionMask = 0;
++        int minComputedH = Integer.MAX_VALUE;
++        int maxComputedH = Integer.MIN_VALUE;
++        boolean heightsAnalyzed = false;
+         ChunkSection[] sections = live.getSections();
+         for (int s = 0; s < LightRules.SECTIONS; ++s) {
+             byte[] skyNibbles = hasSky ? result.sky(cx, cz, s) : null;
+@@ -626,12 +629,14 @@ public final class RelightService {
+             }
+             changedSectionMask |= (1 << s);
+             ChunkSection sec = sections[s];
++            boolean createdSection = false;
+             if (sec == Chunk.a) {
+                 IBlockData[] predefined = world.chunkPacketBlockController != null
+                     ? world.chunkPacketBlockController.getPredefinedBlockData(live, s)
+                     : null;
+                 sec = new ChunkSection(s << 4, hasSky, predefined);
+                 sections[s] = sec;
++                createdSection = true;
+             }
+             if (blockNibbles != null) {
+                 NibbleArray emitted = sec.getEmittedLightArray();
+@@ -641,12 +646,45 @@ public final class RelightService {
+                     sec.a(NibbleArray.ofCanonical(blockNibbles.clone()));
+                 }
+             }
+-            if (hasSky && skyNibbles != null) {
+-                NibbleArray skyArr = sec.getSkyLightArray();
+-                if (skyArr != null && skyNibbles.length == 2048) {
+-                    skyArr.copyFrom(skyNibbles);
+-                } else {
+-                    sec.b(NibbleArray.ofCanonical(skyNibbles.clone()));
++            if (hasSky) {
++                if (skyNibbles != null) {
++                    NibbleArray skyArr = sec.getSkyLightArray();
++                    if (skyArr != null && skyNibbles.length == 2048) {
++                        skyArr.copyFrom(skyNibbles);
++                    } else {
++                        sec.b(NibbleArray.ofCanonical(skyNibbles.clone()));
++                    }
++                } else if (createdSection) {
++                    if (!heightsAnalyzed) {
++                        for (int idx = 0; idx < 256; ++idx) {
++                            int h = computedHeights[idx];
++                            if (h < minComputedH) minComputedH = h;
++                            if (h > maxComputedH) maxComputedH = h;
++                        }
++                        heightsAnalyzed = true;
++                    }
++                    int baseY = s << 4;
++                    if (baseY >= maxComputedH) {
++                        byte[] allSky = new byte[LightRules.NIBBLE_BYTES];
++                        Arrays.fill(allSky, (byte) 0xFF);
++                        sec.b(NibbleArray.ofCanonical(allSky));
++                    } else if (baseY + 15 >= minComputedH) {
++                        byte[] implicitSky = new byte[LightRules.NIBBLE_BYTES];
++                        for (int ly = 0; ly < 16; ++ly) {
++                            int y = baseY + ly;
++                            int rowBase = ly << 7;
++                            for (int lz = 0; lz < 16; ++lz) {
++                                int hBase = lz << 4;
++                                int byteBase = rowBase | (lz << 3);
++                                for (int lx = 0; lx < 16; lx += 2) {
++                                    int lo = y >= computedHeights[hBase | lx] ? LightRules.MAX_LIGHT : 0;
++                                    int hi = y >= computedHeights[hBase | (lx + 1)] ? LightRules.MAX_LIGHT : 0;
++                                    implicitSky[byteBase | (lx >> 1)] = (byte) (lo | (hi << 4));
++                                }
++                            }
++                        }
++                        sec.b(NibbleArray.ofCanonical(implicitSky));
++                    }
+                 }
+             }
+         }
+diff --git a/test/java/net/minecraft/server/HotLightFlushParityTest.java b/test/java/net/minecraft/server/HotLightFlushParityTest.java
+index 179918d..b1bfa6f 100644
+--- a/test/java/net/minecraft/server/HotLightFlushParityTest.java
++++ b/test/java/net/minecraft/server/HotLightFlushParityTest.java
+@@ -314,4 +314,48 @@ public class HotLightFlushParityTest {
+             this.activeWorld = null;
+         }
+     }
++
++    @Test
++    public void relightIntoMissingAirSectionPreservesImplicitSkylight() throws Exception {
++        for (boolean async : new boolean[] {false, true}) {
++            Lighting.asyncBulkRelight = async;
++            Lighting.hotRegionBulkRelightThreshold = 32;
++            WorldServer world = newWorld(800L + (async ? 1 : 0));
++            advanceTime(world, 5L);
++
++            // Simulate a freshly generated air section above heightMap: neighbor (1, 0) has sections[10] == Chunk.a.
++            Chunk neighbor = world.getChunkIfLoaded(1, 0);
++            neighbor.getSections()[10] = Chunk.a;
++
++            // Trigger Tier-2 relight in (0, 0) with GLOWSTONE at (15, 165, 8) so blocklight spills into (1, 0) section 10.
++            for (int y = 164; y < 168; ++y) {
++                for (int z = 4; z < 12; ++z) {
++                    world.setTypeAndData(new BlockPosition(14, y, z), Blocks.STONE.getBlockData(), 2);
++                }
++            }
++            world.setTypeAndData(new BlockPosition(15, 165, 8), Blocks.GLOWSTONE.getBlockData(), 2);
++
++            advanceTime(world, 25L);
++            for (int tick = 0; tick < 20; ++tick) {
++                world.flushHotLightUpdates();
++                if (async) {
++                    RelightService service = world.getRelightService();
++                    assertNotNull(service);
++                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
++                    while (service.pendingTileCount() > 0 && System.nanoTime() < deadline) {
++                        service.tick();
++                        Thread.sleep(1);
++                    }
++                    assertEquals(0, service.pendingTileCount());
++                }
++                world.drainDeferredLight(4096);
++            }
++            assertTrue("section 10 should be created for spilled blocklight", neighbor.getSections()[10] != Chunk.a);
++            assertEquals("implicit skylight above heightMap must remain 15", 15,
++                world.getBrightness(EnumSkyBlock.SKY, new BlockPosition(20, 170, 8)));
++            assertAllLoadedClean(world, -1, 1, -1, 1);
++            world.shutdownRelightService();
++            this.activeWorld = null;
++        }
++    }
+ }
