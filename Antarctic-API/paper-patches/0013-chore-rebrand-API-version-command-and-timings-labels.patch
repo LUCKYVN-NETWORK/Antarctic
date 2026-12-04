@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Fri, 4 Dec 2026 13:23:10 +0700
+Subject: [PATCH 13/13] chore: rebrand API version command and timings labels
+ to Antarctic
+
+
+diff --git a/main/java/co/aikar/timings/TimingHandler.java b/main/java/co/aikar/timings/TimingHandler.java
+index 1b813cf..867d708 100644
+--- a/main/java/co/aikar/timings/TimingHandler.java
++++ b/main/java/co/aikar/timings/TimingHandler.java
+@@ -107,7 +107,7 @@ class TimingHandler implements Timing {
+                 last.timingDepth = 0;
+                 String reportTo;
+                 if ("minecraft".equals(last.identifier.group)) {
+-                    reportTo = "Paper! This is a potential bug in Paper";
++                    reportTo = "Antarctic! This is a potential bug in Antarctic";
+                 } else {
+                     reportTo = "the plugin " + last.identifier.group + "(Look for errors above this in the logs)";
+                 }
+diff --git a/main/java/co/aikar/timings/TimingsExport.java b/main/java/co/aikar/timings/TimingsExport.java
+index 111b587..2ad3875 100644
+--- a/main/java/co/aikar/timings/TimingsExport.java
++++ b/main/java/co/aikar/timings/TimingsExport.java
+@@ -287,7 +287,7 @@ class TimingsExport extends Thread {
+             try {
+                 hostName = InetAddress.getLocalHost().getHostName();
+             } catch(Exception ignored) {}
+-            con.setRequestProperty("User-Agent", "Paper/" + Bukkit.getServerName() + "/" + hostName);
++            con.setRequestProperty("User-Agent", "Antarctic/" + Bukkit.getServerName() + "/" + hostName);
+             con.setRequestMethod("POST");
+             con.setInstanceFollowRedirects(false);
+ 
+diff --git a/main/java/co/aikar/timings/TimingsManager.java b/main/java/co/aikar/timings/TimingsManager.java
+index 9319ed9..2fa3a34 100644
+--- a/main/java/co/aikar/timings/TimingsManager.java
++++ b/main/java/co/aikar/timings/TimingsManager.java
+@@ -147,7 +147,7 @@ public final class TimingsManager {
+         final Server server = Bukkit.getServer();
+         if (!(  server == null || pluginName == null ||
+                 "minecraft".equals(pluginName) || "bukkit".equals(pluginName) ||
+-                "spigot".equalsIgnoreCase(pluginName) || "paper".equals(pluginName)
++                "spigot".equalsIgnoreCase(pluginName) || "paper".equalsIgnoreCase(pluginName) || "antarctic".equalsIgnoreCase(pluginName)
+         )) {
+             plugin = server.getPluginManager().getPlugin(pluginName);
+         }
+diff --git a/main/java/org/bukkit/command/defaults/VersionCommand.java b/main/java/org/bukkit/command/defaults/VersionCommand.java
+index 6bb7607..ac0cdad 100644
+--- a/main/java/org/bukkit/command/defaults/VersionCommand.java
++++ b/main/java/org/bukkit/command/defaults/VersionCommand.java
+@@ -209,8 +209,8 @@ public class VersionCommand extends BukkitCommand {
+     private void obtainVersion() {
+         String version = Bukkit.getVersion();
+         if (version == null) version = "Custom";
+-        if (version.startsWith("git-Paper-")) {
+-            String[] parts = version.substring("git-Paper-".length()).split("[-\\s]");
++        if (version.startsWith("git-Antarctic-")) {
++            String[] parts = version.substring("git-Antarctic-".length()).split("[-\\s]");
+             int distance = getDistance(null, parts[0]);
+             switch (distance) {
+                 case -1:
+@@ -238,6 +238,8 @@ public class VersionCommand extends BukkitCommand {
+                     setVersionMessage("You are " + cbVersions + " version(s) behind");
+                 }
+             }
++        } else if (com.destroystokyo.paper.Antarctic.NAME.equals(Bukkit.getName())) {
++            setVersionMessage("Running " + com.destroystokyo.paper.Antarctic.NAME + " build " + com.destroystokyo.paper.Antarctic.BUILD_VERSION);
+         } else {
+             setVersionMessage("Unknown version, custom build?");
+         }
+@@ -261,13 +263,8 @@ public class VersionCommand extends BukkitCommand {
+ 
+     // Paper start
+     private static int getDistance(String repo, String verInfo) {
+-        try {
+-            int currentVer = Integer.decode(verInfo);
+-            return getFromJenkins(currentVer);
+-        } catch (NumberFormatException ex) {
+-            verInfo = verInfo.replace("\"", "");
+-            return getFromRepo("PaperMC/Paper", verInfo);
+-        }
++        verInfo = verInfo.replace("\"", "");
++        return getFromRepo("LUCKYVN-NETWORK/Antarctic", verInfo);
+             /*
+             BufferedReader reader = Resources.asCharSource(
+                     new URL("https://hub.spigotmc.org/stash/rest/api/1.0/projects/SPIGOT/repos/" + repo + "/commits?since=" + URLEncoder.encode(hash, "UTF-8") + "&withCounts=true"),
+@@ -307,7 +304,7 @@ public class VersionCommand extends BukkitCommand {
+     }
+ 
+     // Contributed by Techcable <Techcable@outlook.com> in GH PR #65
+-    private static final String BRANCH = "ver/1.12.2";
++    private static final String BRANCH = "dev";
+     private static int getFromRepo(String repo, String hash) {
+         try {
+             HttpURLConnection connection = (HttpURLConnection) new URL("https://api.github.com/repos/" + repo + "/compare/" + BRANCH + "..." + hash).openConnection();
+diff --git a/test/java/org/bukkit/command/defaults/VersionCommandBrandingTest.java b/test/java/org/bukkit/command/defaults/VersionCommandBrandingTest.java
+new file mode 100644
+index 0000000..f5f2873
+--- /dev/null
++++ b/test/java/org/bukkit/command/defaults/VersionCommandBrandingTest.java
+@@ -0,0 +1,18 @@
++package org.bukkit.command.defaults;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertNotNull;
++
++import co.aikar.timings.TimingsManager;
++import com.destroystokyo.paper.Antarctic;
++import org.junit.Test;
++
++public class VersionCommandBrandingTest {
++
++    @Test
++    public void antarcticBrandingAndTimingsCommandPrefix() {
++        assertEquals("Antarctic", Antarctic.NAME);
++        VersionCommand cmd = new VersionCommand("version");
++        assertNotNull(TimingsManager.getCommandTiming("Antarctic", cmd));
++    }
++}
