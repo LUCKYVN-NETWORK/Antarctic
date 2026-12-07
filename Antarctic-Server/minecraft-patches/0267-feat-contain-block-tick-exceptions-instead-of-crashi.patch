@@ -1,0 +1,324 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:42:55 +0700
+Subject: [PATCH 267/270] feat: contain block tick exceptions instead of
+ crashing
+
+A scheduled block tick that throws is wrapped in a ReportedException and
+a random tick's exception propagates out of the world tick; either one
+crashes the server. Paper already contains entity and tile entity tick
+exceptions, but not block ticks, which Antarctic's reworked redstone,
+piston, fluid and hopper paths now run through.
+
+New fixes.block-tick-exceptions.contain (default true; false keeps the
+vanilla crash): log the exception with its position and block state,
+skip that tick, and keep ticking. Reports are throttled to one per
+position per 60 s and 20 per minute per world, with a count of the
+ones not reported. OutOfMemoryError and other fatal VM errors still
+crash; StackOverflowError (deep redstone recursion) is contained. The
+random tick call moves into a small helper; try/catch is free unless
+something throws.
+
+diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
+index fedc25d..7b4763b 100644
+--- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
++++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
+@@ -5,6 +5,7 @@ import com.destroystokyo.paper.config.toml.annotations.DoNotLoad;
+ import com.destroystokyo.paper.config.toml.annotations.HotReloadUnsupported;
+ import com.destroystokyo.paper.config.toml.modules.concurrency.AsyncPlayerDataSaving;
+ import com.destroystokyo.paper.config.toml.modules.concurrency.VirtualThreads;
++import com.destroystokyo.paper.config.toml.modules.fixes.BlockTickExceptions;
+ import com.destroystokyo.paper.config.toml.modules.fixes.Books;
+ import com.destroystokyo.paper.config.toml.modules.fixes.Log4jExploit;
+ import com.destroystokyo.paper.config.toml.modules.fixes.MapDecorations;
+@@ -80,7 +81,7 @@ public final class AntarcticTomlConfig {
+             new VirtualThreads(), new AsyncPlayerDataSaving(),
+             new Pathfinder(), new Suffocation(), new Projectiles(), new ArmourStands(), new WorldBorder(), new ChunkLoading(), new ChunkMemory(), new MobSpawning(), new Dab(), new FarmAiCulling(), new EntityPhysicsGuard(), new DontSaveEntity(), new EntityGoal(), new ReducePackets(), new Growth(), new Hopper(), new Inventory(), new SunBurn(), new Rails(), new Redstone(), new RedstoneGuard(), new Physics(), new Lighting(),
+             new MergeChecks(), new ChunkOverloadDupe(), new Collisions(), new Player(), new SpawnerSettings(), new Knockback(), new DeathItemDropKnockback(), new World(), new Tripwire(),
+-            new MapDecorations(), new Books(), new Log4jExploit(), new VanillaBugFix(), new PistonDuplication());
++            new MapDecorations(), new Books(), new Log4jExploit(), new VanillaBugFix(), new PistonDuplication(), new BlockTickExceptions());
+     private static final YamlConfiguration yamlFacade = new YamlConfiguration();
+     private static File configFile = new File("antarctic.toml");
+     private static CommentedFileConfig configFileInstance;
+diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/fixes/BlockTickExceptions.java b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/BlockTickExceptions.java
+new file mode 100644
+index 0000000..e395af0
+--- /dev/null
++++ b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/BlockTickExceptions.java
+@@ -0,0 +1,24 @@
++package com.destroystokyo.paper.config.toml.modules.fixes;
++
++import com.destroystokyo.paper.config.toml.EnumConfigCategory;
++import com.destroystokyo.paper.config.toml.IConfigModule;
++import com.destroystokyo.paper.config.toml.annotations.ConfigInfo;
++
++public class BlockTickExceptions implements IConfigModule {
++
++    @ConfigInfo(
++        baseName = "contain",
++        comments = "When a scheduled or random block tick throws, log it (once per position per 60 s, at most 20 reports per minute per world) and skip that tick instead of crashing the server. Vanilla 1.12.2 crashes (false). Fatal VM errors other than StackOverflowError always crash. Default true."
++    )
++    public static boolean contain = true;
++
++    @Override
++    public EnumConfigCategory getCategory() {
++        return EnumConfigCategory.FIXES;
++    }
++
++    @Override
++    public String getBaseName() {
++        return "block-tick-exceptions";
++    }
++}
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index 2af30e4..98e2865 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -585,7 +585,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+ 
+                                 this.methodProfiler.a("randomTick");
+                                 if (block.isTicking()) {
+-                                    block.a((World) this, new BlockPosition(i2 + j, k2 + chunksection.getYPosition(), j2 + k), iblockdata, this.random);
++                                    this.antarcticRandomTick(block, new BlockPosition(i2 + j, k2 + chunksection.getYPosition(), j2 + k), iblockdata); // Antarctic - contain exceptions
+                                 }
+ 
+                                 this.methodProfiler.b();
+@@ -1165,11 +1165,13 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                                     stopPhysicsEvent = !paperConfig.firePhysicsEventForRedstone && (iblockdata.getBlock() instanceof BlockDiodeAbstract || iblockdata.getBlock() instanceof BlockRedstoneTorch); // Paper
+                                     iblockdata.getBlock().b((World) this, nextticklistentry.a, iblockdata, this.random);
+                                 } catch (Throwable throwable) {
++                                    if (!this.antarcticContainBlockTickException(throwable, nextticklistentry.a, iblockdata, "scheduled block tick")) { // Antarctic - skip this tick instead of crashing
+                                     CrashReport crashreport = CrashReport.a(throwable, "Exception while ticking a block");
+                                     CrashReportSystemDetails crashreportsystemdetails = crashreport.a("Block being ticked");
+ 
+                                     CrashReportSystemDetails.a(crashreportsystemdetails, nextticklistentry.a, iblockdata);
+                                     throw new ReportedException(crashreport);
++                                    } // Antarctic
+                                 } finally {
+                                     stopPhysicsEvent = false; // Paper
+                                     timing.stopTiming(); // Paper
+@@ -1198,7 +1200,58 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         }
+     }
+ 
+-    // Antarctic start
++    // Antarctic start - contain block tick exceptions (fixes.block-tick-exceptions.contain)
++    private static final long ANTARCTIC_BLOCK_TICK_ERROR_INTERVAL_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(60L);
++    private static final int ANTARCTIC_BLOCK_TICK_ERROR_REPORTS_PER_INTERVAL = 20;
++    private static final int ANTARCTIC_BLOCK_TICK_ERROR_TRACKED_POSITIONS = 4096;
++    private it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap antarcticBlockTickErrorLog;
++    private long antarcticBlockTickErrorWindowStart;
++    private int antarcticBlockTickErrorsReportedInWindow;
++    private int antarcticBlockTickErrorsSuppressed;
++
++    void antarcticRandomTick(Block block, BlockPosition blockposition, IBlockData iblockdata) {
++        try {
++            block.a((World) this, blockposition, iblockdata, this.random);
++        } catch (Throwable throwable) {
++            if (!this.antarcticContainBlockTickException(throwable, blockposition, iblockdata, "random block tick")) {
++                throw throwable; // vanilla: propagates and crashes the world tick
++            }
++        }
++    }
++
++    /** @return true if the exception was logged and the tick may be skipped; false if the caller must crash as vanilla does */
++    private boolean antarcticContainBlockTickException(Throwable throwable, BlockPosition blockposition, IBlockData iblockdata, String kind) {
++        if (!com.destroystokyo.paper.config.toml.modules.fixes.BlockTickExceptions.contain
++                || (throwable instanceof VirtualMachineError && !(throwable instanceof StackOverflowError))) {
++            return false;
++        }
++        if (this.antarcticBlockTickErrorLog == null) {
++            this.antarcticBlockTickErrorLog = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
++            this.antarcticBlockTickErrorWindowStart = System.nanoTime();
++        }
++        long now = System.nanoTime();
++        if (now - this.antarcticBlockTickErrorWindowStart >= ANTARCTIC_BLOCK_TICK_ERROR_INTERVAL_NANOS) {
++            this.antarcticBlockTickErrorWindowStart = now;
++            this.antarcticBlockTickErrorsReportedInWindow = 0;
++        }
++        long key = blockposition.asLong();
++        boolean positionDue = !this.antarcticBlockTickErrorLog.containsKey(key) || now - this.antarcticBlockTickErrorLog.get(key) >= 0L;
++        if (positionDue && this.antarcticBlockTickErrorsReportedInWindow < ANTARCTIC_BLOCK_TICK_ERROR_REPORTS_PER_INTERVAL) {
++            if (this.antarcticBlockTickErrorLog.size() >= ANTARCTIC_BLOCK_TICK_ERROR_TRACKED_POSITIONS) {
++                this.antarcticBlockTickErrorLog.clear();
++            }
++            this.antarcticBlockTickErrorLog.put(key, now + ANTARCTIC_BLOCK_TICK_ERROR_INTERVAL_NANOS);
++            ++this.antarcticBlockTickErrorsReportedInWindow;
++            int suppressed = this.antarcticBlockTickErrorsSuppressed;
++            this.antarcticBlockTickErrorsSuppressed = 0;
++            WorldServer.a.error("Skipped a {} that threw at {} in world '{}' ({}) instead of crashing the server; {} similar error(s) were not reported since the last report.",
++                    kind, blockposition, this.worldData == null ? "?" : this.worldData.getName(), iblockdata, suppressed, throwable);
++        } else {
++            ++this.antarcticBlockTickErrorsSuppressed;
++        }
++        return true;
++    }
++
+     private void antarcticRepairNextTickList() {
+         int sizeBefore = this.antarcticNextTickList.size();
+         int dropped = this.antarcticNextTickList.rebuildFromHeap();
+diff --git a/test/java/net/minecraft/server/ScheduledTickSafetyTest.java b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
+index 42a2164..0bbd21c 100644
+--- a/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
++++ b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
+@@ -3,6 +3,7 @@ package net.minecraft.server;
+ import co.aikar.timings.Timing;
+ import co.aikar.timings.WorldTimingsHandler;
+ import com.destroystokyo.paper.PaperWorldConfig;
++import com.destroystokyo.paper.config.toml.modules.fixes.BlockTickExceptions;
+ import com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard;
+ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+ import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+@@ -101,6 +102,28 @@ public class ScheduledTickSafetyTest {
+         }
+     }
+ 
++    /** Throws from its scheduled (and, through Block's default, random) tick. */
++    private static final class ThrowingBlock extends Block {
++        Throwable toThrow = new IllegalStateException("broken block");
++        int attempts;
++
++        ThrowingBlock() {
++            super(Material.STONE);
++            this.timing = NOOP_TIMING;
++        }
++
++        @Override
++        public void b(World world, BlockPosition pos, IBlockData data, Random random) {
++            ++attempts;
++            ScheduledTickSafetyTest.<RuntimeException>sneakyThrow(toThrow);
++        }
++    }
++
++    @SuppressWarnings("unchecked")
++    private static <T extends Throwable> void sneakyThrow(Throwable t) throws T {
++        throw (T) t;
++    }
++
+     private static final class TestWorld extends WorldServer {
+         Long2ObjectOpenHashMap<Chunk> loadedChunks;
+ 
+@@ -475,4 +498,123 @@ public class ScheduledTickSafetyTest {
+             assertEquals(16 * 16 * threads, distinct.size());
+         }
+     }
++
++    // ------------------------------------------------------------------ block tick exception containment
++
++    private boolean prevContain;
++
++    @Before
++    public void saveContain() {
++        prevContain = BlockTickExceptions.contain;
++    }
++
++    @After
++    public void restoreContain() {
++        BlockTickExceptions.contain = prevContain;
++    }
++
++    private static final class ContainmentFixture {
++        TestWorld world;
++        CountingBlock counting = new CountingBlock();
++        ThrowingBlock throwing = new ThrowingBlock();
++        BlockPosition p1 = new BlockPosition(1, 64, 1);
++        BlockPosition p2 = new BlockPosition(2, 64, 2);
++        BlockPosition p3 = new BlockPosition(3, 64, 3);
++    }
++
++    private static ContainmentFixture scheduleAroundABrokenBlock() throws Exception {
++        ContainmentFixture f = new ContainmentFixture();
++        f.world = newWorld();
++        Chunk chunk = loadChunk(f.world, 0, 0);
++        place(chunk, f.p1, f.counting.getBlockData());
++        place(chunk, f.p2, f.throwing.getBlockData());
++        place(chunk, f.p3, f.counting.getBlockData());
++        f.world.a(f.p1, f.counting, 0);
++        f.world.a(f.p2, f.throwing, 0);
++        f.world.a(f.p3, f.counting, 0);
++        return f;
++    }
++
++    @Test
++    public void containedScheduledTickExceptionSkipsOnlyThatTick() throws Exception {
++        BlockTickExceptions.contain = true;
++        ContainmentFixture f = scheduleAroundABrokenBlock();
++        f.world.a(false);
++        assertEquals("the healthy ticks around it still ran", 2, f.counting.ticks);
++        assertEquals(1, f.throwing.attempts);
++        ChunkIndexedTreeSet<NextTickListEntry> ticks = tickSet(f.world);
++        assertTrue(ticks.isEmpty());
++        assertTrue(ticks.isConsistent());
++        assertFalse("the broken tick is not rescheduled", f.world.b(f.p2, f.throwing));
++        f.world.a(f.p2, f.throwing, 0);
++        assertTrue("the position can be scheduled again", f.world.b(f.p2, f.throwing));
++    }
++
++    @Test
++    public void scheduledTickExceptionCrashesAsVanillaWhenContainmentIsOff() throws Exception {
++        BlockTickExceptions.contain = false;
++        ContainmentFixture f = scheduleAroundABrokenBlock();
++        try {
++            f.world.a(false);
++            fail("vanilla crashes the server on a block tick exception");
++        } catch (ReportedException expected) {
++            assertTrue(expected.getCause() instanceof IllegalStateException);
++        }
++    }
++
++    @Test
++    public void fatalVmErrorsAreNeverContainedButStackOverflowIs() throws Exception {
++        BlockTickExceptions.contain = true;
++        ContainmentFixture f = scheduleAroundABrokenBlock();
++        f.throwing.toThrow = new OutOfMemoryError("test");
++        try {
++            f.world.a(false);
++            fail("an OutOfMemoryError must still crash");
++        } catch (ReportedException expected) {
++            assertTrue(expected.getCause() instanceof OutOfMemoryError);
++        }
++
++        ContainmentFixture g = scheduleAroundABrokenBlock();
++        g.throwing.toThrow = new StackOverflowError(); // deep redstone recursion: recoverable
++        g.world.a(false);
++        assertEquals(2, g.counting.ticks);
++    }
++
++    @Test
++    public void randomTickExceptionIsContainedOrPropagatedAsVanilla() throws Exception {
++        TestWorld world = newWorld();
++        ThrowingBlock throwing = new ThrowingBlock();
++        BlockPosition pos = new BlockPosition(5, 70, 5);
++
++        BlockTickExceptions.contain = true;
++        world.antarcticRandomTick(throwing, pos, throwing.getBlockData());
++        assertEquals(1, throwing.attempts);
++
++        BlockTickExceptions.contain = false;
++        try {
++            world.antarcticRandomTick(throwing, pos, throwing.getBlockData());
++            fail("vanilla lets a random tick exception propagate");
++        } catch (IllegalStateException expected) {
++            assertEquals("broken block", expected.getMessage());
++        }
++
++        CountingBlock counting = new CountingBlock();
++        world.antarcticRandomTick(counting, pos, counting.getBlockData());
++        assertEquals("a healthy random tick runs block.a -> b as before", 1, counting.ticks);
++    }
++
++    @Test
++    public void containedErrorLogStaysBounded() throws Exception {
++        BlockTickExceptions.contain = true;
++        TestWorld world = newWorld();
++        ThrowingBlock throwing = new ThrowingBlock();
++        for (int i = 0; i < 6000; ++i) {
++            world.antarcticRandomTick(throwing, new BlockPosition(i, 64, 0), throwing.getBlockData());
++        }
++        world.antarcticRandomTick(throwing, new BlockPosition(0, 64, 0), throwing.getBlockData());
++        assertEquals(6001, throwing.attempts);
++        it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap log =
++                (it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap) get(world, WorldServer.class, "antarcticBlockTickErrorLog");
++        assertTrue("log throttle map is bounded", log.size() <= 4096);
++    }
+ }
