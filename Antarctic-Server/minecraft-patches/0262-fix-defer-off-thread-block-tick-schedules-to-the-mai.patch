@@ -1,0 +1,318 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:15:51 +0700
+Subject: [PATCH 262/270] fix: defer off-thread block tick schedules to the
+ main thread
+
+A plugin that changes blocks asynchronously reaches WorldServer.a/b(pos,
+block, delay, priority) through block physics and mutates the
+main-thread-only scheduled tick set concurrently with the world tick,
+which desyncs it (the SKYOP crash) and loses or duplicates ticks.
+
+Off the main thread, hand the schedule to MinecraftServer.processQueue
+instead. It is drained before worlds tick, so the due time matches a
+synchronous call. Log a rate-limited WARN (60 s) with the caller's stack
+so the plugin can be found. The read-only probes use a private probe
+entry off the main thread instead of the shared one. Main-thread calls
+only pay one thread compare.
+
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index 1734636..2cdbde2 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -626,6 +626,9 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+ 
+     public boolean a(BlockPosition blockposition, Block block) {
+         // Antarctic start - zero-alloc probe without bumping NextTickListEntry sequence counter
++        if (antarcticOffMainThreadServer() != null) {
++            return this.currentTickBatch.contains(antarcticOffThreadProbe(blockposition, block));
++        }
+         this.antarcticTickProbePos.c(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+         this.antarcticTickProbe.setProbeBlock(block);
+         return this.currentTickBatch.contains(this.antarcticTickProbe);
+@@ -634,17 +637,69 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+ 
+     public boolean b(BlockPosition blockposition, Block block) {
+         // Antarctic start - zero-alloc probe without bumping NextTickListEntry sequence counter
++        if (antarcticOffMainThreadServer() != null) {
++            return this.antarcticNextTickList.contains(antarcticOffThreadProbe(blockposition, block));
++        }
+         this.antarcticTickProbePos.c(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+         this.antarcticTickProbe.setProbeBlock(block);
+         return this.antarcticNextTickList.contains(this.antarcticTickProbe);
+         // Antarctic end
+     }
+ 
++    // Antarctic start - scheduled ticks are main-thread confined. A plugin that changes blocks off the main thread
++    // reaches a(..)/b(..) through block physics; mutating the tick set concurrently desyncs its hash from its heap
++    // and later crashes WorldServer.a(boolean) with NoSuchElementException. Hand such calls to the main thread
++    // instead of throwing, so the async caller still completes, as it did before (vanilla never throws here).
++    private static final java.util.concurrent.atomic.AtomicInteger antarcticDeferredTickSchedules = new java.util.concurrent.atomic.AtomicInteger();
++    private static final java.util.concurrent.atomic.AtomicLong antarcticNextDeferredTickWarnNanos = new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
++    private static final long ANTARCTIC_DEFERRED_TICK_WARN_INTERVAL_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(60L);
++
++    /** @return the server when called off its main thread, else {@code null} (main thread, or no server in unit tests) */
++    @Nullable
++    static MinecraftServer antarcticOffMainThreadServer() {
++        MinecraftServer server = MinecraftServer.getServer();
++        return server != null && server.primaryThread != null && Thread.currentThread() != server.primaryThread ? server : null;
++    }
++
++    private static NextTickListEntry antarcticOffThreadProbe(BlockPosition blockposition, Block block) {
++        BlockPosition.MutableBlockPosition pos = new BlockPosition.MutableBlockPosition(blockposition.getX(), blockposition.getY(), blockposition.getZ());
++        NextTickListEntry probe = NextTickListEntry.createProbe(pos);
++        probe.setProbeBlock(block);
++        return probe;
++    }
++
++    private void antarcticDeferTickSchedule(MinecraftServer server, BlockPosition blockposition, final Block block, final int i, final int j, final boolean force) {
++        final BlockPosition pos = blockposition.h();
++        server.processQueue.add(() -> {
++            if (force) {
++                this.b(pos, block, i, j);
++            } else {
++                this.a(pos, block, i, j);
++            }
++        });
++        antarcticDeferredTickSchedules.incrementAndGet();
++        long now = System.nanoTime();
++        long next = antarcticNextDeferredTickWarnNanos.get();
++        if (now - next >= 0L && antarcticNextDeferredTickWarnNanos.compareAndSet(next, now + ANTARCTIC_DEFERRED_TICK_WARN_INTERVAL_NANOS)) {
++            WorldServer.a.warn("Deferred {} block tick schedule(s) made off the main thread (latest from thread '{}', world '{}', {}). A plugin is changing blocks or loading chunks asynchronously; the stack trace names it.",
++                    antarcticDeferredTickSchedules.getAndSet(0), Thread.currentThread().getName(), this.worldData == null ? "?" : this.worldData.getName(), pos,
++                    new IllegalStateException("Asynchronous block tick schedule"));
++        }
++    }
++    // Antarctic end
++
+     public void a(BlockPosition blockposition, Block block, int i) {
+         this.a(blockposition, block, i, 0);
+     }
+ 
+     public void a(BlockPosition blockposition, Block block, int i, int j) {
++        // Antarctic start - main-thread confined tick set
++        MinecraftServer offThreadServer = antarcticOffMainThreadServer();
++        if (offThreadServer != null) {
++            this.antarcticDeferTickSchedule(offThreadServer, blockposition, block, i, j, false);
++            return;
++        }
++        // Antarctic end
+         Material material = block.getBlockData().getMaterial();
+ 
+         if (this.d && material != Material.AIR) {
+@@ -689,6 +744,13 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+     }
+ 
+     public void b(BlockPosition blockposition, Block block, int i, int j) {
++        // Antarctic start - main-thread confined tick set
++        MinecraftServer offThreadServer = antarcticOffMainThreadServer();
++        if (offThreadServer != null) {
++            this.antarcticDeferTickSchedule(offThreadServer, blockposition, block, i, j, true);
++            return;
++        }
++        // Antarctic end
+         // Antarctic start - probe existing pending ticks before allocating NextTickListEntry
+         this.antarcticTickProbePos.c(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+         this.antarcticTickProbe.setProbeBlock(block);
+diff --git a/test/java/net/minecraft/server/ScheduledTickSafetyTest.java b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
+index b3b5200..42a2164 100644
+--- a/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
++++ b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
+@@ -22,6 +22,7 @@ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Random;
++import java.util.concurrent.ConcurrentLinkedQueue;
+ 
+ import static org.junit.Assert.*;
+ 
+@@ -199,6 +200,34 @@ public class ScheduledTickSafetyTest {
+         return (ChunkIndexedTreeSet<NextTickListEntry>) get(world, WorldServer.class, "antarcticNextTickList");
+     }
+ 
++    /** Installs a server whose main thread is the calling (test) thread. */
++    private static ConcurrentLinkedQueue<Runnable> installServerOnThisThread() throws Exception {
++        DedicatedServer server = (DedicatedServer) UNSAFE.allocateInstance(DedicatedServer.class);
++        Field primary = MinecraftServer.class.getDeclaredField("primaryThread");
++        UNSAFE.putObject(server, UNSAFE.objectFieldOffset(primary), Thread.currentThread());
++        ConcurrentLinkedQueue<Runnable> queue = new ConcurrentLinkedQueue<>();
++        server.processQueue = queue;
++        SERVER_FIELD.set(null, server);
++        return queue;
++    }
++
++    private static void runOn(String name, Runnable task) throws Exception {
++        Throwable[] failure = new Throwable[1];
++        Thread t = new Thread(() -> {
++            try {
++                task.run();
++            } catch (Throwable th) {
++                failure[0] = th;
++            }
++        }, name);
++        t.start();
++        t.join(10_000L);
++        assertFalse("off-thread task hung", t.isAlive());
++        if (failure[0] != null) {
++            throw new AssertionError("off-thread task threw", failure[0]);
++        }
++    }
++
+     @Test
+     public void desyncedTickSetIsRepairedInsteadOfCrashing() throws Exception {
+         TestWorld world = newWorld();
+@@ -296,4 +325,154 @@ public class ScheduledTickSafetyTest {
+         assertEquals("every accepted tick ran exactly once", accepted, block.ticks.size());
+         assertEquals("each at its due time", expected, actual);
+     }
++
++    @Test
++    public void mainThreadSchedulingIsUnchangedWithServerPresent() throws Exception {
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        TestWorld world = newWorld();
++        loadChunk(world, 0, 0);
++        CountingBlock block = new CountingBlock();
++        BlockPosition pos = new BlockPosition(4, 70, 4);
++
++        world.a(pos, block, 5, 1);
++
++        assertTrue(queue.isEmpty());
++        assertEquals(1, tickSet(world).size());
++        NextTickListEntry entry = tickSet(world).first();
++        assertEquals(105L, entry.b);
++        assertEquals(1, entry.c);
++        assertTrue(world.b(pos, block));
++    }
++
++    @Test
++    public void offThreadSchedulesAreDeferredToTheMainThread() throws Exception {
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        TestWorld world = newWorld();
++        loadChunk(world, 0, 0);
++        CountingBlock block = new CountingBlock();
++        BlockPosition.MutableBlockPosition reused = new BlockPosition.MutableBlockPosition(6, 64, 6);
++        BlockPosition forced = new BlockPosition(7, 64, 7);
++
++        runOn("plugin-async-worker", () -> {
++            world.a(reused, block, 3, 0);
++            reused.c(0, 0, 0); // the caller reuses its mutable position right away
++            world.b(forced, block, 4, -1); // the chunk-load TileTicks path
++        });
++
++        ChunkIndexedTreeSet<NextTickListEntry> ticks = tickSet(world);
++        assertTrue("nothing touched the tick set off the main thread", ticks.isEmpty());
++        assertEquals(2, queue.size());
++
++        while (!queue.isEmpty()) {
++            queue.poll().run(); // MinecraftServer.D() drains processQueue on the main thread
++        }
++
++        assertEquals(2, ticks.size());
++        assertTrue(ticks.isConsistent());
++        assertTrue("the schedule kept the position given at call time", world.b(new BlockPosition(6, 64, 6), block));
++        assertFalse(world.b(BlockPosition.ZERO, block));
++        assertTrue(world.b(forced, block));
++        NextTickListEntry first = ticks.first();
++        assertEquals(103L, first.b);
++    }
++
++    @Test
++    public void offThreadQueriesLeaveTheSharedProbeAlone() throws Exception {
++        installServerOnThisThread();
++        TestWorld world = newWorld();
++        loadChunk(world, 0, 0);
++        CountingBlock block = new CountingBlock();
++        BlockPosition pos = new BlockPosition(8, 64, 8);
++        world.a(pos, block, 2);
++        BlockPosition.MutableBlockPosition shared = (BlockPosition.MutableBlockPosition) get(world, WorldServer.class, "antarcticTickProbePos");
++        shared.c(1, 2, 3);
++
++        boolean[] seen = new boolean[2];
++        runOn("plugin-async-reader", () -> {
++            seen[0] = world.b(pos, block);
++            seen[1] = world.a(pos, block);
++        });
++
++        assertTrue(seen[0]);
++        assertFalse("not in the batch being ticked", seen[1]);
++        assertEquals(new BlockPosition(1, 2, 3), new BlockPosition(shared));
++    }
++
++    /**
++     * Simulation of the production race: four async "plugin" threads schedule ticks while the main thread ticks the
++     * world and drains the process queue like MinecraftServer.D(). Every schedule must run exactly once, nothing may
++     * throw on either side, and the tick set must stay consistent. Without the hand-off the adds race the poll loop.
++     */
++    @Test
++    public void concurrentAsyncSchedulersNeverCorruptTheTickSet() throws Exception {
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        for (int round = 0; round < 25; ++round) {
++            TestWorld world = newWorld();
++            Chunk chunk = loadChunk(world, 0, 0);
++            RecordingBlock block = new RecordingBlock();
++            final int threads = 4;
++            for (int x = 0; x < 16; ++x) {
++                for (int z = 0; z < 16; ++z) {
++                    for (int y = 64; y < 64 + threads; ++y) {
++                        place(chunk, new BlockPosition(x, y, z), block.getBlockData());
++                    }
++                }
++            }
++            ChunkIndexedTreeSet<NextTickListEntry> ticks = tickSet(world);
++            java.util.concurrent.atomic.AtomicReference<Throwable> asyncFailure = new java.util.concurrent.atomic.AtomicReference<>();
++            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
++            Thread[] writers = new Thread[threads];
++            for (int t = 0; t < threads; ++t) {
++                final int y = 64 + t;
++                final long seed = round * 31L + t;
++                writers[t] = new Thread(() -> {
++                    Random r = new Random(seed);
++                    try {
++                        start.await();
++                        for (int x = 0; x < 16; ++x) {
++                            for (int z = 0; z < 16; ++z) {
++                                world.a(new BlockPosition(x, y, z), block, 1 + r.nextInt(5));
++                                if ((z & 3) == 0) {
++                                    Thread.yield();
++                                }
++                            }
++                        }
++                    } catch (Throwable th) {
++                        asyncFailure.compareAndSet(null, th);
++                    }
++                }, "async-plugin-" + t);
++                writers[t].start();
++            }
++            long now = 1000L;
++            world.worldData.setTime(now);
++            start.countDown();
++            boolean writing = true;
++            int idle = 0;
++            while (writing || !queue.isEmpty() || !ticks.isEmpty() || idle < 8) {
++                writing = false;
++                for (Thread w : writers) {
++                    writing |= w.isAlive();
++                }
++                Runnable task;
++                while ((task = queue.poll()) != null) {
++                    task.run();
++                }
++                world.worldData.setTime(++now);
++                world.a(false);
++                assertTrue("consistent after every tick (round " + round + ")", ticks.isConsistent());
++                idle = writing || !ticks.isEmpty() ? 0 : idle + 1;
++                assertTrue("simulation stalled", now < 1_000_000L);
++            }
++            for (Thread w : writers) {
++                w.join(10_000L);
++            }
++            assertNull("async writer threw", asyncFailure.get());
++            assertEquals("every async schedule ran exactly once (round " + round + ")", 16 * 16 * threads, block.ticks.size());
++            java.util.Set<Long> distinct = new java.util.HashSet<>();
++            for (long[] tick : block.ticks) {
++                distinct.add(tick[0]);
++            }
++            assertEquals(16 * 16 * threads, distinct.size());
++        }
++    }
+ }
