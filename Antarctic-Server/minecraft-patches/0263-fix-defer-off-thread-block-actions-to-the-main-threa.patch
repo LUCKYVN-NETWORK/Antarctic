@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:19:30 +0700
+Subject: [PATCH 263/270] fix: defer off-thread block actions to the main
+ thread
+
+WorldServer.playBlockAction adds to fastutil linked hash sets that aq()
+iterates on the main thread. Async piston physics or a plugin calling
+NoteBlock#play off the main thread tears those sets: the new simulation
+shows ArrayIndexOutOfBoundsException on the writer and lost actions, and
+a torn linked iterator can loop on the main thread.
+
+Off the main thread, queue the action on MinecraftServer.processQueue
+with an immutable copy of the position. It lands in the next drain,
+which an async add could already do. Main-thread calls only pay one
+thread compare.
+
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index 2cdbde2..2af30e4 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -1770,6 +1770,15 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+     }
+ 
+     public void playBlockAction(BlockPosition blockposition, Block block, int i, int j) {
++        // Antarctic start - the block action sets are main-thread confined linked hash sets drained by aq(); an
++        // async add tears them (AIOOBE, lost actions, or a looping iterator). Hand off-thread calls to the main thread.
++        MinecraftServer offThreadServer = antarcticOffMainThreadServer();
++        if (offThreadServer != null) {
++            final BlockPosition pos = blockposition.h();
++            offThreadServer.processQueue.add(() -> this.playBlockAction(pos, block, i, j));
++            return;
++        }
++        // Antarctic end
+         if (!com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.enabled) {
+             this.antarcticBlockActionSets[this.V].add(new BlockActionData(blockposition, block, i, j));
+             return;
+diff --git a/test/java/net/minecraft/server/BlockActionGuardTest.java b/test/java/net/minecraft/server/BlockActionGuardTest.java
+index a6ef50a..2c96d00 100644
+--- a/test/java/net/minecraft/server/BlockActionGuardTest.java
++++ b/test/java/net/minecraft/server/BlockActionGuardTest.java
+@@ -9,7 +9,12 @@ import sun.misc.Unsafe;
+ 
+ import java.lang.reflect.Field;
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Set;
++import java.util.concurrent.ConcurrentLinkedQueue;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.atomic.AtomicReference;
+ 
+ import static org.junit.Assert.*;
+ 
+@@ -30,6 +35,23 @@ public class BlockActionGuardTest {
+         UNSAFE = (Unsafe) f.get(null);
+     }
+ 
++    private static Field SERVER_FIELD;
++    private Object prevServer;
++
++    @org.junit.Before
++    public void saveServer() throws Exception {
++        if (SERVER_FIELD == null) {
++            SERVER_FIELD = MinecraftServer.class.getDeclaredField("SERVER");
++            SERVER_FIELD.setAccessible(true);
++        }
++        prevServer = SERVER_FIELD.get(null);
++    }
++
++    @After
++    public void restoreServer() throws Exception {
++        SERVER_FIELD.set(null, prevServer);
++    }
++
+     @After
+     public void restoreConfig() {
+         RedstoneGuard.enabled = prevEnabled;
+@@ -115,6 +137,46 @@ public class BlockActionGuardTest {
+         }
+     }
+ 
++    /** Makes the world's mock server the global server, with the calling thread as its main thread. */
++    private static ConcurrentLinkedQueue<Runnable> installServerOnThisThread(TestWorldServer world) throws Exception {
++        MinecraftServer server = (MinecraftServer) get(world, WorldServer.class, "server");
++        Field primary = MinecraftServer.class.getDeclaredField("primaryThread");
++        UNSAFE.putObject(server, UNSAFE.objectFieldOffset(primary), Thread.currentThread());
++        ConcurrentLinkedQueue<Runnable> queue = new ConcurrentLinkedQueue<>();
++        server.processQueue = queue;
++        SERVER_FIELD.set(null, server);
++        return queue;
++    }
++
++    private static Object get(Object target, Class<?> owner, String name) throws Exception {
++        Field f = owner.getDeclaredField(name);
++        f.setAccessible(true);
++        return f.get(target);
++    }
++
++    @SuppressWarnings("unchecked")
++    private static int pendingActions(TestWorldServer world) throws Exception {
++        ObjectLinkedOpenHashSet<BlockActionData>[] sets = (ObjectLinkedOpenHashSet<BlockActionData>[]) get(world, WorldServer.class, "antarcticBlockActionSets");
++        return sets[0].size() + sets[1].size();
++    }
++
++    private static void runOn(String name, Runnable task) throws Exception {
++        AtomicReference<Throwable> failure = new AtomicReference<>();
++        Thread t = new Thread(() -> {
++            try {
++                task.run();
++            } catch (Throwable th) {
++                failure.set(th);
++            }
++        }, name);
++        t.start();
++        t.join(10_000L);
++        assertFalse("off-thread task hung", t.isAlive());
++        if (failure.get() != null) {
++            throw new AssertionError("off-thread task threw", failure.get());
++        }
++    }
++
+     private static TestWorldServer newTestWorld(IBlockData blockData) throws Exception {
+         TestWorldServer world = (TestWorldServer) UNSAFE.allocateInstance(TestWorldServer.class);
+         world.forcedBlockData = blockData;
+@@ -277,4 +339,110 @@ public class BlockActionGuardTest {
+ 
+         System.out.printf("E1_BENCH unguarded_10001_ns=%d guarded_tick1_4096_ns=%d%n", unguardedNs, guardedTickNs);
+     }
++
++    @Test
++    public void testMainThreadBlockActionUnchangedWithServerPresent() throws Exception {
++        RedstoneGuard.enabled = false;
++        RecordingBlock block = new RecordingBlock();
++        TestWorldServer world = newTestWorld(block.getBlockData());
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread(world);
++
++        world.playBlockAction(new BlockPosition(1, 64, 1), block, 1, 5);
++        assertEquals("queued directly on the main thread", 1, pendingActions(world));
++        assertTrue(queue.isEmpty());
++        world.drainBlockActions();
++        assertEquals(List.of(5), block.executedIds);
++        assertEquals(1, world.mockPlayerList.sentPackets.size());
++    }
++
++    @Test
++    public void testOffThreadBlockActionIsDeferredToTheMainThread() throws Exception {
++        RedstoneGuard.enabled = true;
++        RecordingBlock block = new RecordingBlock();
++        TestWorldServer world = newTestWorld(block.getBlockData());
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread(world);
++        BlockPosition.MutableBlockPosition mutable = new BlockPosition.MutableBlockPosition(2, 64, 2);
++
++        runOn("async-plugin", () -> world.playBlockAction(mutable, block, 1, 7));
++        mutable.c(9, 9, 9); // a caller reusing its mutable position must not move the deferred action
++        assertEquals("nothing touched the block action sets off the main thread", 0, pendingActions(world));
++        assertEquals(1, queue.size());
++
++        queue.poll().run();
++        world.drainBlockActions();
++        assertEquals(List.of(7), block.executedIds);
++        assertEquals(1, world.mockPlayerList.sentPackets.size());
++        assertEquals(new BlockPosition(2, 64, 2), get(world.mockPlayerList.sentPackets.get(0), PacketPlayOutBlockAction.class, "a"));
++    }
++
++    @Test(timeout = 120_000L)
++    public void testConcurrentAsyncBlockActionsAllRunOnceVanillaPath() throws Exception {
++        RedstoneGuard.enabled = false;
++        concurrentAsyncBlockActions();
++    }
++
++    @Test(timeout = 120_000L)
++    public void testConcurrentAsyncBlockActionsAllRunOnceGuardedPath() throws Exception {
++        RedstoneGuard.enabled = true;
++        RedstoneGuard.maxBlockActionsPerTick = 1_000_000;
++        RedstoneGuard.maxBlockActionsPerChunkPerTick = 1_000_000;
++        concurrentAsyncBlockActions();
++    }
++
++    /**
++     * Simulation: four async "plugin" threads play block actions while the main thread drains the process queue and
++     * the block action sets, like MinecraftServer.D() then WorldServer.doTick(). Every action must run exactly once and
++     * nothing may throw or hang. Without the hand-off, adds race the linked-set iteration in aq().
++     */
++    private void concurrentAsyncBlockActions() throws Exception {
++        final int threads = 4;
++        final int perThread = 512;
++        for (int round = 0; round < 20; ++round) {
++            RecordingBlock block = new RecordingBlock();
++            TestWorldServer world = newTestWorld(block.getBlockData());
++            ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread(world);
++            AtomicReference<Throwable> asyncFailure = new AtomicReference<>();
++            CountDownLatch start = new CountDownLatch(1);
++            Thread[] writers = new Thread[threads];
++            for (int t = 0; t < threads; ++t) {
++                final int base = t * perThread;
++                writers[t] = new Thread(() -> {
++                    try {
++                        start.await();
++                        for (int k = 0; k < perThread; ++k) {
++                            world.playBlockAction(new BlockPosition(k & 15, 64, (k >> 4) & 15), block, 1, base + k);
++                            if ((k & 7) == 0) {
++                                Thread.yield();
++                            }
++                        }
++                    } catch (Throwable th) {
++                        asyncFailure.compareAndSet(null, th);
++                    }
++                }, "async-plugin-" + t);
++                writers[t].start();
++            }
++            start.countDown();
++            boolean writing = true;
++            int idle = 0;
++            while (writing || !queue.isEmpty() || pendingActions(world) > 0 || idle < 8) {
++                writing = false;
++                for (Thread w : writers) {
++                    writing |= w.isAlive();
++                }
++                Runnable task;
++                while ((task = queue.poll()) != null) {
++                    task.run();
++                }
++                world.drainBlockActions();
++                idle = writing || pendingActions(world) > 0 ? 0 : idle + 1;
++            }
++            for (Thread w : writers) {
++                w.join(10_000L);
++            }
++            assertNull("async writer threw", asyncFailure.get());
++            Set<Integer> distinct = new HashSet<>(block.executedIds);
++            assertEquals("every async block action ran exactly once (round " + round + ")", threads * perThread, block.executedIds.size());
++            assertEquals(threads * perThread, distinct.size());
++        }
++    }
+ }
