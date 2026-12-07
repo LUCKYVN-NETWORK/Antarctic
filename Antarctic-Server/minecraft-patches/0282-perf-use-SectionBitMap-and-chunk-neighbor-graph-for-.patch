@@ -1,0 +1,1857 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 22:50:21 +0700
+Subject: [PATCH 282/282] perf: use SectionBitMap and chunk neighbor graph for
+ O(1) plantation and hopper lookups
+
+
+diff --git a/main/java/com/destroystokyo/paper/HopperPusher.java b/main/java/com/destroystokyo/paper/HopperPusher.java
+index 81cb2887..847dba06 100644
+--- a/main/java/com/destroystokyo/paper/HopperPusher.java
++++ b/main/java/com/destroystokyo/paper/HopperPusher.java
+@@ -1,8 +1,12 @@
+ package com.destroystokyo.paper;
+ 
++import me.stella.antarctic.spatial.SectionBitMap;
+ import net.minecraft.server.AxisAlignedBB;
+ import net.minecraft.server.BlockPosition;
+-import net.minecraft.server.MCUtil;
++import net.minecraft.server.Blocks;
++import net.minecraft.server.Chunk;
++import net.minecraft.server.ChunkSection;
++import net.minecraft.server.TileEntity;
+ import net.minecraft.server.TileEntityHopper;
+ import net.minecraft.server.World;
+ 
+@@ -18,21 +22,78 @@ public interface HopperPusher {
+         int endY = Math.min(255, cy + 1);
+         int startZ = cz - 1;
+         int endZ = cz + 1;
+-        BlockPosition.PooledBlockPosition adjacentPos = BlockPosition.PooledBlockPosition.aquire();
++
++        // Antarctic start - O(1) SectionBitMap + 3x3 chunk neighbor graph hopper lookup
++        World world = getWorld();
++        Chunk origin = world.getChunkIfLoaded(cx >> 4, cz >> 4);
++        if ((startX >> 4) == (endX >> 4) && (startZ >> 4) == (endZ >> 4) && (startY >> 4) == (endY >> 4)) {
++            if (origin == null || origin.getTileEntities().isEmpty()) {
++                return null;
++            }
++            ChunkSection sec = origin.getSections()[startY >> 4];
++            if (sec == Chunk.a) {
++                return null;
++            }
++            if (sec.tracksBitMaps()) {
++                SectionBitMap bits = sec.getHopperBits();
++                if (bits == null || !bits.anyInBox(startX & 15, startY & 15, startZ & 15, endX & 15, endY & 15, endZ & 15)) {
++                    return null;
++                }
++            }
++        }
++
++        BlockPosition.PooledBlockPosition adjacentPos = null;
++        AxisAlignedBB boundingBox = null;
++        int cachedChunkX = Integer.MIN_VALUE;
++        int cachedChunkZ = Integer.MIN_VALUE;
++        Chunk cachedChunk = null;
++        boolean chunkHasTiles = false;
++        ChunkSection[] sections = null;
+         try {
+             for (int x = startX; x <= endX; x++) {
++                int chunkX = x >> 4;
++                int lx = x & 15;
+                 for (int y = startY; y <= endY; y++) {
++                    int sy = y >> 4;
++                    int ly = y & 15;
+                     for (int z = startZ; z <= endZ; z++) {
++                        int chunkZ = z >> 4;
++                        if (chunkX != cachedChunkX || chunkZ != cachedChunkZ) {
++                            cachedChunkX = chunkX;
++                            cachedChunkZ = chunkZ;
++                            cachedChunk = origin != null ? origin.getChunkForBlock(world, x, z) : world.getChunkIfLoaded(chunkX, chunkZ);
++                            chunkHasTiles = cachedChunk != null && !cachedChunk.getTileEntities().isEmpty();
++                            sections = chunkHasTiles ? cachedChunk.getSections() : null;
++                        }
++                        if (!chunkHasTiles) {
++                            continue;
++                        }
++                        ChunkSection sec = sections[sy];
++                        if (sec == Chunk.a) {
++                            continue;
++                        }
++                        int lz = z & 15;
++                        if (sec.tracksBitMaps()) {
++                            SectionBitMap bits = sec.getHopperBits();
++                            if (bits == null || !bits.get(lx, ly, lz)) {
++                                continue;
++                            }
++                        } else if (sec.getType(lx, ly, lz).getBlock() != Blocks.HOPPER) {
++                            continue;
++                        }
++                        if (adjacentPos == null) {
++                            adjacentPos = BlockPosition.PooledBlockPosition.aquire();
++                        }
+                         adjacentPos.setValues(x, y, z);
+-                        TileEntityHopper hopper = MCUtil.getHopper(getWorld(), adjacentPos);
+-                        if (hopper == null) continue; // Avoid playing with the bounding boxes, if at all possible
++                        TileEntity te = cachedChunk.getTileEntityImmediately(adjacentPos);
++                        if (!(te instanceof TileEntityHopper)) {
++                            continue;
++                        }
++                        TileEntityHopper hopper = (TileEntityHopper) te;
+                         AxisAlignedBB hopperBoundingBox = hopper.getHopperLookupBoundingBox();
+-                        /*
+-                         * Check if the entity's bounding box intersects with the hopper's lookup box.
+-                         * This operation doesn't work both ways!
+-                         * Make sure you check if the entity's box intersects the hopper's box, not vice versa!
+-                         */
+-                        AxisAlignedBB boundingBox = this.getBoundingBox().shrink(0.1); // Imitate vanilla behavior
++                        if (boundingBox == null) {
++                            boundingBox = this.getBoundingBox().shrink(0.1); // Imitate vanilla behavior
++                        }
+                         if (boundingBox.intersects(hopperBoundingBox)) {
+                             return hopper;
+                         }
+@@ -41,8 +102,11 @@ public interface HopperPusher {
+             }
+             return null;
+         } finally {
+-            adjacentPos.free();
++            if (adjacentPos != null) {
++                adjacentPos.free();
++            }
+         }
++        // Antarctic end
+     }
+ 
+     boolean acceptItem(TileEntityHopper hopper);
+diff --git a/main/java/net/minecraft/server/BlockCactus.java b/main/java/net/minecraft/server/BlockCactus.java
+index fd585dab..0d3ffb68 100644
+--- a/main/java/net/minecraft/server/BlockCactus.java
++++ b/main/java/net/minecraft/server/BlockCactus.java
+@@ -19,20 +19,35 @@ public class BlockCactus extends Block {
+     }
+ 
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
+-        BlockPosition blockposition1 = blockposition.up();
+-
+-        if (world.isEmpty(blockposition1)) {
++        // Antarctic start - O(1) cached-chunk column lookups and lazy BlockPosition allocation
++        int bx = blockposition.getX();
++        int by = blockposition.getY();
++        int bz = blockposition.getZ();
++        Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                : null;
++        boolean isAirAbove = origin != null
++                ? origin.getBlockData(bx, by + 1, bz).getMaterial() == Material.AIR
++                : world.isEmpty(blockposition.up());
++
++        if (isAirAbove) {
+             int i;
+-
+-            for (i = 1; world.getType(blockposition.down(i)).getBlock() == this; ++i) {
+-                ;
++            if (origin != null) {
++                for (i = 1; origin.getBlockData(bx, by - i, bz).getBlock() == this; ++i) {
++                    ;
++                }
++            } else {
++                for (i = 1; world.getType(blockposition.down(i)).getBlock() == this; ++i) {
++                    ;
++                }
+             }
+ 
+             if (i < world.paperConfig.cactusMaxHeight) { // Paper - Configurable growth height
+                 int j = ((Integer) iblockdata.get(BlockCactus.AGE)).intValue();
+ 
+                 if (j >= (byte) range(3, ((100.0F / world.spigotConfig.cactusModifier) * 15) + 0.5F, 15)) { // Spigot
+-                    if (com.destroystokyo.paper.config.toml.modules.optimizations.Growth.cactusCheckSurvival && !this.b(world, blockposition1)) {
++                    BlockPosition blockposition1 = blockposition.up();
++                    if (com.destroystokyo.paper.config.toml.modules.optimizations.Growth.cactusCheckSurvival && !this.canCactusStayAt(world, origin, bx, by + 1, bz, blockposition1)) {
+                         if (org.bukkit.event.block.BlockGrowEvent.getHandlerList().getRegisteredListeners().length != 0) {
+                             org.bukkit.block.Block block = world.getWorld().getBlockAt(blockposition1.getX(), blockposition1.getY(), blockposition1.getZ());
+                             org.bukkit.block.BlockState state = block.getState();
+@@ -59,6 +74,7 @@ public class BlockCactus extends Block {
+ 
+             }
+         }
++        // Antarctic end
+     }
+ 
+     public AxisAlignedBB a(IBlockData iblockdata, IBlockAccess iblockaccess, BlockPosition blockposition) {
+@@ -85,24 +101,41 @@ public class BlockCactus extends Block {
+     }
+ 
+     public boolean b(World world, BlockPosition blockposition) {
+-        Iterator iterator = EnumDirection.EnumDirectionLimit.HORIZONTAL.iterator();
+-
+-        Material material;
+-
+-        do {
+-            if (!iterator.hasNext()) {
+-                Block block = world.getType(blockposition.down()).getBlock();
++        int bx = blockposition.getX();
++        int by = blockposition.getY();
++        int bz = blockposition.getZ();
++        Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                : null;
++        return this.canCactusStayAt(world, origin, bx, by, bz, blockposition);
++    }
+ 
+-                return block == Blocks.CACTUS || block == Blocks.SAND && !world.getType(blockposition.up()).getMaterial().isLiquid();
++    // Antarctic start - zero-alloc cactus survival check via 3x3 chunk neighbor graph
++    private boolean canCactusStayAt(World world, @javax.annotation.Nullable Chunk origin, int bx, int by, int bz, BlockPosition fallbackPos) {
++        if (origin == null) {
++            for (EnumDirection enumdirection : EnumDirection.HORIZONTAL) {
++                Material material = world.getType(fallbackPos.shift(enumdirection)).getMaterial();
++                if (material.isBuildable() || material == Material.LAVA) {
++                    return false;
++                }
+             }
++            Block block = world.getType(fallbackPos.down()).getBlock();
++            return block == Blocks.CACTUS || block == Blocks.SAND && !world.getType(fallbackPos.up()).getMaterial().isLiquid();
++        }
+ 
+-            EnumDirection enumdirection = (EnumDirection) iterator.next();
+-
+-            material = world.getType(blockposition.shift(enumdirection)).getMaterial();
+-        } while (!material.isBuildable() && material != Material.LAVA);
+-
+-        return false;
++        for (EnumDirection enumdirection : EnumDirection.HORIZONTAL) {
++            int nx = bx + enumdirection.getAdjacentX();
++            int nz = bz + enumdirection.getAdjacentZ();
++            Chunk nc = origin.getChunkForBlock(world, nx, nz);
++            Material material = (nc != null ? nc.getBlockData(nx, by, nz) : world.getType(nx, by, nz)).getMaterial();
++            if (material.isBuildable() || material == Material.LAVA) {
++                return false;
++            }
++        }
++        Block block = origin.getBlockData(bx, by - 1, bz).getBlock();
++        return block == Blocks.CACTUS || block == Blocks.SAND && !origin.getBlockData(bx, by + 1, bz).getMaterial().isLiquid();
+     }
++    // Antarctic end
+ 
+     public void a(World world, BlockPosition blockposition, IBlockData iblockdata, Entity entity) {
+         CraftEventFactory.blockDamage = world.getWorld().getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ()); // CraftBukkit
+diff --git a/main/java/net/minecraft/server/BlockCrops.java b/main/java/net/minecraft/server/BlockCrops.java
+index 55ed0c95..691312a1 100644
+--- a/main/java/net/minecraft/server/BlockCrops.java
++++ b/main/java/net/minecraft/server/BlockCrops.java
+@@ -84,13 +84,67 @@ public class BlockCrops extends BlockPlant implements IBlockFragilePlantElement
+     }
+ 
+     protected static float a(Block block, World world, BlockPosition blockposition) {
++        // Antarctic start - 3x3 chunk neighbor graph + zero BlockPosition allocations (bit-exact float order)
++        int bx = blockposition.getX();
++        int by = blockposition.getY();
++        int bz = blockposition.getZ();
++        Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                : null;
++        if (origin == null) {
++            float f = 1.0F;
++            BlockPosition blockposition1 = blockposition.down();
++
++            for (int i = -1; i <= 1; ++i) {
++                for (int j = -1; j <= 1; ++j) {
++                    float f1 = 0.0F;
++                    IBlockData iblockdata = world.getType(blockposition1.a(i, 0, j));
++
++                    if (iblockdata.getBlock() == Blocks.FARMLAND) {
++                        f1 = 1.0F;
++                        if (((Integer) iblockdata.get(BlockSoil.MOISTURE)).intValue() > 0) {
++                            f1 = 3.0F;
++                        }
++                    }
++
++                    if (i != 0 || j != 0) {
++                        f1 /= 4.0F;
++                    }
++
++                    f += f1;
++                }
++            }
++
++            BlockPosition blockposition2 = blockposition.north();
++            BlockPosition blockposition3 = blockposition.south();
++            BlockPosition blockposition4 = blockposition.west();
++            BlockPosition blockposition5 = blockposition.east();
++            boolean flag = block == world.getType(blockposition4).getBlock() || block == world.getType(blockposition5).getBlock();
++            boolean flag1 = block == world.getType(blockposition2).getBlock() || block == world.getType(blockposition3).getBlock();
++
++            if (flag && flag1) {
++                f /= 2.0F;
++            } else {
++                boolean flag2 = block == world.getType(blockposition4.north()).getBlock() || block == world.getType(blockposition5.north()).getBlock() || block == world.getType(blockposition5.south()).getBlock() || block == world.getType(blockposition4.south()).getBlock();
++
++                if (flag2) {
++                    f /= 2.0F;
++                }
++            }
++
++            return f;
++        }
++
+         float f = 1.0F;
+-        BlockPosition blockposition1 = blockposition.down();
++        int downY = by - 1;
+ 
+         for (int i = -1; i <= 1; ++i) {
++            int nx = bx + i;
+             for (int j = -1; j <= 1; ++j) {
++                int nz = bz + j;
+                 float f1 = 0.0F;
+-                IBlockData iblockdata = world.getType(blockposition1.a(i, 0, j));
++                Chunk nc = origin.getChunkForBlock(world, nx, nz);
++                IBlockData iblockdata = nc != null ? nc.getBlockData(nx, downY, nz) : world.getType(nx, downY, nz);
+ 
+                 if (iblockdata.getBlock() == Blocks.FARMLAND) {
+                     f1 = 1.0F;
+@@ -107,17 +161,16 @@ public class BlockCrops extends BlockPlant implements IBlockFragilePlantElement
+             }
+         }
+ 
+-        BlockPosition blockposition2 = blockposition.north();
+-        BlockPosition blockposition3 = blockposition.south();
+-        BlockPosition blockposition4 = blockposition.west();
+-        BlockPosition blockposition5 = blockposition.east();
+-        boolean flag = block == world.getType(blockposition4).getBlock() || block == world.getType(blockposition5).getBlock();
+-        boolean flag1 = block == world.getType(blockposition2).getBlock() || block == world.getType(blockposition3).getBlock();
++        boolean flag = block == getBlockCached(world, origin, bx - 1, by, bz) || block == getBlockCached(world, origin, bx + 1, by, bz);
++        boolean flag1 = block == getBlockCached(world, origin, bx, by, bz - 1) || block == getBlockCached(world, origin, bx, by, bz + 1);
+ 
+         if (flag && flag1) {
+             f /= 2.0F;
+         } else {
+-            boolean flag2 = block == world.getType(blockposition4.north()).getBlock() || block == world.getType(blockposition5.north()).getBlock() || block == world.getType(blockposition5.south()).getBlock() || block == world.getType(blockposition4.south()).getBlock();
++            boolean flag2 = block == getBlockCached(world, origin, bx - 1, by, bz - 1)
++                    || block == getBlockCached(world, origin, bx + 1, by, bz - 1)
++                    || block == getBlockCached(world, origin, bx + 1, by, bz + 1)
++                    || block == getBlockCached(world, origin, bx - 1, by, bz + 1);
+ 
+             if (flag2) {
+                 f /= 2.0F;
+@@ -125,7 +178,15 @@ public class BlockCrops extends BlockPlant implements IBlockFragilePlantElement
+         }
+ 
+         return f;
++        // Antarctic end
++    }
++
++    // Antarctic start
++    private static Block getBlockCached(World world, Chunk origin, int x, int y, int z) {
++        Chunk chunk = origin.getChunkForBlock(world, x, z);
++        return (chunk != null ? chunk.getBlockData(x, y, z) : world.getType(x, y, z)).getBlock();
+     }
++    // Antarctic end
+ 
+     public boolean f(World world, BlockPosition blockposition, IBlockData iblockdata) {
+         return (world.j(blockposition) >= 8 || world.h(blockposition)) && this.x(world.getType(blockposition.down()));
+diff --git a/main/java/net/minecraft/server/BlockMushroom.java b/main/java/net/minecraft/server/BlockMushroom.java
+index 83a0cabd..96a36fec 100644
+--- a/main/java/net/minecraft/server/BlockMushroom.java
++++ b/main/java/net/minecraft/server/BlockMushroom.java
+@@ -24,49 +24,201 @@ public class BlockMushroom extends BlockPlant implements IBlockFragilePlantEleme
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
+         final int sourceX = blockposition.getX(), sourceY = blockposition.getY(), sourceZ = blockposition.getZ(); // CraftBukkit
+         if (random.nextInt(Math.max(1, (int) (100.0F / world.spigotConfig.mushroomModifier) * 25)) == 0) { // Spigot
+-            int i = 5;
+-            boolean flag = true;
+-            Iterator iterator = BlockPosition.b(blockposition.a(-4, -1, -4), blockposition.a(4, 1, 4)).iterator();
++            // Antarctic start - O(1) SectionBitMap cap check + 3x3 chunk neighbor graph random walk
++            Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                    ? world.getChunkIfLoaded(sourceX >> 4, sourceZ >> 4)
++                    : null;
++            if (hasReachedMushroomCap(world, origin, sourceX, sourceY, sourceZ)) {
++                return;
++            }
+ 
+-            while (iterator.hasNext()) {
+-                BlockPosition blockposition1 = (BlockPosition) iterator.next();
++            int curX = sourceX;
++            int curY = sourceY;
++            int curZ = sourceZ;
++            int candX = curX + random.nextInt(3) - 1;
++            int candY = curY + random.nextInt(2) - random.nextInt(2);
++            int candZ = curZ + random.nextInt(3) - 1;
++            BlockPosition.MutableBlockPosition scratchPos = null;
+ 
+-                if (world.getType(blockposition1).getBlock() == this) {
+-                    --i;
+-                    if (i <= 0) {
+-                        return;
++            for (int j = 0; j < 4; ++j) {
++                if (candY >= 0 && candY < 256) {
++                    if (origin != null) {
++                        Chunk candChunk = origin.getChunkForBlock(world, candX, candZ);
++                        IBlockData candData = candChunk != null ? candChunk.getBlockData(candX, candY, candZ) : world.getType(candX, candY, candZ);
++                        if (candData.getMaterial() == Material.AIR) {
++                            if (scratchPos == null) {
++                                scratchPos = new BlockPosition.MutableBlockPosition();
++                            }
++                            if (this.canMushroomStay(world, candChunk, candX, candY, candZ, scratchPos)) {
++                                curX = candX;
++                                curY = candY;
++                                curZ = candZ;
++                            }
++                        }
++                    } else {
++                        if (scratchPos == null) {
++                            scratchPos = new BlockPosition.MutableBlockPosition();
++                        }
++                        scratchPos.c(candX, candY, candZ);
++                        if (world.isEmpty(scratchPos) && this.f(world, scratchPos, this.getBlockData())) {
++                            curX = candX;
++                            curY = candY;
++                            curZ = candZ;
++                        }
+                     }
+                 }
+-            }
+ 
+-            BlockPosition blockposition2 = blockposition.a(random.nextInt(3) - 1, random.nextInt(2) - random.nextInt(2), random.nextInt(3) - 1);
++                candX = curX + random.nextInt(3) - 1;
++                candY = curY + random.nextInt(2) - random.nextInt(2);
++                candZ = curZ + random.nextInt(3) - 1;
++            }
+ 
+-            for (int j = 0; j < 4; ++j) {
+-                if (world.isEmpty(blockposition2) && this.f(world, blockposition2, this.getBlockData())) {
+-                    blockposition = blockposition2;
++            if (candY >= 0 && candY < 256) {
++                boolean canPlaceTarget;
++                if (origin != null) {
++                    Chunk candChunk = origin.getChunkForBlock(world, candX, candZ);
++                    IBlockData candData = candChunk != null ? candChunk.getBlockData(candX, candY, candZ) : world.getType(candX, candY, candZ);
++                    if (candData.getMaterial() == Material.AIR) {
++                        if (scratchPos == null) {
++                            scratchPos = new BlockPosition.MutableBlockPosition();
++                        }
++                        canPlaceTarget = this.canMushroomStay(world, candChunk, candX, candY, candZ, scratchPos);
++                    } else {
++                        canPlaceTarget = false;
++                    }
++                } else {
++                    if (scratchPos == null) {
++                        scratchPos = new BlockPosition.MutableBlockPosition();
++                    }
++                    scratchPos.c(candX, candY, candZ);
++                    canPlaceTarget = world.isEmpty(scratchPos) && this.f(world, scratchPos, this.getBlockData());
+                 }
+ 
+-                blockposition2 = blockposition.a(random.nextInt(3) - 1, random.nextInt(2) - random.nextInt(2), random.nextInt(3) - 1);
++                if (canPlaceTarget) {
++                    // CraftBukkit start
++                    // world.setTypeAndData(blockposition2, this.getBlockData(), 2);
++                    org.bukkit.World bworld = world.getWorld();
++                    BlockState blockState = bworld.getBlockAt(candX, candY, candZ).getState();
++                    blockState.setType(org.bukkit.craftbukkit.util.CraftMagicNumbers.getMaterial(this)); // nms: this.id, 0, 2
++
++                    BlockSpreadEvent event = new BlockSpreadEvent(blockState.getBlock(), bworld.getBlockAt(sourceX, sourceY, sourceZ), blockState);
++                    world.getServer().getPluginManager().callEvent(event);
++
++                    if (!event.isCancelled()) {
++                        blockState.update(true);
++                    }
++                    // CraftBukkit end
++                }
+             }
++            // Antarctic end
++        }
+ 
+-            if (world.isEmpty(blockposition2) && this.f(world, blockposition2, this.getBlockData())) {
+-                // CraftBukkit start
+-                // world.setTypeAndData(blockposition2, this.getBlockData(), 2);
+-                org.bukkit.World bworld = world.getWorld();
+-                BlockState blockState = bworld.getBlockAt(blockposition2.getX(), blockposition2.getY(), blockposition2.getZ()).getState();
+-                blockState.setType(org.bukkit.craftbukkit.util.CraftMagicNumbers.getMaterial(this)); // nms: this.id, 0, 2
++    }
++
++    // Antarctic start
++    private boolean hasReachedMushroomCap(World world, @javax.annotation.Nullable Chunk origin, int bx, int by, int bz) {
++        if (origin == null) {
++            int remaining = 5;
++            BlockPosition.MutableBlockPosition pos = new BlockPosition.MutableBlockPosition();
++            for (int x = bx - 4; x <= bx + 4; ++x) {
++                for (int y = by - 1; y <= by + 1; ++y) {
++                    for (int z = bz - 4; z <= bz + 4; ++z) {
++                        pos.c(x, y, z);
++                        if (world.getType(pos).getBlock() == this && --remaining <= 0) {
++                            return true;
++                        }
++                    }
++                }
++            }
++            return false;
++        }
+ 
+-                BlockSpreadEvent event = new BlockSpreadEvent(blockState.getBlock(), bworld.getBlockAt(sourceX, sourceY, sourceZ), blockState);
+-                world.getServer().getPluginManager().callEvent(event);
++        int minY = Math.max(0, by - 1);
++        int maxY = Math.min(255, by + 1);
++        if (minY > maxY) {
++            return false;
++        }
++        int minCx = (bx - 4) >> 4;
++        int maxCx = (bx + 4) >> 4;
++        int minCz = (bz - 4) >> 4;
++        int maxCz = (bz + 4) >> 4;
++        int minSy = minY >> 4;
++        int maxSy = maxY >> 4;
++        int count = 0;
+ 
+-                if (!event.isCancelled()) {
+-                    blockState.update(true);
++        for (int cx = minCx; cx <= maxCx; ++cx) {
++            int x0 = Math.max(bx - 4, cx << 4);
++            int x1 = Math.min(bx + 4, (cx << 4) + 15);
++            int lx0 = x0 & 15;
++            int lx1 = x1 & 15;
++            for (int cz = minCz; cz <= maxCz; ++cz) {
++                int z0 = Math.max(bz - 4, cz << 4);
++                int z1 = Math.min(bz + 4, (cz << 4) + 15);
++                Chunk chunk = origin.getChunkForBlock(world, x0, z0);
++                if (chunk == null) {
++                    for (int x = x0; x <= x1; ++x) {
++                        for (int y = minY; y <= maxY; ++y) {
++                            for (int z = z0; z <= z1; ++z) {
++                                if (world.getType(x, y, z).getBlock() == this && ++count >= 5) {
++                                    return true;
++                                }
++                            }
++                        }
++                    }
++                    continue;
++                }
++                int lz0 = z0 & 15;
++                int lz1 = z1 & 15;
++                ChunkSection[] sections = chunk.getSections();
++                for (int sy = minSy; sy <= maxSy; ++sy) {
++                    ChunkSection sec = sections[sy];
++                    if (sec == Chunk.a) {
++                        continue;
++                    }
++                    int ly0 = Math.max(minY, sy << 4) & 15;
++                    int ly1 = Math.min(maxY, (sy << 4) + 15) & 15;
++                    if (sec.tracksBitMaps()) {
++                        me.stella.antarctic.spatial.SectionBitMap bits = sec.getMushroomBits(this);
++                        if (bits == null) {
++                            continue;
++                        }
++                        count += bits.countInBox(lx0, ly0, lz0, lx1, ly1, lz1, 5 - count);
++                        if (count >= 5) {
++                            return true;
++                        }
++                    } else {
++                        for (int ly = ly0; ly <= ly1; ++ly) {
++                            for (int lz = lz0; lz <= lz1; ++lz) {
++                                for (int lx = lx0; lx <= lx1; ++lx) {
++                                    if (sec.getType(lx, ly, lz).getBlock() == this && ++count >= 5) {
++                                        return true;
++                                    }
++                                }
++                            }
++                        }
++                    }
+                 }
+-                // CraftBukkit end
+             }
+         }
++        return false;
++    }
+ 
++    private boolean canMushroomStay(World world, @javax.annotation.Nullable Chunk candChunk, int x, int y, int z, BlockPosition.MutableBlockPosition scratchPos) {
++        if (y < 0 || y >= 256) {
++            return false;
++        }
++        IBlockData below = candChunk != null ? candChunk.getBlockData(x, y - 1, z) : world.getType(x, y - 1, z);
++        Block belowBlock = below.getBlock();
++        if (belowBlock == Blocks.MYCELIUM) {
++            return true;
++        }
++        if (belowBlock == Blocks.DIRT && below.get(BlockDirt.VARIANT) == BlockDirt.EnumDirtVariant.PODZOL) {
++            return true;
++        }
++        scratchPos.c(x, y, z);
++        return world.j(scratchPos) < 13 && this.x(below);
+     }
++    // Antarctic end
+ 
+     public boolean canPlace(World world, BlockPosition blockposition) {
+         return super.canPlace(world, blockposition) && this.f(world, blockposition, this.getBlockData());
+diff --git a/main/java/net/minecraft/server/BlockMycel.java b/main/java/net/minecraft/server/BlockMycel.java
+index 9461b4a2..8fba2313 100644
+--- a/main/java/net/minecraft/server/BlockMycel.java
++++ b/main/java/net/minecraft/server/BlockMycel.java
+@@ -28,7 +28,10 @@ public class BlockMycel extends Block {
+ 
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
+         if (!world.isClientSide) {
+-            if (world.getLightLevel(blockposition.up()) < 4 && world.getType(blockposition.up()).c() > 2) {
++            // Antarctic start - reuse light lookup, check opacity before light, and use 3x3 chunk graph for spread
++            BlockPosition upPos = blockposition.up();
++            int lightLevel = -1;
++            if (world.getType(upPos).c() > 2 && (lightLevel = world.getLightLevel(upPos)) < 4) {
+                 // CraftBukkit start
+                 // world.setTypeUpdate(blockposition, Blocks.DIRT.getBlockData().set(BlockDirt.VARIANT, BlockDirt.EnumDirtVariant.DIRT));
+                 org.bukkit.World bworld = world.getWorld();
+@@ -43,31 +46,54 @@ public class BlockMycel extends Block {
+                 }
+                 // CraftBukkit end
+             } else {
+-                if (world.getLightLevel(blockposition.up()) >= 9) {
++                if (lightLevel == -1) {
++                    lightLevel = world.getLightLevel(upPos);
++                }
++                if (lightLevel >= 9) {
++                    int bx = blockposition.getX();
++                    int by = blockposition.getY();
++                    int bz = blockposition.getZ();
++                    Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                            ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                            : null;
+                     for (int i = 0; i < 4; ++i) {
+-                        BlockPosition blockposition1 = blockposition.a(random.nextInt(3) - 1, random.nextInt(5) - 3, random.nextInt(3) - 1);
+-                        IBlockData iblockdata1 = world.getType(blockposition1);
+-                        IBlockData iblockdata2 = world.getType(blockposition1.up());
+-
+-                        if (iblockdata1.getBlock() == Blocks.DIRT && iblockdata1.get(BlockDirt.VARIANT) == BlockDirt.EnumDirtVariant.DIRT && world.getLightLevel(blockposition1.up()) >= 4 && iblockdata2.c() <= 2) {
+-                            // CraftBukkit start
+-                            // world.setTypeUpdate(blockposition1, this.getBlockData());
+-                            org.bukkit.World bworld = world.getWorld();
+-                            BlockState blockState = bworld.getBlockAt(blockposition1.getX(), blockposition1.getY(), blockposition1.getZ()).getState();
+-                            blockState.setType(CraftMagicNumbers.getMaterial(this));
+-
+-                            BlockSpreadEvent event = new BlockSpreadEvent(blockState.getBlock(), bworld.getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ()), blockState);
+-                            world.getServer().getPluginManager().callEvent(event);
+-
+-                            if (!event.isCancelled()) {
+-                                blockState.update(true);
++                        int tx = bx + random.nextInt(3) - 1;
++                        int ty = by + random.nextInt(5) - 3;
++                        int tz = bz + random.nextInt(3) - 1;
++                        Chunk targetChunk = origin != null ? origin.getChunkForBlock(world, tx, tz) : null;
++                        IBlockData iblockdata1;
++                        if (targetChunk != null) {
++                            iblockdata1 = targetChunk.getBlockData(tx, ty, tz);
++                        } else {
++                            iblockdata1 = world.getTypeIfLoaded(tx, ty, tz);
++                            if (iblockdata1 == null) {
++                                return;
++                            }
++                        }
++
++                        if (iblockdata1.getBlock() == Blocks.DIRT && iblockdata1.get(BlockDirt.VARIANT) == BlockDirt.EnumDirtVariant.DIRT) {
++                            IBlockData iblockdata2 = targetChunk != null ? targetChunk.getBlockData(tx, ty + 1, tz) : world.getType(tx, ty + 1, tz);
++                            if (iblockdata2.c() <= 2 && world.isLightLevel(new BlockPosition(tx, ty + 1, tz), 4)) {
++                                // CraftBukkit start
++                                // world.setTypeUpdate(blockposition1, this.getBlockData());
++                                org.bukkit.World bworld = world.getWorld();
++                                BlockState blockState = bworld.getBlockAt(tx, ty, tz).getState();
++                                blockState.setType(CraftMagicNumbers.getMaterial(this));
++
++                                BlockSpreadEvent event = new BlockSpreadEvent(blockState.getBlock(), bworld.getBlockAt(bx, by, bz), blockState);
++                                world.getServer().getPluginManager().callEvent(event);
++
++                                if (!event.isCancelled()) {
++                                    blockState.update(true);
++                                }
++                                // CraftBukkit end
+                             }
+-                            // CraftBukkit end
+                         }
+                     }
+                 }
+ 
+             }
++            // Antarctic end
+         }
+     }
+ 
+diff --git a/main/java/net/minecraft/server/BlockReed.java b/main/java/net/minecraft/server/BlockReed.java
+index d19dce83..8e984e10 100644
+--- a/main/java/net/minecraft/server/BlockReed.java
++++ b/main/java/net/minecraft/server/BlockReed.java
+@@ -20,59 +20,121 @@ public class BlockReed extends Block {
+     }
+ 
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
+-        if (world.getType(blockposition.down()).getBlock() == Blocks.REEDS || this.e(world, blockposition, iblockdata)) {
+-            if (world.isEmpty(blockposition.up())) {
+-                int i;
++        // Antarctic start - single-read support check, O(1) chunk-cached height count, and lazy up() alloc
++        int bx = blockposition.getX();
++        int by = blockposition.getY();
++        int bz = blockposition.getZ();
++        Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                : null;
++        if (origin == null) {
++            if (world.getType(blockposition.down()).getBlock() == Blocks.REEDS || this.e(world, blockposition, iblockdata)) {
++                if (world.isEmpty(blockposition.up())) {
++                    int i;
++                    for (i = 1; world.getType(blockposition.down(i)).getBlock() == this; ++i) {
++                        ;
++                    }
++                    if (i < world.paperConfig.reedMaxHeight) { // Paper - Configurable growth height
++                        int j = ((Integer) iblockdata.get(BlockReed.AGE)).intValue();
++                        if (j >= (byte) range(3, ((100.0F / world.spigotConfig.caneModifier) * 15) + 0.5F, 15)) { // Spigot
++                            BlockPosition upPos = blockposition.up();
++                            org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockGrowEvent(world, upPos.getX(), upPos.getY(), upPos.getZ(), this, 0);
++                            world.setTypeAndData(blockposition, iblockdata.set(BlockReed.AGE, Integer.valueOf(0)), 4);
++                        } else {
++                            world.setTypeAndData(blockposition, iblockdata.set(BlockReed.AGE, Integer.valueOf(j + 1)), 4);
++                        }
++                    }
++                }
++            }
++            return;
++        }
++
++        Block below = origin.getBlockData(bx, by - 1, bz).getBlock();
++        boolean isBottom = below != Blocks.REEDS;
++        if (isBottom) {
++            if (!this.canPlaceWithBelow(world, origin, bx, by, bz, below)) {
++                this.b(world, blockposition, iblockdata, 0);
++                world.setAir(blockposition);
++                return;
++            }
++        }
+ 
+-                for (i = 1; world.getType(blockposition.down(i)).getBlock() == this; ++i) {
++        if (origin.getBlockData(bx, by + 1, bz).getMaterial() == Material.AIR) {
++            int i;
++            if (isBottom) {
++                i = 1;
++            } else {
++                for (i = 2; origin.getBlockData(bx, by - i, bz).getBlock() == this; ++i) {
+                     ;
+                 }
++            }
+ 
+-                if (i < world.paperConfig.reedMaxHeight) { // Paper - Configurable growth height
+-                    int j = ((Integer) iblockdata.get(BlockReed.AGE)).intValue();
+-
+-                    if (j >= (byte) range(3, ((100.0F / world.spigotConfig.caneModifier) * 15) + 0.5F, 15)) { // Spigot
+-                        // CraftBukkit start
+-                        // world.setTypeUpdate(blockposition.up(), this.getBlockData()); // CraftBukkit
+-                        BlockPosition upPos = blockposition.up();
+-                        org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockGrowEvent(world, upPos.getX(), upPos.getY(), upPos.getZ(), this, 0);
+-                        world.setTypeAndData(blockposition, iblockdata.set(BlockReed.AGE, Integer.valueOf(0)), 4);
+-                        // CraftBukkit end
+-                    } else {
+-                        world.setTypeAndData(blockposition, iblockdata.set(BlockReed.AGE, Integer.valueOf(j + 1)), 4);
+-                    }
++            if (i < world.paperConfig.reedMaxHeight) { // Paper - Configurable growth height
++                int j = ((Integer) iblockdata.get(BlockReed.AGE)).intValue();
++
++                if (j >= (byte) range(3, ((100.0F / world.spigotConfig.caneModifier) * 15) + 0.5F, 15)) { // Spigot
++                    // CraftBukkit start
++                    org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockGrowEvent(world, bx, by + 1, bz, this, 0);
++                    world.setTypeAndData(blockposition, iblockdata.set(BlockReed.AGE, Integer.valueOf(0)), 4);
++                    // CraftBukkit end
++                } else {
++                    world.setTypeAndData(blockposition, iblockdata.set(BlockReed.AGE, Integer.valueOf(j + 1)), 4);
+                 }
+             }
+-
+         }
++        // Antarctic end
+     }
+ 
+     public boolean canPlace(World world, BlockPosition blockposition) {
++        // Antarctic start - 3x3 chunk neighbor graph + EnumDirection.HORIZONTAL
++        int bx = blockposition.getX();
++        int by = blockposition.getY();
++        int bz = blockposition.getZ();
++        Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                : null;
++        if (origin != null) {
++            return this.canPlaceWithBelow(world, origin, bx, by, bz, origin.getBlockData(bx, by - 1, bz).getBlock());
++        }
+         Block block = world.getType(blockposition.down()).getBlock();
+-
+         if (block == this) {
+             return true;
+         } else if (block != Blocks.GRASS && block != Blocks.DIRT && block != Blocks.SAND) {
+             return false;
+         } else {
+             BlockPosition blockposition1 = blockposition.down();
+-            Iterator iterator = EnumDirection.EnumDirectionLimit.HORIZONTAL.iterator();
+-
+-            IBlockData iblockdata;
+-
+-            do {
+-                if (!iterator.hasNext()) {
+-                    return false;
++            for (EnumDirection enumdirection : EnumDirection.HORIZONTAL) {
++                IBlockData iblockdata = world.getType(blockposition1.shift(enumdirection));
++                if (iblockdata.getMaterial() == Material.WATER || iblockdata.getBlock() == Blocks.FROSTED_ICE) {
++                    return true;
+                 }
++            }
++            return false;
++        }
++        // Antarctic end
++    }
+ 
+-                EnumDirection enumdirection = (EnumDirection) iterator.next();
+-
+-                iblockdata = world.getType(blockposition1.shift(enumdirection));
+-            } while (iblockdata.getMaterial() != Material.WATER && iblockdata.getBlock() != Blocks.FROSTED_ICE);
+-
++    // Antarctic start
++    private boolean canPlaceWithBelow(World world, Chunk origin, int bx, int by, int bz, Block below) {
++        if (below == this) {
+             return true;
+         }
++        if (below != Blocks.GRASS && below != Blocks.DIRT && below != Blocks.SAND) {
++            return false;
++        }
++        int wy = by - 1;
++        for (EnumDirection enumdirection : EnumDirection.HORIZONTAL) {
++            int nx = bx + enumdirection.getAdjacentX();
++            int nz = bz + enumdirection.getAdjacentZ();
++            Chunk nc = origin.getChunkForBlock(world, nx, nz);
++            IBlockData iblockdata = nc != null ? nc.getBlockData(nx, wy, nz) : world.getType(nx, wy, nz);
++            if (iblockdata.getMaterial() == Material.WATER || iblockdata.getBlock() == Blocks.FROSTED_ICE) {
++                return true;
++            }
++        }
++        return false;
+     }
++    // Antarctic end
+ 
+     public void a(IBlockData iblockdata, World world, BlockPosition blockposition, Block block, BlockPosition blockposition1) {
+         this.e(world, blockposition, iblockdata);
+diff --git a/main/java/net/minecraft/server/BlockSoil.java b/main/java/net/minecraft/server/BlockSoil.java
+index f235ea59..979140cb 100644
+--- a/main/java/net/minecraft/server/BlockSoil.java
++++ b/main/java/net/minecraft/server/BlockSoil.java
+@@ -103,19 +103,95 @@ public class BlockSoil extends Block {
+     }
+ 
+     private boolean d(World world, BlockPosition blockposition) {
+-        Iterator iterator = BlockPosition.b(blockposition.a(-4, 0, -4), blockposition.a(4, 1, 4)).iterator();
++        // Antarctic start - O(1) SectionBitMap water check + 3x3 chunk neighbor graph
++        int bx = blockposition.getX();
++        int by = blockposition.getY();
++        int bz = blockposition.getZ();
++        Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                : null;
++        if (origin == null) {
++            Iterator iterator = BlockPosition.b(blockposition.a(-4, 0, -4), blockposition.a(4, 1, 4)).iterator();
++
++            BlockPosition.MutableBlockPosition blockposition_mutableblockposition;
++
++            do {
++                if (!iterator.hasNext()) {
++                    return false;
++                }
++
++                blockposition_mutableblockposition = (BlockPosition.MutableBlockPosition) iterator.next();
++            } while (world.getType(blockposition_mutableblockposition).getMaterial() != Material.WATER);
++
++            return true;
++        }
+ 
+-        BlockPosition.MutableBlockPosition blockposition_mutableblockposition;
++        int minY = Math.max(0, by);
++        int maxY = Math.min(255, by + 1);
++        if (minY > maxY) {
++            return false;
++        }
+ 
+-        do {
+-            if (!iterator.hasNext()) {
+-                return false;
++        int minCx = (bx - 4) >> 4;
++        int maxCx = (bx + 4) >> 4;
++        int minCz = (bz - 4) >> 4;
++        int maxCz = (bz + 4) >> 4;
++        int minSy = minY >> 4;
++        int maxSy = maxY >> 4;
++
++        for (int cx = minCx; cx <= maxCx; ++cx) {
++            int x0 = Math.max(bx - 4, cx << 4);
++            int x1 = Math.min(bx + 4, (cx << 4) + 15);
++            int lx0 = x0 & 15;
++            int lx1 = x1 & 15;
++            for (int cz = minCz; cz <= maxCz; ++cz) {
++                int z0 = Math.max(bz - 4, cz << 4);
++                int z1 = Math.min(bz + 4, (cz << 4) + 15);
++                Chunk chunk = origin.getChunkForBlock(world, x0, z0);
++                if (chunk == null) {
++                    for (int x = x0; x <= x1; ++x) {
++                        for (int y = minY; y <= maxY; ++y) {
++                            for (int z = z0; z <= z1; ++z) {
++                                if (world.getType(x, y, z).getMaterial() == Material.WATER) {
++                                    return true;
++                                }
++                            }
++                        }
++                    }
++                    continue;
++                }
++                int lz0 = z0 & 15;
++                int lz1 = z1 & 15;
++                ChunkSection[] sections = chunk.getSections();
++                for (int sy = minSy; sy <= maxSy; ++sy) {
++                    ChunkSection sec = sections[sy];
++                    if (sec == Chunk.a) {
++                        continue;
++                    }
++                    int ly0 = Math.max(minY, sy << 4) & 15;
++                    int ly1 = Math.min(maxY, (sy << 4) + 15) & 15;
++                    if (sec.tracksBitMaps()) {
++                        me.stella.antarctic.spatial.SectionBitMap bits = sec.getWaterBits();
++                        if (bits != null && bits.anyInBox(lx0, ly0, lz0, lx1, ly1, lz1)) {
++                            return true;
++                        }
++                    } else {
++                        for (int ly = ly0; ly <= ly1; ++ly) {
++                            for (int lz = lz0; lz <= lz1; ++lz) {
++                                for (int lx = lx0; lx <= lx1; ++lx) {
++                                    if (sec.getType(lx, ly, lz).getMaterial() == Material.WATER) {
++                                        return true;
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
+             }
++        }
+ 
+-            blockposition_mutableblockposition = (BlockPosition.MutableBlockPosition) iterator.next();
+-        } while (world.getType(blockposition_mutableblockposition).getMaterial() != Material.WATER);
+-
+-        return true;
++        return false;
++        // Antarctic end
+     }
+ 
+     public void a(IBlockData iblockdata, World world, BlockPosition blockposition, Block block, BlockPosition blockposition1) {
+diff --git a/main/java/net/minecraft/server/BlockStem.java b/main/java/net/minecraft/server/BlockStem.java
+index 5ae7bd9d..b7d48f84 100644
+--- a/main/java/net/minecraft/server/BlockStem.java
++++ b/main/java/net/minecraft/server/BlockStem.java
+@@ -28,16 +28,16 @@ public class BlockStem extends BlockPlant implements IBlockFragilePlantElement {
+         int i = ((Integer) iblockdata.get(BlockStem.AGE)).intValue();
+ 
+         iblockdata = iblockdata.set(BlockStem.FACING, EnumDirection.UP);
+-        Iterator iterator = EnumDirection.EnumDirectionLimit.HORIZONTAL.iterator();
+-
+-        while (iterator.hasNext()) {
+-            EnumDirection enumdirection = (EnumDirection) iterator.next();
+-
+-            if (iblockaccess.getType(blockposition.shift(enumdirection)).getBlock() == this.blockFruit && i == 7) {
+-                iblockdata = iblockdata.set(BlockStem.FACING, enumdirection);
+-                break;
++        // Antarctic start - avoid EnumDirectionLimit iterator allocation
++        if (i == 7) {
++            for (EnumDirection enumdirection : EnumDirection.HORIZONTAL) {
++                if (iblockaccess.getType(blockposition.shift(enumdirection)).getBlock() == this.blockFruit) {
++                    iblockdata = iblockdata.set(BlockStem.FACING, enumdirection);
++                    break;
++                }
+             }
+         }
++        // Antarctic end
+ 
+         return iblockdata;
+     }
+@@ -59,23 +59,41 @@ public class BlockStem extends BlockPlant implements IBlockFragilePlantElement {
+                     // world.setTypeAndData(blockposition, iblockdata, 2); // CraftBukkit
+                     CraftEventFactory.handleBlockGrowEvent(world, blockposition.getX(), blockposition.getY(), blockposition.getZ(), this, toLegacyData(iblockdata)); // CraftBukkit
+                 } else {
+-                    Iterator iterator = EnumDirection.EnumDirectionLimit.HORIZONTAL.iterator();
+-
+-                    while (iterator.hasNext()) {
+-                        EnumDirection enumdirection = (EnumDirection) iterator.next();
+-
+-                        if (world.getType(blockposition.shift(enumdirection)).getBlock() == this.blockFruit) {
++                    // Antarctic start - 3x3 chunk neighbor graph + EnumDirection.HORIZONTAL
++                    int bx = blockposition.getX();
++                    int by = blockposition.getY();
++                    int bz = blockposition.getZ();
++                    Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                            ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                            : null;
++                    for (EnumDirection enumdirection : EnumDirection.HORIZONTAL) {
++                        int nx = bx + enumdirection.getAdjacentX();
++                        int nz = bz + enumdirection.getAdjacentZ();
++                        Block b;
++                        if (origin != null) {
++                            Chunk nc = origin.getChunkForBlock(world, nx, nz);
++                            b = (nc != null ? nc.getBlockData(nx, by, nz) : world.getType(nx, by, nz)).getBlock();
++                        } else {
++                            b = world.getType(nx, by, nz).getBlock();
++                        }
++                        if (b == this.blockFruit) {
+                             return;
+                         }
+                     }
+ 
+                     blockposition = blockposition.shift(EnumDirection.EnumDirectionLimit.HORIZONTAL.a(random));
+-                    Block block = world.getType(blockposition.down()).getBlock();
+-
+-                    if (world.getType(blockposition).getBlock().material == Material.AIR && (block == Blocks.FARMLAND || block == Blocks.DIRT || block == Blocks.GRASS)) {
++                    int tx = blockposition.getX();
++                    int ty = blockposition.getY();
++                    int tz = blockposition.getZ();
++                    Chunk tc = origin != null ? origin.getChunkForBlock(world, tx, tz) : null;
++                    Block block = (tc != null ? tc.getBlockData(tx, ty - 1, tz) : world.getType(tx, ty - 1, tz)).getBlock();
++                    Material targetMat = (tc != null ? tc.getBlockData(tx, ty, tz) : world.getType(tx, ty, tz)).getMaterial();
++
++                    if (targetMat == Material.AIR && (block == Blocks.FARMLAND || block == Blocks.DIRT || block == Blocks.GRASS)) {
+                         // world.setTypeUpdate(blockposition, this.blockFruit.getBlockData()); // CraftBukkit
+-                        CraftEventFactory.handleBlockGrowEvent(world, blockposition.getX(), blockposition.getY(), blockposition.getZ(), this.blockFruit, 0); // CraftBukkit
++                        CraftEventFactory.handleBlockGrowEvent(world, tx, ty, tz, this.blockFruit, 0); // CraftBukkit
+                     }
++                    // Antarctic end
+                 }
+             }
+ 
+diff --git a/main/java/net/minecraft/server/BlockVine.java b/main/java/net/minecraft/server/BlockVine.java
+index ac5b639a..4510ea8f 100644
+--- a/main/java/net/minecraft/server/BlockVine.java
++++ b/main/java/net/minecraft/server/BlockVine.java
+@@ -142,25 +142,7 @@ public class BlockVine extends Block {
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
+         if (!world.isClientSide) {
+             if (world.random.nextInt(Math.max(1, (int) (100.0F / world.spigotConfig.vineModifier) * 4)) == 0) { // Spigot
+-                boolean flag = true;
+-                int i = 5;
+-                boolean flag1 = false;
+-
+-                label178:
+-                for (int j = -4; j <= 4; ++j) {
+-                    for (int k = -4; k <= 4; ++k) {
+-                        for (int l = -1; l <= 1; ++l) {
+-                            if (world.getType(blockposition.a(j, l, k)).getBlock() == this) {
+-                                --i;
+-                                if (i <= 0) {
+-                                    flag1 = true;
+-                                    break label178;
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-
++                // Antarctic start - defer 9x3x9 vine density scan to the only branch that uses it
+                 EnumDirection enumdirection = EnumDirection.a(random);
+                 BlockPosition blockposition1 = blockposition.up();
+ 
+@@ -194,7 +176,8 @@ public class BlockVine extends Block {
+                     BlockPosition blockposition2;
+ 
+                     if (enumdirection.k().c() && !((Boolean) iblockdata.get(getDirection(enumdirection))).booleanValue()) {
+-                        if (!flag1) {
++                        if (!this.hasNearbyVineLimit(world, blockposition.getX(), blockposition.getY(), blockposition.getZ())) {
++                            // Antarctic end
+                             blockposition2 = blockposition.shift(enumdirection);
+                             iblockdata2 = world.getType(blockposition2);
+                             block = iblockdata2.getBlock();
+@@ -284,6 +267,98 @@ public class BlockVine extends Block {
+         }
+     }
+ 
++    // Antarctic start - O(1) SectionBitMap + 3x3 chunk neighbor graph vine density check
++    private boolean hasNearbyVineLimit(World world, int bx, int by, int bz) {
++        Chunk origin = (world.chunkProvider != null && !world.captureTreeGeneration)
++                ? world.getChunkIfLoaded(bx >> 4, bz >> 4)
++                : null;
++        if (origin == null) {
++            int remaining = 5;
++            BlockPosition.MutableBlockPosition pos = new BlockPosition.MutableBlockPosition();
++            for (int x = bx - 4; x <= bx + 4; ++x) {
++                for (int z = bz - 4; z <= bz + 4; ++z) {
++                    for (int y = by - 1; y <= by + 1; ++y) {
++                        pos.c(x, y, z);
++                        if (world.getType(pos).getBlock() == this && --remaining <= 0) {
++                            return true;
++                        }
++                    }
++                }
++            }
++            return false;
++        }
++
++        int minY = Math.max(0, by - 1);
++        int maxY = Math.min(255, by + 1);
++        if (minY > maxY) {
++            return false;
++        }
++        int minCx = (bx - 4) >> 4;
++        int maxCx = (bx + 4) >> 4;
++        int minCz = (bz - 4) >> 4;
++        int maxCz = (bz + 4) >> 4;
++        int minSy = minY >> 4;
++        int maxSy = maxY >> 4;
++        int count = 0;
++
++        for (int cx = minCx; cx <= maxCx; ++cx) {
++            int x0 = Math.max(bx - 4, cx << 4);
++            int x1 = Math.min(bx + 4, (cx << 4) + 15);
++            int lx0 = x0 & 15;
++            int lx1 = x1 & 15;
++            for (int cz = minCz; cz <= maxCz; ++cz) {
++                int z0 = Math.max(bz - 4, cz << 4);
++                int z1 = Math.min(bz + 4, (cz << 4) + 15);
++                Chunk chunk = origin.getChunkForBlock(world, x0, z0);
++                if (chunk == null) {
++                    for (int x = x0; x <= x1; ++x) {
++                        for (int y = minY; y <= maxY; ++y) {
++                            for (int z = z0; z <= z1; ++z) {
++                                if (world.getType(x, y, z).getBlock() == this && ++count >= 5) {
++                                    return true;
++                                }
++                            }
++                        }
++                    }
++                    continue;
++                }
++                int lz0 = z0 & 15;
++                int lz1 = z1 & 15;
++                ChunkSection[] sections = chunk.getSections();
++                for (int sy = minSy; sy <= maxSy; ++sy) {
++                    ChunkSection sec = sections[sy];
++                    if (sec == Chunk.a) {
++                        continue;
++                    }
++                    int ly0 = Math.max(minY, sy << 4) & 15;
++                    int ly1 = Math.min(maxY, (sy << 4) + 15) & 15;
++                    if (sec.tracksBitMaps()) {
++                        me.stella.antarctic.spatial.SectionBitMap bits = sec.getVineBits();
++                        if (bits == null) {
++                            continue;
++                        }
++                        count += bits.countInBox(lx0, ly0, lz0, lx1, ly1, lz1, 5 - count);
++                        if (count >= 5) {
++                            return true;
++                        }
++                    } else {
++                        for (int ly = ly0; ly <= ly1; ++ly) {
++                            for (int lz = lz0; lz <= lz1; ++lz) {
++                                for (int lx = lx0; lx <= lx1; ++lx) {
++                                    if (sec.getType(lx, ly, lz).getBlock() == this && ++count >= 5) {
++                                        return true;
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++        return false;
++    }
++    // Antarctic end
++
+     public IBlockData getPlacedState(World world, BlockPosition blockposition, EnumDirection enumdirection, float f, float f1, float f2, int i, EntityLiving entityliving) {
+         IBlockData iblockdata = this.getBlockData().set(BlockVine.UP, Boolean.valueOf(false)).set(BlockVine.NORTH, Boolean.valueOf(false)).set(BlockVine.EAST, Boolean.valueOf(false)).set(BlockVine.SOUTH, Boolean.valueOf(false)).set(BlockVine.WEST, Boolean.valueOf(false));
+ 
+diff --git a/test/java/net/minecraft/server/PlantationLookupGraphPerfTest.java b/test/java/net/minecraft/server/PlantationLookupGraphPerfTest.java
+new file mode 100644
+index 00000000..f801b983
+--- /dev/null
++++ b/test/java/net/minecraft/server/PlantationLookupGraphPerfTest.java
+@@ -0,0 +1,692 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.HopperPusher;
++import com.destroystokyo.paper.PaperWorldConfig;
++import com.destroystokyo.paper.antixray.ChunkPacketBlockController;
++import com.sun.management.ThreadMXBean;
++import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
++import org.bukkit.Bukkit;
++import org.bukkit.craftbukkit.CraftServer;
++import org.bukkit.craftbukkit.CraftWorld;
++import org.bukkit.plugin.SimplePluginManager;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import org.spigotmc.SpigotWorldConfig;
++import sun.misc.Unsafe;
++
++import java.lang.management.ManagementFactory;
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.Iterator;
++import java.util.Random;
++import java.util.logging.Logger;
++
++import static org.junit.Assert.*;
++
++public class PlantationLookupGraphPerfTest {
++
++    private static Unsafe UNSAFE;
++    private static boolean prevAsyncCatcher;
++    private static org.bukkit.Server prevBukkitServer;
++    private static boolean overrodeBukkitServer;
++
++    @BeforeClass
++    public static void init() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        UNSAFE = (Unsafe) f.get(null);
++        prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        ensureBukkitServer();
++    }
++
++    @org.junit.AfterClass
++    public static void restoreAsyncCatcher() throws Exception {
++        org.spigotmc.AsyncCatcher.enabled = prevAsyncCatcher;
++        if (overrodeBukkitServer) {
++            Field sField = Bukkit.class.getDeclaredField("server");
++            sField.setAccessible(true);
++            sField.set(null, prevBukkitServer);
++            overrodeBukkitServer = false;
++        }
++    }
++
++    private static void ensureBukkitServer() throws Exception {
++        if (Bukkit.getServer() instanceof CraftServer) {
++            return;
++        }
++        prevBukkitServer = Bukkit.getServer();
++        overrodeBukkitServer = true;
++        CraftServer server = (CraftServer) UNSAFE.allocateInstance(CraftServer.class);
++        Field loggerField = CraftServer.class.getDeclaredField("logger");
++        loggerField.setAccessible(true);
++        loggerField.set(server, Logger.getLogger("PlantationLookupGraphPerfTest"));
++
++        SimplePluginManager pm = (SimplePluginManager) UNSAFE.allocateInstance(SimplePluginManager.class);
++        Field pmField = CraftServer.class.getDeclaredField("pluginManager");
++        pmField.setAccessible(true);
++        pmField.set(server, pm);
++
++        Field sField = Bukkit.class.getDeclaredField("server");
++        sField.setAccessible(true);
++        sField.set(null, server);
++    }
++
++    private static final class TestChunkProviderServer extends ChunkProviderServer {
++        final Long2ObjectOpenHashMap<Chunk> map = new Long2ObjectOpenHashMap<>();
++
++        TestChunkProviderServer() {
++            super(null, null, null);
++        }
++
++        @Override
++        public Chunk getChunkIfLoaded(int x, int z) {
++            return map.get(ChunkCoordIntPair.a(x, z));
++        }
++
++        @Override
++        public Chunk getChunkAt(int x, int z) {
++            return map.get(ChunkCoordIntPair.a(x, z));
++        }
++    }
++
++    private static final class TestWorld extends WorldServer {
++        TestChunkProviderServer cps;
++
++        TestWorld() {
++            super(null, null, null, 0, null, null, null);
++        }
++
++        @Override
++        protected IChunkProvider n() {
++            return cps;
++        }
++
++        @Override
++        public Chunk getChunkIfLoaded(int x, int z) {
++            return cps.getChunkIfLoaded(x, z);
++        }
++
++        @Override
++        public Chunk getChunkAt(int x, int z) {
++            return cps.getChunkAt(x, z);
++        }
++
++        @Override
++        protected boolean isChunkLoaded(int x, int z, boolean flag) {
++            return cps.getChunkIfLoaded(x, z) != null;
++        }
++
++        @Override
++        public boolean isRaining() {
++            return false;
++        }
++
++        @Override
++        public boolean isRainingAt(BlockPosition pos) {
++            return false;
++        }
++    }
++
++    private static final class SubclassChunkSection extends ChunkSection {
++        SubclassChunkSection(int yPos, boolean flag) {
++            super(yPos, flag);
++        }
++    }
++
++    private static TestWorld newTestWorld(int minCx, int maxCx, int minCz, int maxCz) throws Exception {
++        TestWorld world = (TestWorld) UNSAFE.allocateInstance(TestWorld.class);
++        TestChunkProviderServer cps = (TestChunkProviderServer) UNSAFE.allocateInstance(TestChunkProviderServer.class);
++        Field mapField = TestChunkProviderServer.class.getDeclaredField("map");
++        mapField.setAccessible(true);
++        Long2ObjectOpenHashMap<Chunk> map = new Long2ObjectOpenHashMap<>();
++        mapField.set(cps, map);
++        world.cps = cps;
++        world.chunkProvider = cps;
++
++        world.worldData = new WorldData() {};
++        world.u = new ArrayList<>();
++        world.capturedBlockStates = new ArrayList<>();
++        world.capturedTileEntities = new HashMap<>();
++        world.worldProvider = new WorldProviderNormal();
++        Field mpField = World.class.getDeclaredField("methodProfiler");
++        mpField.setAccessible(true);
++        mpField.set(world, new MethodProfiler());
++        Field bField = World.class.getDeclaredField("b");
++        bField.setAccessible(true);
++        bField.set(world, new ArrayList<>());
++        Field plField = World.class.getDeclaredField("pendingLight");
++        plField.setAccessible(true);
++        plField.set(world, new me.stella.antarctic.collection.PendingLightRegistry(1024));
++        Field randField = World.class.getDeclaredField("random");
++        randField.setAccessible(true);
++        randField.set(world, new Random(12345L));
++
++        Field cpcField = World.class.getDeclaredField("chunkPacketBlockController");
++        cpcField.setAccessible(true);
++        cpcField.set(world, new ChunkPacketBlockController() {});
++
++        PaperWorldConfig pwc = (PaperWorldConfig) UNSAFE.allocateInstance(PaperWorldConfig.class);
++        pwc.cactusMaxHeight = 3;
++        pwc.reedMaxHeight = 3;
++        Field pwcField = World.class.getDeclaredField("paperConfig");
++        pwcField.setAccessible(true);
++        pwcField.set(world, pwc);
++
++        SpigotWorldConfig swc = (SpigotWorldConfig) UNSAFE.allocateInstance(SpigotWorldConfig.class);
++        swc.mushroomModifier = 100;
++        swc.vineModifier = 100;
++        swc.cactusModifier = 100;
++        swc.caneModifier = 100;
++        swc.wheatModifier = 100;
++        swc.pumpkinModifier = 100;
++        swc.melonModifier = 100;
++        Field swcField = World.class.getDeclaredField("spigotConfig");
++        swcField.setAccessible(true);
++        swcField.set(world, swc);
++
++        CraftWorld craftWorld = (CraftWorld) UNSAFE.allocateInstance(CraftWorld.class);
++        Field cwWorldField = CraftWorld.class.getDeclaredField("world");
++        cwWorldField.setAccessible(true);
++        cwWorldField.set(craftWorld, world);
++        Field wField = World.class.getDeclaredField("world");
++        wField.setAccessible(true);
++        wField.set(world, craftWorld);
++
++        Field secField = Chunk.class.getDeclaredField("sections");
++        secField.setAccessible(true);
++        Field cWorldField = Chunk.class.getDeclaredField("world");
++        cWorldField.setAccessible(true);
++        Field locXField = Chunk.class.getDeclaredField("locX");
++        locXField.setAccessible(true);
++        Field locZField = Chunk.class.getDeclaredField("locZ");
++        locZField.setAccessible(true);
++        Field heightField = Chunk.class.getDeclaredField("heightMap");
++        heightField.setAccessible(true);
++        Field hField = Chunk.class.getDeclaredField("h");
++        hField.setAccessible(true);
++        Field gField = Chunk.class.getDeclaredField("g");
++        gField.setAccessible(true);
++        Field tileField = Chunk.class.getDeclaredField("tileEntities");
++        tileField.setAccessible(true);
++        Field slicesField = Chunk.class.getDeclaredField("entitySlices");
++        slicesField.setAccessible(true);
++        Field ncField = Chunk.class.getDeclaredField("neighborChunks");
++        ncField.setAccessible(true);
++        Field litField = Chunk.class.getDeclaredField("lit");
++        litField.setAccessible(true);
++
++        for (int cx = minCx; cx <= maxCx; cx++) {
++            for (int cz = minCz; cz <= maxCz; cz++) {
++                Chunk chunk = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++                cWorldField.set(chunk, world);
++                locXField.setInt(chunk, cx);
++                locZField.setInt(chunk, cz);
++                heightField.set(chunk, new int[256]);
++                int[] precip = new int[256];
++                java.util.Arrays.fill(precip, -999);
++                hField.set(chunk, precip);
++                byte[] biomes = new byte[256];
++                java.util.Arrays.fill(biomes, (byte) -1);
++                gField.set(chunk, biomes);
++                tileField.set(chunk, new HashMap<>());
++                slicesField.set(chunk, new java.util.List[16]);
++                litField.setBoolean(chunk, true);
++                chunk.bukkitChunk = new org.bukkit.craftbukkit.CraftChunk(chunk);
++                Chunk[] nc = new Chunk[9];
++                nc[4] = chunk;
++                ncField.set(chunk, nc);
++
++                ChunkSection[] sections = new ChunkSection[16];
++                for (int sy = 0; sy < 16; sy++) {
++                    sections[sy] = Chunk.a;
++                }
++                sections[4] = new ChunkSection(64, true);
++                secField.set(chunk, sections);
++                map.put(ChunkCoordIntPair.a(cx, cz), chunk);
++            }
++        }
++
++        // Link 3x3 neighbor graph
++        for (int cx = minCx; cx <= maxCx; cx++) {
++            for (int cz = minCz; cz <= maxCz; cz++) {
++                Chunk c = map.get(ChunkCoordIntPair.a(cx, cz));
++                for (int dx = -1; dx <= 1; dx++) {
++                    for (int dz = -1; dz <= 1; dz++) {
++                        if (dx == 0 && dz == 0) continue;
++                        Chunk n = map.get(ChunkCoordIntPair.a(cx + dx, cz + dz));
++                        if (n != null) {
++                            c.linkNeighbor(dx, dz, n);
++                        }
++                    }
++                }
++            }
++        }
++        return world;
++    }
++
++    private static void setBlock(TestWorld world, int x, int y, int z, IBlockData data) {
++        Chunk chunk = world.getChunkIfLoaded(x >> 4, z >> 4);
++        ChunkSection[] sections = chunk.getSections();
++        ChunkSection sec = sections[y >> 4];
++        if (sec == Chunk.a) {
++            sec = new ChunkSection((y >> 4) << 4, true);
++            sections[y >> 4] = sec;
++        }
++        sec.setType(x & 15, y & 15, z & 15, data);
++    }
++
++    private static void setRandom(World world, Random random) throws Exception {
++        Field randField = World.class.getDeclaredField("random");
++        randField.setAccessible(true);
++        randField.set(world, random);
++    }
++
++    // Vanilla baselines
++    private static void vanillaMushroomTick(BlockMushroom block, World world, BlockPosition blockposition, Random random) {
++        if (random.nextInt(Math.max(1, (int) (100.0F / world.spigotConfig.mushroomModifier) * 25)) == 0) {
++            int i = 5;
++            Iterator iterator = BlockPosition.b(blockposition.a(-4, -1, -4), blockposition.a(4, 1, 4)).iterator();
++            while (iterator.hasNext()) {
++                BlockPosition blockposition1 = (BlockPosition) iterator.next();
++                if (world.getType(blockposition1).getBlock() == block && --i <= 0) {
++                    return;
++                }
++            }
++            BlockPosition blockposition2 = blockposition.a(random.nextInt(3) - 1, random.nextInt(2) - random.nextInt(2), random.nextInt(3) - 1);
++            for (int j = 0; j < 4; ++j) {
++                if (world.isEmpty(blockposition2) && block.f(world, blockposition2, block.getBlockData())) {
++                    blockposition = blockposition2;
++                }
++                blockposition2 = blockposition.a(random.nextInt(3) - 1, random.nextInt(2) - random.nextInt(2), random.nextInt(3) - 1);
++            }
++            if (world.isEmpty(blockposition2) && block.f(world, blockposition2, block.getBlockData())) {
++                world.setTypeAndData(blockposition2, block.getBlockData(), 3);
++            }
++        }
++    }
++
++    private static boolean vanillaSoilHasWater(World world, BlockPosition blockposition) {
++        Iterator iterator = BlockPosition.b(blockposition.a(-4, 0, -4), blockposition.a(4, 1, 4)).iterator();
++        while (iterator.hasNext()) {
++            BlockPosition.MutableBlockPosition pos = (BlockPosition.MutableBlockPosition) iterator.next();
++            if (world.getType(pos).getMaterial() == Material.WATER) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static float vanillaCropsSpeed(Block block, World world, BlockPosition blockposition) {
++        float f = 1.0F;
++        BlockPosition blockposition1 = blockposition.down();
++        for (int i = -1; i <= 1; ++i) {
++            for (int j = -1; j <= 1; ++j) {
++                float f1 = 0.0F;
++                IBlockData iblockdata = world.getType(blockposition1.a(i, 0, j));
++                if (iblockdata.getBlock() == Blocks.FARMLAND) {
++                    f1 = 1.0F;
++                    if (iblockdata.get(BlockSoil.MOISTURE) > 0) {
++                        f1 = 3.0F;
++                    }
++                }
++                if (i != 0 || j != 0) {
++                    f1 /= 4.0F;
++                }
++                f += f1;
++            }
++        }
++        BlockPosition blockposition2 = blockposition.north();
++        BlockPosition blockposition3 = blockposition.south();
++        BlockPosition blockposition4 = blockposition.west();
++        BlockPosition blockposition5 = blockposition.east();
++        boolean flag = block == world.getType(blockposition4).getBlock() || block == world.getType(blockposition5).getBlock();
++        boolean flag1 = block == world.getType(blockposition2).getBlock() || block == world.getType(blockposition3).getBlock();
++        if (flag && flag1) {
++            f /= 2.0F;
++        } else {
++            boolean flag2 = block == world.getType(blockposition4.north()).getBlock()
++                    || block == world.getType(blockposition5.north()).getBlock()
++                    || block == world.getType(blockposition5.south()).getBlock()
++                    || block == world.getType(blockposition4.south()).getBlock();
++            if (flag2) {
++                f /= 2.0F;
++            }
++        }
++        return f;
++    }
++
++    private static TileEntityHopper vanillaFindHopper(HopperPusher pusher) {
++        int cx = MathHelper.floor(pusher.getX());
++        int cy = MathHelper.floor(pusher.getY());
++        int cz = MathHelper.floor(pusher.getZ());
++        for (int x = cx - 1; x <= cx + 1; x++) {
++            for (int y = Math.max(0, cy - 1); y <= Math.min(255, cy + 1); y++) {
++                for (int z = cz - 1; z <= cz + 1; z++) {
++                    TileEntityHopper hopper = MCUtil.getHopper(pusher.getWorld(), new BlockPosition(x, y, z));
++                    if (hopper == null) continue;
++                    if (pusher.getBoundingBox().shrink(0.1).intersects(hopper.getHopperLookupBoundingBox())) {
++                        return hopper;
++                    }
++                }
++            }
++        }
++        return null;
++    }
++
++    @Test
++    public void testMushroomAndSoilAndVineAndMycelParity() throws Exception {
++        for (long seed = 1L; seed <= 30L; seed++) {
++            TestWorld expectedWorld = newTestWorld(-1, 1, -1, 1);
++            TestWorld actualWorld = newTestWorld(-1, 1, -1, 1);
++
++            for (int x = 10; x <= 22; x++) {
++                for (int z = -2; z <= 6; z++) {
++                    IBlockData floor = (x == 16) ? Blocks.DIRT.getBlockData().set(BlockDirt.VARIANT, BlockDirt.EnumDirtVariant.PODZOL)
++                            : ((z & 1) == 0 ? Blocks.MYCELIUM.getBlockData() : Blocks.STONE.getBlockData());
++                    setBlock(expectedWorld, x, 63, z, floor);
++                    setBlock(actualWorld, x, 63, z, floor);
++                }
++            }
++            BlockPosition src = new BlockPosition(15, 64, 2);
++            setBlock(expectedWorld, 15, 64, 2, Blocks.BROWN_MUSHROOM.getBlockData());
++            setBlock(actualWorld, 15, 64, 2, Blocks.BROWN_MUSHROOM.getBlockData());
++
++            Random rExp = new Random(seed);
++            Random rAct = new Random(seed);
++            for (int t = 0; t < 200; t++) {
++                vanillaMushroomTick((BlockMushroom) Blocks.BROWN_MUSHROOM, expectedWorld, src, rExp);
++                Blocks.BROWN_MUSHROOM.b(actualWorld, src, Blocks.BROWN_MUSHROOM.getBlockData(), rAct);
++            }
++            assertEquals(rExp.nextInt(), rAct.nextInt());
++            for (int x = 10; x <= 22; x++) {
++                for (int y = 63; y <= 65; y++) {
++                    for (int z = -2; z <= 6; z++) {
++                        assertEquals(expectedWorld.getType(x, y, z), actualWorld.getType(x, y, z));
++                    }
++                }
++            }
++        }
++
++        // Soil cross-chunk water + SubclassChunkSection fallback
++        TestWorld soilWorld = newTestWorld(0, 1, 0, 1);
++        BlockPosition farmPos = new BlockPosition(15, 64, 15);
++        setBlock(soilWorld, 15, 64, 15, Blocks.FARMLAND.getBlockData().set(BlockSoil.MOISTURE, 3));
++        Blocks.FARMLAND.b(soilWorld, farmPos, soilWorld.getType(farmPos), soilWorld.random);
++        assertEquals(2, soilWorld.getType(farmPos).get(BlockSoil.MOISTURE).intValue());
++
++        setBlock(soilWorld, 19, 65, 19, Blocks.WATER.getBlockData());
++        assertTrue(vanillaSoilHasWater(soilWorld, farmPos));
++        Blocks.FARMLAND.b(soilWorld, farmPos, soilWorld.getType(farmPos), soilWorld.random);
++        assertEquals(7, soilWorld.getType(farmPos).get(BlockSoil.MOISTURE).intValue());
++
++        Chunk c11 = soilWorld.getChunkIfLoaded(1, 1);
++        SubclassChunkSection sub = new SubclassChunkSection(64, true);
++        sub.setType(3, 1, 3, Blocks.WATER.getBlockData());
++        c11.getSections()[4] = sub;
++        assertFalse(sub.tracksBitMaps());
++        setBlock(soilWorld, 15, 64, 15, Blocks.FARMLAND.getBlockData().set(BlockSoil.MOISTURE, 1));
++        Blocks.FARMLAND.b(soilWorld, farmPos, soilWorld.getType(farmPos), soilWorld.random);
++        assertEquals(7, soilWorld.getType(farmPos).get(BlockSoil.MOISTURE).intValue());
++
++        // Vine cap check
++        TestWorld vineWorld = newTestWorld(0, 0, 0, 0);
++        BlockPosition vinePos = new BlockPosition(8, 65, 8);
++        IBlockData vineNorth = Blocks.VINE.getBlockData().set(BlockVine.NORTH, true);
++        setBlock(vineWorld, 8, 65, 7, Blocks.STONE.getBlockData());
++        setBlock(vineWorld, 8, 65, 8, vineNorth);
++        for (int i = 0; i < 4; i++) {
++            setBlock(vineWorld, 5 + i, 65, 10, vineNorth);
++        }
++        long matchingSeed = -1L;
++        for (long s = 0; s < 5000; s++) {
++            Random r = new Random(s);
++            if (r.nextInt(4) == 0 && EnumDirection.a(r) == EnumDirection.EAST) {
++                matchingSeed = s;
++                break;
++            }
++        }
++        assertTrue(matchingSeed >= 0);
++        setBlock(vineWorld, 9, 65, 8, Blocks.STONE.getBlockData());
++        setRandom(vineWorld, new Random(matchingSeed));
++        Blocks.VINE.b(vineWorld, vinePos, vineNorth, vineWorld.random);
++        assertFalse(vineWorld.getType(vinePos).get(BlockVine.EAST));
++
++        setBlock(vineWorld, 5, 65, 10, Blocks.AIR.getBlockData());
++        setRandom(vineWorld, new Random(matchingSeed));
++        Blocks.VINE.b(vineWorld, vinePos, vineNorth, vineWorld.random);
++        assertTrue(vineWorld.getType(vinePos).get(BlockVine.EAST));
++
++        // Mycelium spread
++        TestWorld mycelWorld = newTestWorld(0, 0, 0, 0);
++        BlockPosition mPos = new BlockPosition(8, 64, 8);
++        setBlock(mycelWorld, 8, 64, 8, Blocks.MYCELIUM.getBlockData());
++        mycelWorld.getChunkIfLoaded(0, 0).getSections()[4].a(8, 1, 8, 15);
++        mycelWorld.getChunkIfLoaded(0, 0).getSections()[4].b(8, 1, 8, 15);
++        setBlock(mycelWorld, 7, 64, 8, Blocks.DIRT.getBlockData().set(BlockDirt.VARIANT, BlockDirt.EnumDirtVariant.DIRT));
++        mycelWorld.getChunkIfLoaded(0, 0).getSections()[4].a(7, 1, 8, 15);
++        mycelWorld.getChunkIfLoaded(0, 0).getSections()[4].b(7, 1, 8, 15);
++        Random mycelRng = new Random(42L);
++        for (int s = 0; s < 300; s++) {
++            Blocks.MYCELIUM.b(mycelWorld, mPos, Blocks.MYCELIUM.getBlockData(), mycelRng);
++        }
++        assertEquals(Blocks.MYCELIUM, mycelWorld.getType(7, 64, 8).getBlock());
++        // Unloaded chunk boundary at x=15 -> must not throw
++        BlockPosition edgeMycel = new BlockPosition(15, 64, 8);
++        setBlock(mycelWorld, 15, 64, 8, Blocks.MYCELIUM.getBlockData());
++        mycelWorld.getChunkIfLoaded(0, 0).getSections()[4].a(15, 1, 8, 15);
++        Blocks.MYCELIUM.b(mycelWorld, edgeMycel, Blocks.MYCELIUM.getBlockData(), mycelRng);
++    }
++
++    @Test
++    public void testCactusReedCropsStemAndHopperPusherParity() throws Exception {
++        TestWorld world = newTestWorld(0, 1, 0, 1);
++
++        // Cactus: chunk border survival + growth
++        setBlock(world, 15, 63, 8, Blocks.SAND.getBlockData());
++        setBlock(world, 15, 64, 8, Blocks.CACTUS.getBlockData().set(BlockCactus.AGE, 15));
++        assertTrue(Blocks.CACTUS.b(world, new BlockPosition(15, 64, 8)));
++        setBlock(world, 16, 64, 8, Blocks.STONE.getBlockData()); // across chunk border
++        assertFalse(Blocks.CACTUS.b(world, new BlockPosition(15, 64, 8)));
++        setBlock(world, 16, 64, 8, Blocks.AIR.getBlockData());
++        Blocks.CACTUS.b(world, new BlockPosition(15, 64, 8), world.getType(15, 64, 8), world.random);
++        assertEquals(Blocks.CACTUS, world.getType(15, 65, 8).getBlock());
++
++        // Reed: cross-chunk water + stacked growth
++        setBlock(world, 15, 63, 12, Blocks.SAND.getBlockData());
++        setBlock(world, 16, 63, 12, Blocks.WATER.getBlockData()); // across chunk border
++        setBlock(world, 15, 64, 12, Blocks.REEDS.getBlockData().set(BlockReed.AGE, 15));
++        assertTrue(Blocks.REEDS.canPlace(world, new BlockPosition(15, 64, 12)));
++        Blocks.REEDS.b(world, new BlockPosition(15, 64, 12), world.getType(15, 64, 12), world.random);
++        assertEquals(Blocks.REEDS, world.getType(15, 65, 12).getBlock());
++
++        // Crops: bit-exact float parity across chunk border
++        for (int m = 0; m <= 7; m++) {
++            setBlock(world, 14 + (m % 3), 63, 14 + (m / 3), Blocks.FARMLAND.getBlockData().set(BlockSoil.MOISTURE, m));
++        }
++        setBlock(world, 16, 64, 15, Blocks.WHEAT.getBlockData());
++        setBlock(world, 15, 64, 16, Blocks.WHEAT.getBlockData());
++        BlockPosition cropPos = new BlockPosition(15, 64, 15);
++        setBlock(world, 15, 64, 15, Blocks.WHEAT.getBlockData());
++        assertEquals(Float.floatToIntBits(vanillaCropsSpeed(Blocks.WHEAT, world, cropPos)),
++                Float.floatToIntBits(BlockCrops.a(Blocks.WHEAT, world, cropPos)));
++
++        // HopperPusher: tie-breaking & section boundary y=63/64
++        TileEntityHopper h1 = new TileEntityHopper();
++        h1.setPosition(new BlockPosition(15, 63, 15));
++        setBlock(world, 15, 63, 15, Blocks.HOPPER.getBlockData());
++        world.getChunkIfLoaded(0, 0).getTileEntities().put(new BlockPosition(15, 63, 15), h1);
++
++        TileEntityHopper h2 = new TileEntityHopper();
++        h2.setPosition(new BlockPosition(16, 64, 15));
++        setBlock(world, 16, 64, 15, Blocks.HOPPER.getBlockData());
++        world.getChunkIfLoaded(1, 0).getTileEntities().put(new BlockPosition(16, 64, 15), h2);
++
++        HopperPusher itemBetween = new HopperPusher() {
++            final AxisAlignedBB bb = new AxisAlignedBB(15.2, 63.8, 15.2, 15.8, 64.4, 15.8);
++            @Override public boolean acceptItem(TileEntityHopper hopper) { return true; }
++            @Override public AxisAlignedBB getBoundingBox() { return bb; }
++            @Override public World getWorld() { return world; }
++            @Override public double getX() { return 15.5; }
++            @Override public double getY() { return 64.1; }
++            @Override public double getZ() { return 15.5; }
++        };
++        assertSame(vanillaFindHopper(itemBetween), itemBetween.findHopper());
++    }
++
++    @Test
++    public void benchmarkLookupGraphAndBitMaps() throws Exception {
++        TestWorld world = newTestWorld(0, 1, 0, 1);
++
++        // Setup 1: Mushroom cap miss (4 mushrooms)
++        BlockPosition mushPos = new BlockPosition(15, 64, 15);
++        setBlock(world, 15, 64, 15, Blocks.BROWN_MUSHROOM.getBlockData());
++        setBlock(world, 12, 64, 12, Blocks.BROWN_MUSHROOM.getBlockData());
++        setBlock(world, 18, 64, 18, Blocks.BROWN_MUSHROOM.getBlockData());
++        setBlock(world, 12, 64, 18, Blocks.BROWN_MUSHROOM.getBlockData());
++
++        // Setup 2: Soil water in section (water at 19,65,19)
++        BlockPosition soilPos = new BlockPosition(15, 64, 15);
++        setBlock(world, 15, 64, 15, Blocks.FARMLAND.getBlockData().set(BlockSoil.MOISTURE, 7));
++        setBlock(world, 19, 65, 19, Blocks.WATER.getBlockData());
++
++        // Setup 3: HopperPusher inside a hopper-containing floor section (hopper at 2,64,2; item at 10,64,10)
++        TileEntityHopper floorHopper = new TileEntityHopper();
++        floorHopper.setPosition(new BlockPosition(2, 64, 2));
++        setBlock(world, 2, 64, 2, Blocks.HOPPER.getBlockData());
++        world.getChunkIfLoaded(0, 0).getTileEntities().put(new BlockPosition(2, 64, 2), floorHopper);
++
++        HopperPusher itemAwayFromHopper = new HopperPusher() {
++            final AxisAlignedBB bb = new AxisAlignedBB(10.1, 64.1, 10.1, 10.35, 64.35, 10.35);
++            @Override public boolean acceptItem(TileEntityHopper hopper) { return true; }
++            @Override public AxisAlignedBB getBoundingBox() { return bb; }
++            @Override public World getWorld() { return world; }
++            @Override public double getX() { return 10.2; }
++            @Override public double getY() { return 64.2; }
++            @Override public double getZ() { return 10.2; }
++        };
++
++        // Setup 4: BlockCrops.a
++        BlockPosition cropPos = new BlockPosition(8, 65, 8);
++        setBlock(world, 8, 64, 8, Blocks.FARMLAND.getBlockData().set(BlockSoil.MOISTURE, 7));
++        setBlock(world, 8, 65, 8, Blocks.WHEAT.getBlockData());
++
++        ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
++        long tid = Thread.currentThread().getId();
++        int iterations = 30_000;
++        Random alwaysZero = new Random(0L) {
++            @Override public int nextInt(int bound) { return 0; }
++        };
++
++        // Warmup
++        for (int i = 0; i < 3000; i++) {
++            vanillaSoilHasWater(world, soilPos);
++            Blocks.FARMLAND.b(world, soilPos, Blocks.FARMLAND.getBlockData().set(BlockSoil.MOISTURE, 7), alwaysZero);
++            vanillaMushroomTick((BlockMushroom) Blocks.BROWN_MUSHROOM, world, mushPos, alwaysZero);
++            Blocks.BROWN_MUSHROOM.b(world, mushPos, Blocks.BROWN_MUSHROOM.getBlockData(), alwaysZero);
++            vanillaFindHopper(itemAwayFromHopper);
++            itemAwayFromHopper.findHopper();
++            vanillaCropsSpeed(Blocks.WHEAT, world, cropPos);
++            BlockCrops.a(Blocks.WHEAT, world, cropPos);
++        }
++
++        // 1. Soil
++        long a0 = bean.getThreadAllocatedBytes(tid);
++        long t0 = System.nanoTime();
++        int sink = 0;
++        for (int i = 0; i < iterations; i++) {
++            if (vanillaSoilHasWater(world, soilPos)) sink++;
++        }
++        long soilBaseNs = System.nanoTime() - t0;
++        long soilBaseAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        IBlockData farm7 = Blocks.FARMLAND.getBlockData().set(BlockSoil.MOISTURE, 7);
++        for (int i = 0; i < iterations; i++) {
++            Blocks.FARMLAND.b(world, soilPos, farm7, alwaysZero);
++        }
++        long soilOptNs = System.nanoTime() - t0;
++        long soilOptAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        // 2. Mushroom
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            vanillaMushroomTick((BlockMushroom) Blocks.BROWN_MUSHROOM, world, mushPos, alwaysZero);
++        }
++        long mushBaseNs = System.nanoTime() - t0;
++        long mushBaseAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        IBlockData mushState = Blocks.BROWN_MUSHROOM.getBlockData();
++        for (int i = 0; i < iterations; i++) {
++            Blocks.BROWN_MUSHROOM.b(world, mushPos, mushState, alwaysZero);
++        }
++        long mushOptNs = System.nanoTime() - t0;
++        long mushOptAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        // 3. HopperPusher
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            if (vanillaFindHopper(itemAwayFromHopper) != null) sink++;
++        }
++        long hopperBaseNs = System.nanoTime() - t0;
++        long hopperBaseAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            if (itemAwayFromHopper.findHopper() != null) sink++;
++        }
++        long hopperOptNs = System.nanoTime() - t0;
++        long hopperOptAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        // 4. Crops speed
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        float fSink = 0f;
++        for (int i = 0; i < iterations; i++) {
++            fSink += vanillaCropsSpeed(Blocks.WHEAT, world, cropPos);
++        }
++        long cropBaseNs = System.nanoTime() - t0;
++        long cropBaseAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            fSink += BlockCrops.a(Blocks.WHEAT, world, cropPos);
++        }
++        long cropOptNs = System.nanoTime() - t0;
++        long cropOptAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        System.out.printf("SOIL_GRAPH_BENCH sink=%d base=%.1f ns/op (%d B/op) opt=%.1f ns/op (%d B/op) speedup=%.2fx%n",
++                sink, soilBaseNs / (double) iterations, soilBaseAlloc / iterations,
++                soilOptNs / (double) iterations, soilOptAlloc / iterations,
++                soilBaseNs / (double) Math.max(1L, soilOptNs));
++        System.out.printf("MUSHROOM_GRAPH_BENCH base=%.1f ns/op (%d B/op) opt=%.1f ns/op (%d B/op) speedup=%.2fx%n",
++                mushBaseNs / (double) iterations, mushBaseAlloc / iterations,
++                mushOptNs / (double) iterations, mushOptAlloc / iterations,
++                mushBaseNs / (double) Math.max(1L, mushOptNs));
++        System.out.printf("HOPPER_PUSHER_BENCH base=%.1f ns/op (%d B/op) opt=%.1f ns/op (%d B/op) speedup=%.2fx%n",
++                hopperBaseNs / (double) iterations, hopperBaseAlloc / iterations,
++                hopperOptNs / (double) iterations, hopperOptAlloc / iterations,
++                hopperBaseNs / (double) Math.max(1L, hopperOptNs));
++        System.out.printf("CROPS_GRAPH_BENCH f=%.1f base=%.1f ns/op (%d B/op) opt=%.1f ns/op (%d B/op) speedup=%.2fx%n",
++                fSink, cropBaseNs / (double) iterations, cropBaseAlloc / iterations,
++                cropOptNs / (double) iterations, cropOptAlloc / iterations,
++                cropBaseNs / (double) Math.max(1L, cropOptNs));
++
++        assertTrue(soilOptNs < soilBaseNs);
++        assertTrue(mushOptNs < mushBaseNs);
++        assertTrue(hopperOptNs < hopperBaseNs);
++        assertTrue(cropOptNs < cropBaseNs);
++        assertEquals(0L, soilOptAlloc);
++        assertEquals(0L, hopperOptAlloc);
++        assertEquals(0L, cropOptAlloc);
++    }
++}
