@@ -1,0 +1,327 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 12:08:24 +0700
+Subject: [PATCH 277/277] fix: flush queued I/O safely on watchdog timeout
+ without racing stop
+
+
+diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
+index 54b35d39..9f4dae3a 100644
+--- a/main/java/net/minecraft/server/MinecraftServer.java
++++ b/main/java/net/minecraft/server/MinecraftServer.java
+@@ -531,9 +531,18 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+ 
+     // CraftBukkit start
+     private boolean hasStopped = false;
++    private volatile boolean antarcticWatchdogShutdown = false;
+     private final Object stopLock = new Object();
+     // CraftBukkit end
+ 
++    public void markWatchdogShutdown() {
++        this.antarcticWatchdogShutdown = true;
++    }
++
++    public boolean isWatchdogShutdown() {
++        return this.antarcticWatchdogShutdown;
++    }
++
+     public void stop() throws ExceptionWorldConflict { // CraftBukkit - added throws
+         // CraftBukkit start - prevent double stopping on multiple threads
+         synchronized(stopLock) {
+diff --git a/main/java/net/minecraft/server/WorldNBTStorage.java b/main/java/net/minecraft/server/WorldNBTStorage.java
+index dd05d87a..1feb95d0 100644
+--- a/main/java/net/minecraft/server/WorldNBTStorage.java
++++ b/main/java/net/minecraft/server/WorldNBTStorage.java
+@@ -68,7 +68,11 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+     }
+ 
+     public static void awaitAllPendingSaves() {
+-        long deadline = System.currentTimeMillis() + 30000L;
++        awaitAllPendingSaves(30000L);
++    }
++
++    public static void awaitAllPendingSaves(long timeoutMs) {
++        long deadline = System.currentTimeMillis() + Math.max(0L, timeoutMs);
+         while (!pendingSaves.isEmpty() && System.currentTimeMillis() < deadline) {
+             CompletableFuture<?>[] futures = pendingSaves.values().toArray(new CompletableFuture[0]);
+             if (futures.length == 0) break;
+diff --git a/main/java/org/bukkit/craftbukkit/util/ServerShutdownThread.java b/main/java/org/bukkit/craftbukkit/util/ServerShutdownThread.java
+index bbb5a84f..d9459ee3 100644
+--- a/main/java/org/bukkit/craftbukkit/util/ServerShutdownThread.java
++++ b/main/java/org/bukkit/craftbukkit/util/ServerShutdownThread.java
+@@ -13,6 +13,9 @@ public class ServerShutdownThread extends Thread {
+     @Override
+     public void run() {
+         try {
++            if (server.isWatchdogShutdown()) {
++                return;
++            }
+             org.spigotmc.AsyncCatcher.enabled = false; // Spigot
+             org.spigotmc.AsyncCatcher.shuttingDown = true; // Paper
+             server.stop();
+diff --git a/main/java/org/spigotmc/RestartCommand.java b/main/java/org/spigotmc/RestartCommand.java
+index f15fd9f3..176daa74 100644
+--- a/main/java/org/spigotmc/RestartCommand.java
++++ b/main/java/org/spigotmc/RestartCommand.java
+@@ -98,28 +98,85 @@ public class RestartCommand extends Command
+         } else
+         {
+             // Mark the server to shutdown at the end of the tick
+-            MinecraftServer.getServer().safeShutdown(isRestarting);
++            MinecraftServer server = MinecraftServer.getServer();
++            server.safeShutdown(isRestarting);
+ 
+-
+-            // wait 10 seconds to see if we're actually going to try shutdown
+-            try
+-            {
+-                Thread.sleep(10000);
+-            }
+-            catch (InterruptedException ignored)
++            // wait up to 10 seconds in 100ms slices to see if the main thread reaches shutdown cleanly
++            for (int waited = 0; waited < 100; ++waited)
+             {
++                if (server.isStopped()) return;
++                try
++                {
++                    Thread.sleep(100);
++                }
++                catch (InterruptedException ignored)
++                {
++                    break;
++                }
+             }
+ 
+             // Check if we've actually hit a state where the server is going to safely shutdown
+             // if we have, let the server stop as usual
+-            if (MinecraftServer.getServer().isStopped()) return;
++            if (server.isStopped()) return;
++
++            // Main thread is hung: flush already-queued durable I/O with bounded timeouts without racing server.stop()
++            long flushTimeoutMs = com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.watchdogFlushTimeoutSeconds * 1000L;
++            performEmergencyFlush(server, flushTimeoutMs);
++
++            Thread haltGuard = new Thread(() -> {
++                try {
++                    Thread.sleep(15_000L);
++                } catch (InterruptedException ignored) {
++                    return;
++                }
++                Runtime.getRuntime().halt(1);
++            }, "Antarctic Shutdown Halt Guard");
++            haltGuard.setDaemon(true);
++            haltGuard.start();
+ 
+-            // If the server hasn't stopped by now, assume worse case and kill
+-            closeSocket();
+             System.exit( 0 );
+         }
+     }
+ 
++    public static void performEmergencyFlush(MinecraftServer server, long flushTimeoutMs) {
++        if (server != null) {
++            server.markWatchdogShutdown();
++        }
++        MinecraftServer.releaseOomReserve();
++
++        try {
++            if (server != null && server.getServerConnection() != null) {
++                server.getServerConnection().b();
++                try {
++                    Thread.sleep(100);
++                } catch (InterruptedException ignored) {
++                }
++            }
++        } catch (Throwable t) {
++            org.apache.logging.log4j.LogManager.getLogger().error("Failed to close server socket during watchdog emergency shutdown", t);
++        }
++
++        try {
++            net.minecraft.server.WorldNBTStorage.awaitAllPendingSaves(flushTimeoutMs);
++        } catch (Throwable t) {
++            org.apache.logging.log4j.LogManager.getLogger().error("Failed to flush pending playerdata during watchdog emergency shutdown", t);
++        }
++
++        try {
++            if (!net.minecraft.server.FileIOThread.a().waitForFinish(flushTimeoutMs)) {
++                org.apache.logging.log4j.LogManager.getLogger().error("Timed out flushing FileIOThread during watchdog emergency shutdown");
++            }
++        } catch (Throwable t) {
++            org.apache.logging.log4j.LogManager.getLogger().error("Failed to flush FileIOThread during watchdog emergency shutdown", t);
++        }
++
++        try {
++            net.minecraft.server.RegionFileCache.a();
++        } catch (Throwable t) {
++            org.apache.logging.log4j.LogManager.getLogger().error("Failed to close RegionFileCache during watchdog emergency shutdown", t);
++        }
++    }
++
+     // Paper - Split from moved code
+     private static void closeSocket() {
+         // Close the socket so we can rebind with the new process
+diff --git a/test/java/org/spigotmc/WatchdogEmergencyShutdownTest.java b/test/java/org/spigotmc/WatchdogEmergencyShutdownTest.java
+new file mode 100644
+index 00000000..fa810d41
+--- /dev/null
++++ b/test/java/org/spigotmc/WatchdogEmergencyShutdownTest.java
+@@ -0,0 +1,159 @@
++package org.spigotmc;
++
++import net.minecraft.server.DedicatedServer;
++import net.minecraft.server.DispenserRegistry;
++import net.minecraft.server.FileIOThread;
++import net.minecraft.server.IAsyncChunkSaver;
++import net.minecraft.server.WorldNBTStorage;
++import org.bukkit.craftbukkit.util.ServerShutdownThread;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import sun.misc.Unsafe;
++
++import java.lang.reflect.Field;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ConcurrentMap;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++
++import static org.junit.Assert.*;
++
++public class WatchdogEmergencyShutdownTest {
++
++    private static Unsafe unsafe;
++    private static Field pendingSavesField;
++
++    @BeforeClass
++    public static void initReflection() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        unsafe = (Unsafe) f.get(null);
++        pendingSavesField = WorldNBTStorage.class.getDeclaredField("pendingSaves");
++        pendingSavesField.setAccessible(true);
++    }
++
++    private static final class TrackingDedicatedServer extends DedicatedServer {
++        boolean stopCalled;
++
++        private TrackingDedicatedServer() {
++            super(null, null, null, null, null, null);
++        }
++
++        @Override
++        public void stop() {
++            this.stopCalled = true;
++        }
++    }
++
++    @SuppressWarnings("unchecked")
++    private static ConcurrentMap<UUID, CompletableFuture<Void>> pendingSaves() throws Exception {
++        return (ConcurrentMap<UUID, CompletableFuture<Void>>) pendingSavesField.get(null);
++    }
++
++    @Test
++    public void emergencyFlushMarksWatchdogAndPreventsConcurrentStopInShutdownHook() throws Exception {
++        TrackingDedicatedServer server = (TrackingDedicatedServer) unsafe.allocateInstance(TrackingDedicatedServer.class);
++
++        UUID id = UUID.randomUUID();
++        CompletableFuture<Void> playerSave = new CompletableFuture<>();
++        pendingSaves().put(id, playerSave);
++
++        AtomicBoolean chunkFlushed = new AtomicBoolean(false);
++        IAsyncChunkSaver delayedSaver = new IAsyncChunkSaver() {
++            private int step = 0;
++
++            @Override
++            public boolean a() {
++                if (this.step++ == 0) {
++                    try {
++                        Thread.sleep(60L);
++                    } catch (InterruptedException ignored) {
++                        Thread.currentThread().interrupt();
++                    }
++                    chunkFlushed.set(true);
++                }
++                return false;
++            }
++        };
++
++        Thread completer = new Thread(() -> {
++            try {
++                Thread.sleep(60L);
++            } catch (InterruptedException ignored) {
++                Thread.currentThread().interrupt();
++            }
++            playerSave.complete(null);
++            try {
++                pendingSaves().remove(id, playerSave);
++            } catch (Exception ignored) {
++            }
++        });
++        completer.setDaemon(true);
++        completer.start();
++
++        FileIOThread.a().a(delayedSaver);
++
++        try {
++            RestartCommand.performEmergencyFlush(server, 3000L);
++
++            assertTrue("Server must be marked as watchdog shutdown", server.isWatchdogShutdown());
++            assertTrue("Pending playerdata save must complete before flush returns", playerSave.isDone());
++            assertTrue("Pending FileIOThread chunk saver must complete before flush returns", chunkFlushed.get());
++
++            new ServerShutdownThread(server).run();
++            assertFalse("ServerShutdownThread must skip server.stop() when watchdog already took over", server.stopCalled);
++        } finally {
++            pendingSaves().remove(id, playerSave);
++        }
++    }
++
++    @Test
++    public void emergencyFlushRespectsBoundedTimeoutWhenIoStalls() throws Exception {
++        TrackingDedicatedServer server = (TrackingDedicatedServer) unsafe.allocateInstance(TrackingDedicatedServer.class);
++
++        UUID stalledId = UUID.randomUUID();
++        CompletableFuture<Void> stalledPlayerSave = new CompletableFuture<>();
++        pendingSaves().put(stalledId, stalledPlayerSave);
++
++        CountDownLatch entered = new CountDownLatch(1);
++        CountDownLatch release = new CountDownLatch(1);
++        IAsyncChunkSaver stalledChunkSaver = () -> {
++            entered.countDown();
++            try {
++                release.await(5, TimeUnit.SECONDS);
++            } catch (InterruptedException ignored) {
++                Thread.currentThread().interrupt();
++            }
++            return false;
++        };
++
++        FileIOThread.a().a(stalledChunkSaver);
++        assertTrue(entered.await(5, TimeUnit.SECONDS));
++
++        try {
++            long startNs = System.nanoTime();
++            RestartCommand.performEmergencyFlush(server, 150L);
++            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
++
++            assertTrue(server.isWatchdogShutdown());
++            assertTrue("Emergency flush must stay bounded on stalled I/O, took " + elapsedMs + " ms", elapsedMs < 2000L);
++        } finally {
++            pendingSaves().remove(stalledId, stalledPlayerSave);
++            stalledPlayerSave.complete(null);
++            release.countDown();
++            assertTrue(FileIOThread.a().waitForFinish(5000L));
++        }
++    }
++
++    @Test
++    public void normalShutdownHookCallsStopWhenWatchdogNotTriggered() throws Exception {
++        TrackingDedicatedServer server = (TrackingDedicatedServer) unsafe.allocateInstance(TrackingDedicatedServer.class);
++        assertFalse(server.isWatchdogShutdown());
++
++        new ServerShutdownThread(server).run();
++        assertTrue("Normal ServerShutdownThread must invoke server.stop()", server.stopCalled);
++    }
++}
