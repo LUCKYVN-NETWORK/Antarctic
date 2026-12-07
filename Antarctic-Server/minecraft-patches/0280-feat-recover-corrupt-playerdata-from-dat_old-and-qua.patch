@@ -1,0 +1,557 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 12:28:19 +0700
+Subject: [PATCH 280/280] feat: recover corrupt playerdata from dat_old and
+ quarantine unreadable saves
+
+
+diff --git a/main/java/net/minecraft/server/EntityPlayer.java b/main/java/net/minecraft/server/EntityPlayer.java
+index e18df525..f7677e02 100644
+--- a/main/java/net/minecraft/server/EntityPlayer.java
++++ b/main/java/net/minecraft/server/EntityPlayer.java
+@@ -69,6 +69,7 @@ public class EntityPlayer extends EntityHuman implements ICrafting {
+     public boolean f;
+     public int ping;
+     public boolean viewingCredits;
++    boolean antarcticCorruptPlayerData; // Antarctic - set when both .dat and .dat_old fail to load
+     // Paper start - Player view distance API
+     private int viewDistance = -1;
+     public int getViewDistance() {
+diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
+index 001aa8b8..43fdb22f 100644
+--- a/main/java/net/minecraft/server/PlayerList.java
++++ b/main/java/net/minecraft/server/PlayerList.java
+@@ -130,6 +130,14 @@ public abstract class PlayerList {
+ 
+         usercache.a(gameprofile);
+         NBTTagCompound nbttagcompound = this.a(entityplayer);
++        if (entityplayer.antarcticCorruptPlayerData && com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.kickOnCorruptPlayerData) {
++            PlayerList.f.error("Disconnecting {} ({}) because player data is corrupt and unrecoverable (fixes.data-integrity.kick-on-corrupt-player-data=true)",
++                    entityplayer.getName(), entityplayer.getUniqueID());
++            final IChatBaseComponent kickReason = new ChatComponentText(com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.kickOnCorruptPlayerDataMessage);
++            networkmanager.sendPacket(new PacketPlayOutKickDisconnect(kickReason), future -> networkmanager.close(kickReason));
++            networkmanager.stopReading();
++            return;
++        }
+         // CraftBukkit start - Better rename detection
+         if (nbttagcompound != null && nbttagcompound.hasKey("bukkit")) {
+             NBTTagCompound bukkit = nbttagcompound.getCompound("bukkit");
+diff --git a/main/java/net/minecraft/server/WorldNBTStorage.java b/main/java/net/minecraft/server/WorldNBTStorage.java
+index 1feb95d0..edaee751 100644
+--- a/main/java/net/minecraft/server/WorldNBTStorage.java
++++ b/main/java/net/minecraft/server/WorldNBTStorage.java
+@@ -280,37 +280,93 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+                 out -> NBTCompressedStreamTools.a(nbttagcompound, out));
+     }
+ 
++    private static NBTTagCompound readNbtFile(File file) throws IOException {
++        if (file.length() == 0L) {
++            throw new IOException("Player data file is empty (0 bytes): " + file);
++        }
++        try (FileInputStream in = new FileInputStream(file)) {
++            return NBTCompressedStreamTools.a((InputStream) in);
++        }
++    }
++
++    private static void quarantineQuietly(File file) {
++        try {
++            java.nio.file.Path quarantined = me.stella.antarctic.io.AtomicFileIO.quarantine(file.toPath());
++            if (quarantined != null) {
++                WorldNBTStorage.b.warn("Quarantined corrupt player data file {} -> {}", file, quarantined);
++            }
++        } catch (IOException quarantineEx) {
++            WorldNBTStorage.b.warn("Failed to quarantine corrupt player data file {}", file, quarantineEx);
++        }
++    }
++
+     @Nullable
+     public NBTTagCompound load(EntityHuman entityhuman) {
++        if (entityhuman instanceof EntityPlayer) {
++            ((EntityPlayer) entityhuman).antarcticCorruptPlayerData = false;
++        }
+         awaitPendingSave(entityhuman.getUniqueID());
+         NBTTagCompound nbttagcompound = null;
+ 
++        File file = new File(this.playerDir, entityhuman.bn() + ".dat");
++        File backupFile = new File(this.playerDir, entityhuman.bn() + ".dat_old");
++        boolean usingWrongFile = false;
++        boolean unrecoverable = false;
++
+         try {
+-            File file = new File(this.playerDir, entityhuman.bn() + ".dat");
+             // Spigot Start
+-            boolean usingWrongFile = false;
+-            if ( org.bukkit.Bukkit.getOnlineMode() && !file.exists() ) // Paper - Check online mode first
++            if (org.bukkit.Bukkit.getServer() != null && org.bukkit.Bukkit.getOnlineMode() && !file.exists()) // Paper - Check online mode first
+             {
+-                file = new File( this.playerDir, UUID.nameUUIDFromBytes( ( "OfflinePlayer:" + entityhuman.getName() ).getBytes( "UTF-8" ) ).toString() + ".dat");
+-                if ( file.exists() )
+-                {
++                File offlineFile = new File(this.playerDir, UUID.nameUUIDFromBytes(("OfflinePlayer:" + entityhuman.getName()).getBytes("UTF-8")).toString() + ".dat");
++                if (offlineFile.exists()) {
++                    file = offlineFile;
+                     usingWrongFile = true;
+-                    org.bukkit.Bukkit.getServer().getLogger().warning( "Using offline mode UUID file for player " + entityhuman.getName() + " as it is the only copy we can find." );
++                    org.bukkit.Bukkit.getServer().getLogger().warning("Using offline mode UUID file for player " + entityhuman.getName() + " as it is the only copy we can find.");
+                 }
+             }
+             // Spigot End
++        } catch (Exception exception) {
++            WorldNBTStorage.b.warn("Failed to resolve offline player data path for {}", entityhuman.getName(), exception);
++        }
+ 
+-            if (file.exists() && file.isFile()) {
+-                nbttagcompound = NBTCompressedStreamTools.a((InputStream) (new FileInputStream(file)));
++        if (file.exists() && file.isFile()) {
++            try {
++                nbttagcompound = readNbtFile(file);
++            } catch (Throwable primaryErr) {
++                WorldNBTStorage.b.error("Failed to load player data for {} ({}) from {}: {}", entityhuman.getName(), entityhuman.bn(), file, primaryErr.toString());
++                quarantineQuietly(file);
++                if (!usingWrongFile && backupFile.exists() && backupFile.isFile()) {
++                    try {
++                        nbttagcompound = readNbtFile(backupFile);
++                        WorldNBTStorage.b.warn("Recovered player data for {} ({}) from backup {}", entityhuman.getName(), entityhuman.bn(), backupFile);
++                    } catch (Throwable backupErr) {
++                        WorldNBTStorage.b.error("Failed to load backup player data for {} ({}) from {}: {}", entityhuman.getName(), entityhuman.bn(), backupFile, backupErr.toString());
++                        quarantineQuietly(backupFile);
++                        unrecoverable = true;
++                    }
++                } else {
++                    unrecoverable = true;
++                }
+             }
+-            // Spigot Start
+-            if ( usingWrongFile )
+-            {
+-                file.renameTo( new File( file.getPath() + ".offline-read" ) );
++        } else if (!usingWrongFile && backupFile.exists() && backupFile.isFile()) {
++            try {
++                nbttagcompound = readNbtFile(backupFile);
++                WorldNBTStorage.b.warn("Primary player data missing for {} ({}); recovered from backup {}", entityhuman.getName(), entityhuman.bn(), backupFile);
++            } catch (Throwable backupErr) {
++                WorldNBTStorage.b.error("Failed to load backup player data for {} ({}) from {}: {}", entityhuman.getName(), entityhuman.bn(), backupFile, backupErr.toString());
++                quarantineQuietly(backupFile);
++                unrecoverable = true;
+             }
+-            // Spigot End
+-        } catch (Exception exception) {
+-            WorldNBTStorage.b.warn("Failed to load player data for {}", entityhuman.getName());
++        }
++
++        // Spigot Start
++        if (usingWrongFile && nbttagcompound != null) {
++            file.renameTo(new File(file.getPath() + ".offline-read"));
++        }
++        // Spigot End
++
++        if (unrecoverable && entityhuman instanceof EntityPlayer) {
++            ((EntityPlayer) entityhuman).antarcticCorruptPlayerData = true;
+         }
+ 
+         if (nbttagcompound != null) {
+@@ -318,9 +374,12 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+             if (entityhuman instanceof EntityPlayer) {
+                 CraftPlayer player = (CraftPlayer) entityhuman.getBukkitEntity();
+                 // Only update first played if it is older than the one we have
+-                long modified = new File(this.playerDir, entityhuman.getUniqueID().toString() + ".dat").lastModified();
+-                if (modified < player.getFirstPlayed()) {
+-                    player.setFirstPlayed(modified);
++                File firstPlayedFile = new File(this.playerDir, entityhuman.getUniqueID().toString() + ".dat");
++                if (firstPlayedFile.exists()) {
++                    long modified = firstPlayedFile.lastModified();
++                    if (modified < player.getFirstPlayed()) {
++                        player.setFirstPlayed(modified);
++                    }
+                 }
+             }
+             // CraftBukkit end
+@@ -340,8 +399,17 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+             }
+             File file1 = new File(this.playerDir, s + ".dat");
+ 
+-            if (file1.exists()) {
+-                return NBTCompressedStreamTools.a((InputStream) (new FileInputStream(file1)));
++            if (file1.exists() && file1.isFile()) {
++                try {
++                    return readNbtFile(file1);
++                } catch (Throwable primaryErr) {
++                    b.warn("Failed to load player data for {} from {}: {}", s, file1, primaryErr.toString());
++                }
++            }
++
++            File backupFile = new File(this.playerDir, s + ".dat_old");
++            if (backupFile.exists() && backupFile.isFile()) {
++                return readNbtFile(backupFile);
+             }
+         } catch (Exception exception) {
+             b.warn("Failed to load player data for " + s);
+diff --git a/test/java/net/minecraft/server/CorruptPlayerDataRecoveryTest.java b/test/java/net/minecraft/server/CorruptPlayerDataRecoveryTest.java
+new file mode 100644
+index 00000000..fb83fd7e
+--- /dev/null
++++ b/test/java/net/minecraft/server/CorruptPlayerDataRecoveryTest.java
+@@ -0,0 +1,363 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity;
++import com.mojang.authlib.GameProfile;
++import io.netty.util.concurrent.Future;
++import io.netty.util.concurrent.GenericFutureListener;
++import org.bukkit.craftbukkit.entity.CraftPlayer;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.TemporaryFolder;
++import sun.misc.Unsafe;
++
++import java.io.File;
++import java.lang.reflect.Field;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++import java.util.concurrent.CopyOnWriteArrayList;
++
++import static org.junit.Assert.*;
++
++public class CorruptPlayerDataRecoveryTest {
++
++    @Rule
++    public TemporaryFolder temporary = new TemporaryFolder();
++
++    private static Unsafe unsafe;
++    private static Field serverField;
++    private static Field primaryThreadField;
++
++    private boolean prevPlayerdataBackupOld;
++    private boolean prevKickOnCorruptPlayerData;
++    private String prevKickMessage;
++    private Object prevStaticServer;
++
++    @BeforeClass
++    public static void initReflection() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        unsafe = (Unsafe) f.get(null);
++        serverField = MinecraftServer.class.getDeclaredField("SERVER");
++        serverField.setAccessible(true);
++        primaryThreadField = MinecraftServer.class.getDeclaredField("primaryThread");
++        primaryThreadField.setAccessible(true);
++    }
++
++    @Before
++    public void saveGlobals() throws Exception {
++        this.prevPlayerdataBackupOld = DataIntegrity.playerdataBackupOld;
++        this.prevKickOnCorruptPlayerData = DataIntegrity.kickOnCorruptPlayerData;
++        this.prevKickMessage = DataIntegrity.kickOnCorruptPlayerDataMessage;
++        this.prevStaticServer = serverField.get(null);
++    }
++
++    @After
++    public void restoreGlobals() throws Exception {
++        DataIntegrity.playerdataBackupOld = this.prevPlayerdataBackupOld;
++        DataIntegrity.kickOnCorruptPlayerData = this.prevKickOnCorruptPlayerData;
++        DataIntegrity.kickOnCorruptPlayerDataMessage = this.prevKickMessage;
++        serverField.set(null, this.prevStaticServer);
++    }
++
++    private static final class StubCraftPlayer extends CraftPlayer {
++        long firstPlayed = Long.MAX_VALUE;
++
++        private StubCraftPlayer() {
++            super(null, null);
++        }
++
++        @Override
++        public long getFirstPlayed() {
++            return this.firstPlayed;
++        }
++
++        @Override
++        public void setFirstPlayed(long value) {
++            this.firstPlayed = value;
++        }
++    }
++
++    private static final class StubEntityPlayer extends EntityPlayer {
++        GameProfile stubProfile;
++        StubCraftPlayer stubBukkit;
++        NBTTagCompound loadedTag;
++
++        private StubEntityPlayer() {
++            super(null, null, null, null);
++        }
++
++        @Override
++        public GameProfile getProfile() {
++            return this.stubProfile;
++        }
++
++        @Override
++        public UUID getUniqueID() {
++            return this.stubProfile.getId();
++        }
++
++        @Override
++        public String bn() {
++            return this.stubProfile.getId().toString();
++        }
++
++        @Override
++        public String getName() {
++            return this.stubProfile.getName();
++        }
++
++        @Override
++        public CraftPlayer getBukkitEntity() {
++            return this.stubBukkit;
++        }
++
++        @Override
++        public void f(NBTTagCompound nbttagcompound) {
++            this.loadedTag = nbttagcompound;
++        }
++    }
++
++    private static final class StubNetworkManager extends NetworkManager {
++        final List<Packet<?>> sentPackets = new ArrayList<>();
++        boolean stoppedReading;
++
++        private StubNetworkManager() {
++            super(EnumProtocolDirection.SERVERBOUND);
++        }
++
++        @Override
++        @SafeVarargs
++        public final void sendPacket(Packet<?> packet, GenericFutureListener<? extends Future<? super Void>> listener, GenericFutureListener<? extends Future<? super Void>>... listeners) {
++            this.sentPackets.add(packet);
++        }
++
++        @Override
++        public void stopReading() {
++            this.stoppedReading = true;
++        }
++    }
++
++    private static final class StubUserCache extends UserCache {
++        private StubUserCache() {
++            super(null, null);
++        }
++
++        @Override
++        public GameProfile a(UUID uuid) {
++            return null;
++        }
++
++        @Override
++        public void a(GameProfile gameprofile) {
++        }
++    }
++
++    private static final class StubPlayerList extends PlayerList {
++        private WorldNBTStorage storage;
++
++        private StubPlayerList() {
++            super(null);
++        }
++
++        @Override
++        public NBTTagCompound a(EntityPlayer entityplayer) {
++            return this.storage.load(entityplayer);
++        }
++    }
++
++    private static StubEntityPlayer newStubPlayer(UUID uuid, String name) throws Exception {
++        StubEntityPlayer ep = (StubEntityPlayer) unsafe.allocateInstance(StubEntityPlayer.class);
++        ep.stubProfile = new GameProfile(uuid, name);
++        StubCraftPlayer cp = (StubCraftPlayer) unsafe.allocateInstance(StubCraftPlayer.class);
++        cp.firstPlayed = Long.MAX_VALUE;
++        ep.stubBukkit = cp;
++        return ep;
++    }
++
++    @Test
++    public void corruptPrimaryDatQuarantinesAndRecoversFromDatOld() throws Exception {
++        DataIntegrity.playerdataBackupOld = true;
++        File root = temporary.newFolder("recover-old");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, DataConverterRegistry.a());
++
++        UUID uuid = UUID.randomUUID();
++        File dat = new File(storage.getPlayerDir(), uuid + ".dat");
++        File tmp = new File(storage.getPlayerDir(), uuid + ".dat.tmp");
++
++        NBTTagCompound v1 = new NBTTagCompound();
++        v1.setInt("XpLevel", 42);
++        storage.savePlayerDataToFile(v1, tmp, dat, "Hero");
++
++        NBTTagCompound v2 = new NBTTagCompound();
++        v2.setInt("XpLevel", 84);
++        storage.savePlayerDataToFile(v2, tmp, dat, "Hero");
++
++        // Case A: 0-byte primary .dat
++        Files.write(dat.toPath(), new byte[0]);
++        StubEntityPlayer player = newStubPlayer(uuid, "Hero");
++        NBTTagCompound recovered = storage.load(player);
++
++        assertNotNull("Must recover from .dat_old when primary .dat is 0 bytes", recovered);
++        assertEquals(42, recovered.getInt("XpLevel"));
++        assertEquals(42, player.loadedTag.getInt("XpLevel"));
++        assertFalse(player.antarcticCorruptPlayerData);
++        assertFalse("Corrupt primary .dat must be moved to quarantine", dat.exists());
++
++        // Case B: truncated/garbage gzip primary .dat
++        Files.write(dat.toPath(), "not-gzip-garbage".getBytes(StandardCharsets.UTF_8));
++        StubEntityPlayer player2 = newStubPlayer(uuid, "Hero");
++        NBTTagCompound recovered2 = storage.load(player2);
++
++        assertNotNull("Must recover from .dat_old when primary .dat is garbage", recovered2);
++        assertEquals(42, recovered2.getInt("XpLevel"));
++        assertFalse(player2.antarcticCorruptPlayerData);
++
++        File[] quarantined = storage.getPlayerDir().listFiles((d, n) -> n.startsWith(uuid + ".dat.") && n.endsWith(".corrupt"));
++        assertNotNull(quarantined);
++        assertEquals(2, quarantined.length);
++    }
++
++    @Test
++    public void missingPrimaryDatRecoversFromDatOld() throws Exception {
++        DataIntegrity.playerdataBackupOld = true;
++        File root = temporary.newFolder("missing-primary");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, DataConverterRegistry.a());
++
++        UUID uuid = UUID.randomUUID();
++        File dat = new File(storage.getPlayerDir(), uuid + ".dat");
++        File tmp = new File(storage.getPlayerDir(), uuid + ".dat.tmp");
++
++        NBTTagCompound v1 = new NBTTagCompound();
++        v1.setInt("XpLevel", 17);
++        storage.savePlayerDataToFile(v1, tmp, dat, "Hero");
++        NBTTagCompound v2 = new NBTTagCompound();
++        v2.setInt("XpLevel", 34);
++        storage.savePlayerDataToFile(v2, tmp, dat, "Hero");
++
++        assertTrue(dat.delete());
++
++        StubEntityPlayer player = newStubPlayer(uuid, "Hero");
++        NBTTagCompound recovered = storage.load(player);
++        assertNotNull(recovered);
++        assertEquals(17, recovered.getInt("XpLevel"));
++        assertFalse(player.antarcticCorruptPlayerData);
++    }
++
++    @Test
++    public void unrecoverableCorruptPlayerDataKicksWhenPolicyEnabledWithoutWiping() throws Exception {
++        DataIntegrity.kickOnCorruptPlayerData = true;
++        DataIntegrity.kickOnCorruptPlayerDataMessage = "Corrupt playerdata safeguard";
++
++        File root = temporary.newFolder("kick-corrupt");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, DataConverterRegistry.a());
++
++        UUID uuid = UUID.randomUUID();
++        File dat = new File(storage.getPlayerDir(), uuid + ".dat");
++        File datOld = new File(storage.getPlayerDir(), uuid + ".dat_old");
++        Files.write(dat.toPath(), new byte[]{1, 2, 3});
++        Files.write(datOld.toPath(), new byte[0]);
++
++        DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
++        primaryThreadField.set(server, Thread.currentThread());
++        Field userCacheField = MinecraftServer.class.getDeclaredField("Y");
++        userCacheField.setAccessible(true);
++        userCacheField.set(server, (StubUserCache) unsafe.allocateInstance(StubUserCache.class));
++        serverField.set(null, server);
++
++        StubPlayerList playerList = (StubPlayerList) unsafe.allocateInstance(StubPlayerList.class);
++        Field plServerField = PlayerList.class.getDeclaredField("server");
++        plServerField.setAccessible(true);
++        plServerField.set(playerList, server);
++        Field playersField = PlayerList.class.getDeclaredField("players");
++        playersField.setAccessible(true);
++        List<EntityPlayer> players = new CopyOnWriteArrayList<>();
++        playersField.set(playerList, players);
++        playerList.storage = storage;
++
++        StubEntityPlayer player = newStubPlayer(uuid, "CorruptVictim");
++        StubNetworkManager net = (StubNetworkManager) unsafe.allocateInstance(StubNetworkManager.class);
++        Field packetsField = StubNetworkManager.class.getDeclaredField("sentPackets");
++        packetsField.setAccessible(true);
++        packetsField.set(net, new ArrayList<Packet<?>>());
++
++        playerList.a(net, player);
++
++        assertTrue(player.antarcticCorruptPlayerData);
++        assertTrue("NetworkManager.stopReading() must be called on kick", net.stoppedReading);
++        assertEquals(1, net.sentPackets.size());
++        assertTrue(net.sentPackets.get(0) instanceof PacketPlayOutKickDisconnect);
++        assertTrue("Player must NOT be added to online players list", players.isEmpty());
++        assertFalse(dat.exists());
++        assertFalse(datOld.exists());
++
++        File[] quarantined = storage.getPlayerDir().listFiles((d, n) -> n.contains(uuid.toString()) && n.endsWith(".corrupt"));
++        assertNotNull(quarantined);
++        assertEquals("Both corrupt .dat and .dat_old must be quarantined", 2, quarantined.length);
++    }
++
++    @Test
++    public void unrecoverableCorruptPlayerDataQuarantinesWhenKickDisabled() throws Exception {
++        DataIntegrity.kickOnCorruptPlayerData = false;
++        File root = temporary.newFolder("reset-corrupt");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, DataConverterRegistry.a());
++
++        UUID uuid = UUID.randomUUID();
++        File dat = new File(storage.getPlayerDir(), uuid + ".dat");
++        Files.write(dat.toPath(), new byte[]{9, 8, 7});
++
++        StubEntityPlayer player = newStubPlayer(uuid, "ResetOk");
++        NBTTagCompound loaded = storage.load(player);
++
++        assertNull(loaded);
++        assertTrue(player.antarcticCorruptPlayerData);
++        assertFalse(dat.exists());
++        File[] quarantined = storage.getPlayerDir().listFiles((d, n) -> n.startsWith(uuid + ".dat.") && n.endsWith(".corrupt"));
++        assertNotNull(quarantined);
++        assertEquals(1, quarantined.length);
++    }
++
++    @Test
++    public void brandNewPlayerLoadsNullWithZeroCorruptionFlag() throws Exception {
++        File root = temporary.newFolder("new-player");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, DataConverterRegistry.a());
++
++        StubEntityPlayer player = newStubPlayer(UUID.randomUUID(), "BrandNew");
++        assertNull(storage.load(player));
++        assertFalse(player.antarcticCorruptPlayerData);
++        File[] quarantined = storage.getPlayerDir().listFiles((d, n) -> n.endsWith(".corrupt"));
++        assertNotNull(quarantined);
++        assertEquals(0, quarantined.length);
++    }
++
++    @Test
++    public void getPlayerDataFallsBackToDatOldReadOnly() throws Exception {
++        DataIntegrity.playerdataBackupOld = true;
++        File root = temporary.newFolder("readonly-fallback");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, DataConverterRegistry.a());
++
++        UUID uuid = UUID.randomUUID();
++        File dat = new File(storage.getPlayerDir(), uuid + ".dat");
++        File tmp = new File(storage.getPlayerDir(), uuid + ".dat.tmp");
++
++        NBTTagCompound v1 = new NBTTagCompound();
++        v1.setInt("XpLevel", 55);
++        storage.savePlayerDataToFile(v1, tmp, dat, "Offline");
++        NBTTagCompound v2 = new NBTTagCompound();
++        v2.setInt("XpLevel", 99);
++        storage.savePlayerDataToFile(v2, tmp, dat, "Offline");
++
++        Files.write(dat.toPath(), new byte[0]);
++
++        NBTTagCompound offline = storage.getPlayerData(uuid.toString());
++        assertNotNull(offline);
++        assertEquals(55, offline.getInt("XpLevel"));
++        assertTrue("Read-only getPlayerData must not delete or quarantine files", dat.exists());
++    }
++}
