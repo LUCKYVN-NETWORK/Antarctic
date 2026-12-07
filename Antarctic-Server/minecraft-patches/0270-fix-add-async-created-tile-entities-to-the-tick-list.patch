@@ -1,0 +1,265 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:54:17 +0700
+Subject: [PATCH 270/270] fix: add async-created tile entities to the tick list
+ on the main thread
+
+World.a(TileEntity) appends to tileEntityListTick, an ArrayList the main
+thread iterates and removes from every tick; while tile entities tick,
+setTileEntity parks new ones in the pending list instead. A plugin
+creating tile entities asynchronously raced both: the new simulation
+loses 144 of 2666 tile entities in one round, and a torn list can hand
+the tick loop a null or throw outside its per-tile try/catch.
+
+Off the main thread, queue the tick-list add on
+MinecraftServer.processQueue, and place the tile entity in its chunk
+directly instead of via the pending list. The async caller still sees
+its tile entity at once, as before; only the tick list waits for the
+main thread. Main-thread calls only pay one thread compare.
+
+diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
+index f296929..5e19eb4 100644
+--- a/main/java/net/minecraft/server/World.java
++++ b/main/java/net/minecraft/server/World.java
+@@ -2903,6 +2903,14 @@ public abstract class World implements IBlockAccess {
+     protected void l() {}
+ 
+     public boolean a(TileEntity tileentity) {
++        // Antarctic start - the tick list is a main-thread ArrayList; a tile entity created by an async block change
++        // joins it on the main thread (the tick loop drops it there if it was invalidated meanwhile, as vanilla does)
++        MinecraftServer offThreadServer = WorldServer.antarcticOffMainThreadServer();
++        if (offThreadServer != null) {
++            offThreadServer.processQueue.add(() -> this.a(tileentity));
++            return true;
++        }
++        // Antarctic end
+         boolean flag = true; // Paper - remove unused list
+ 
+         if (flag && tileentity instanceof ITickable && !tileentity.antarcticInTickList()) { // Antarctic - O(1) membership check
+@@ -3915,7 +3923,7 @@ public abstract class World implements IBlockAccess {
+                 return;
+             }
+             // CraftBukkit end
+-                if (this.O) {
++                if (this.O && WorldServer.antarcticOffMainThreadServer() == null) { // Antarctic - off the main thread, place it in the chunk now; its tick-list add goes to the main thread
+                     tileentity.setPosition(blockposition);
+                     Iterator iterator = this.b.iterator();
+ 
+diff --git a/test/java/net/minecraft/server/AsyncTileEntityTickListTest.java b/test/java/net/minecraft/server/AsyncTileEntityTickListTest.java
+new file mode 100644
+index 0000000..417e36a
+--- /dev/null
++++ b/test/java/net/minecraft/server/AsyncTileEntityTickListTest.java
+@@ -0,0 +1,212 @@
++package net.minecraft.server;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import java.util.concurrent.ConcurrentLinkedQueue;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.atomic.AtomicReference;
++
++import static org.junit.Assert.*;
++
++/**
++ * The tile entity tick list (and the pending list used while tile entities tick) are main-thread ArrayLists. A tile
++ * entity created by an async plugin block change must join the tick list on the main thread, while staying visible in
++ * its chunk at once, as before.
++ */
++public class AsyncTileEntityTickListTest {
++
++    private static Field SERVER_FIELD;
++    private Object prevServer;
++    private boolean prevAsyncCatcher;
++
++    @BeforeClass
++    public static void bootstrap() throws Exception {
++        LightPropagationParityTest.bootstrap();
++        SERVER_FIELD = MinecraftServer.class.getDeclaredField("SERVER");
++        SERVER_FIELD.setAccessible(true);
++    }
++
++    @Before
++    public void setUp() throws Exception {
++        prevServer = SERVER_FIELD.get(null);
++        prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++    }
++
++    @After
++    public void restore() throws Exception {
++        SERVER_FIELD.set(null, prevServer);
++        org.spigotmc.AsyncCatcher.enabled = prevAsyncCatcher;
++    }
++
++    private static ConcurrentLinkedQueue<Runnable> installServerOnThisThread() throws Exception {
++        Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
++        uf.setAccessible(true);
++        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) uf.get(null);
++        DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
++        Field primary = MinecraftServer.class.getDeclaredField("primaryThread");
++        unsafe.putObject(server, unsafe.objectFieldOffset(primary), Thread.currentThread());
++        ConcurrentLinkedQueue<Runnable> queue = new ConcurrentLinkedQueue<>();
++        server.processQueue = queue;
++        SERVER_FIELD.set(null, server);
++        return queue;
++    }
++
++    private static WorldServer newWorld() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(11L);
++        LightPropagationParityTest.set(World.class, world, "tileEntityListTick", new World.TickableTileEntityList());
++        LightPropagationParityTest.set(World.class, world, "b", new ArrayList<TileEntity>());
++        LightPropagationParityTest.set(Chunk.class, world.getChunkIfLoaded(0, 0), "tileEntities", new HashMap<BlockPosition, TileEntity>());
++        return world;
++    }
++
++    @SuppressWarnings("unchecked")
++    private static List<TileEntity> pending(World world) throws Exception {
++        Field f = World.class.getDeclaredField("b");
++        f.setAccessible(true);
++        return (List<TileEntity>) f.get(world);
++    }
++
++    private static void setTickingTileEntities(World world, boolean ticking) throws Exception {
++        Field f = World.class.getDeclaredField("O");
++        f.setAccessible(true);
++        f.setBoolean(world, ticking);
++    }
++
++    private static void runOn(String name, Runnable task) throws Exception {
++        AtomicReference<Throwable> failure = new AtomicReference<>();
++        Thread t = new Thread(() -> {
++            try {
++                task.run();
++            } catch (Throwable th) {
++                failure.set(th);
++            }
++        }, name);
++        t.start();
++        t.join(10_000L);
++        assertFalse("off-thread task hung", t.isAlive());
++        if (failure.get() != null) {
++            throw new AssertionError("off-thread task threw", failure.get());
++        }
++    }
++
++    @Test
++    public void mainThreadTickListAddUnchangedWithServerPresent() throws Exception {
++        WorldServer world = newWorld();
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        TileEntityHopper hopper = new TileEntityHopper();
++        assertTrue(world.a(hopper));
++        assertEquals(List.of(hopper), world.tileEntityListTick);
++        assertTrue(queue.isEmpty());
++    }
++
++    @Test
++    public void offThreadTickListAddIsDeferredToTheMainThread() throws Exception {
++        WorldServer world = newWorld();
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        TileEntityHopper hopper = new TileEntityHopper();
++        boolean[] result = new boolean[1];
++        runOn("async-plugin", () -> result[0] = world.a(hopper));
++
++        assertTrue("same result as vanilla", result[0]);
++        assertTrue("the tick list was not touched off the main thread", world.tileEntityListTick.isEmpty());
++        AsyncLightConfinementTest.drain(queue);
++        assertEquals(List.of(hopper), world.tileEntityListTick);
++        AsyncLightConfinementTest.drain(queue);
++        world.a(hopper);
++        assertEquals("no duplicate", 1, world.tileEntityListTick.size());
++    }
++
++    @Test
++    public void offThreadSetTileEntityWhileTilesTickSkipsThePendingListButIsVisibleAtOnce() throws Exception {
++        WorldServer world = newWorld();
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        BlockPosition pos = new BlockPosition(3, 40, 3);
++        Chunk chunk = world.getChunkIfLoaded(0, 0);
++        chunk.getSections()[pos.getY() >> 4].setType(3, pos.getY() & 15, 3, Blocks.HOPPER.getBlockData());
++        setTickingTileEntities(world, true); // the main thread is inside the tile entity tick loop
++        TileEntityHopper hopper = new TileEntityHopper();
++        TileEntity[] seen = new TileEntity[1];
++        runOn("async-plugin", () -> {
++            world.setTileEntity(pos, hopper);
++            seen[0] = chunk.tileEntities.get(pos);
++        });
++
++        assertSame("the async caller sees its tile entity at once, as before", hopper, seen[0]);
++        assertTrue("the main-thread pending list was not touched", pending(world).isEmpty());
++        assertTrue(world.tileEntityListTick.isEmpty());
++        setTickingTileEntities(world, false);
++        AsyncLightConfinementTest.drain(queue);
++        assertEquals(List.of(hopper), world.tileEntityListTick);
++    }
++
++    /**
++     * Simulation: an async "plugin" thread creates 4000 ticking tile entities while the main thread runs a tick-loop
++     * style pass (index loop, removing the ones marked for removal) and drains the process queue. Every kept tile
++     * entity must end up in the list exactly once and every removed one not at all.
++     */
++    @Test(timeout = 120_000L)
++    public void concurrentAsyncTileEntitiesJoinTheTickListExactlyOnce() throws Exception {
++        for (int round = 0; round < 10; ++round) {
++            WorldServer world = newWorld();
++            ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++            List<TileEntityHopper> created = new ArrayList<>();
++            Set<TileEntity> dropped = new HashSet<>();
++            for (int i = 0; i < 4000; ++i) {
++                TileEntityHopper hopper = new TileEntityHopper();
++                created.add(hopper);
++                if ((i % 3) == 0) {
++                    dropped.add(hopper);
++                }
++            }
++            AtomicReference<Throwable> asyncFailure = new AtomicReference<>();
++            CountDownLatch start = new CountDownLatch(1);
++            Thread writer = new Thread(() -> {
++                try {
++                    start.await();
++                    for (int i = 0; i < created.size(); ++i) {
++                        world.a(created.get(i));
++                        if ((i & 15) == 0) {
++                            Thread.yield();
++                        }
++                    }
++                } catch (Throwable th) {
++                    asyncFailure.compareAndSet(null, th);
++                }
++            }, "async-plugin");
++            writer.start();
++            start.countDown();
++            List<TileEntity> list = world.tileEntityListTick;
++            boolean writing = true;
++            int idle = 0;
++            while (writing || !queue.isEmpty() || idle < 4) {
++                writing = writer.isAlive();
++                AsyncLightConfinementTest.drain(queue);
++                for (int i = 0; i < list.size(); ++i) {
++                    if (dropped.contains(list.get(i))) {
++                        list.remove(i--);
++                    }
++                }
++                idle = writing ? 0 : idle + 1;
++            }
++            writer.join(30_000L);
++            assertNull("async writer threw (round " + round + ")", asyncFailure.get());
++            assertEquals("round " + round, created.size() - dropped.size(), list.size());
++            assertEquals("no duplicates (round " + round + ")", list.size(), new HashSet<>(list).size());
++            for (TileEntityHopper hopper : created) {
++                boolean kept = !dropped.contains(hopper);
++                assertEquals(kept, list.contains(hopper));
++                assertEquals(kept ? 1 : 0, hopper.antarcticTickListRefs);
++            }
++        }
++    }
++}
