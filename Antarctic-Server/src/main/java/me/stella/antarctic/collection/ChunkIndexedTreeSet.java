@@ -69,6 +69,35 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
         return this.hash.contains(element);
     }
 
+    /**
+     * @return true when the dedup hash and the heap hold the same number of elements. Always true for main-thread
+     *         use; false means the set was mutated concurrently, and {@link #size()} no longer matches what
+     *         {@link #pollFirst()} can deliver.
+     */
+    public boolean isConsistent() {
+        return this.hash.size() == this.heapSize;
+    }
+
+    /**
+     * Rebuilds the dedup hash and the chunk index from the heap, which is what actually gets polled: hash entries
+     * with no heap slot (they would block rescheduling at that position forever) are dropped, and duplicate or
+     * {@code null} heap slots are discarded.
+     *
+     * @return how many entries the hash lost (positive) or gained (negative) to match the heap
+     */
+    @SuppressWarnings("unchecked")
+    public int rebuildFromHeap() {
+        int hashSizeBefore = this.hash.size();
+        Object[] live = Arrays.copyOf(this.heap, this.heapSize);
+        this.clear();
+        for (Object element : live) {
+            if (element != null) {
+                this.add((E) element);
+            }
+        }
+        return hashSizeBefore - this.hash.size();
+    }
+
     /** @return false (and no change) when an {@code equals} element is already present */
     public boolean add(E element) {
         if (!this.hash.add(element)) {

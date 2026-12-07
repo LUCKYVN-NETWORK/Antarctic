@@ -1,0 +1,515 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:13:19 +0700
+Subject: [PATCH 261/270] fix: rebuild desynced scheduled tick set instead of
+ crashing
+
+An off-thread add/poll on the scheduled tick set can leave its dedup hash
+larger than its heap. WorldServer.a(boolean) sizes its poll loop from the
+hash, so first() ran the heap dry and threw NoSuchElementException
+(SKYOP crash 2026-12-06 21:06). Leaked hash entries also made contains()
+refuse new ticks for those positions.
+
+Check hash size against heap size once per world tick (O(1)); on a
+mismatch rebuild the index from the heap (O(n log n), only on repair),
+log a WARN, and stop the poll loop if the heap empties.
+
+diff --git a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
+index 4a1d0eb..c5a746a 100644
+--- a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
++++ b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
+@@ -69,6 +69,35 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
+         return this.hash.contains(element);
+     }
+ 
++    /**
++     * @return true when the dedup hash and the heap hold the same number of elements. Always true for main-thread
++     *         use; false means the set was mutated concurrently, and {@link #size()} no longer matches what
++     *         {@link #pollFirst()} can deliver.
++     */
++    public boolean isConsistent() {
++        return this.hash.size() == this.heapSize;
++    }
++
++    /**
++     * Rebuilds the dedup hash and the chunk index from the heap, which is what actually gets polled: hash entries
++     * with no heap slot (they would block rescheduling at that position forever) are dropped, and duplicate or
++     * {@code null} heap slots are discarded.
++     *
++     * @return how many entries the hash lost (positive) or gained (negative) to match the heap
++     */
++    @SuppressWarnings("unchecked")
++    public int rebuildFromHeap() {
++        int hashSizeBefore = this.hash.size();
++        Object[] live = Arrays.copyOf(this.heap, this.heapSize);
++        this.clear();
++        for (Object element : live) {
++            if (element != null) {
++                this.add((E) element);
++            }
++        }
++        return hashSizeBefore - this.hash.size();
++    }
++
+     /** @return false (and no change) when an {@code equals} element is already present */
+     public boolean add(E element) {
+         if (!this.hash.add(element)) {
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index 0dd7bb9..1734636 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -1023,6 +1023,11 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         if (this.worldData.getType() == WorldType.DEBUG_ALL_BLOCK_STATES) {
+             return false;
+         } else {
++            // Antarctic start - heal a tick set desynced by off-thread mutation instead of crashing in first()
++            if (!this.antarcticNextTickList.isConsistent()) {
++                this.antarcticRepairNextTickList();
++            }
++            // Antarctic end
+             int i = this.antarcticNextTickList.size();
+ 
+             if (false) { // CraftBukkit
+@@ -1044,6 +1049,9 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                 NextTickListEntry nextticklistentry;
+ 
+                 for (int j = 0; j < i; ++j) {
++                    if (this.antarcticNextTickList.isEmpty()) {
++                        break; // Antarctic - only reachable if another thread drained the set mid-loop
++                    }
+                     nextticklistentry = (NextTickListEntry) this.antarcticNextTickList.first();
+                     if (!flag && nextticklistentry.b > this.worldData.getTime()) {
+                         break;
+@@ -1128,6 +1136,15 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+         }
+     }
+ 
++    // Antarctic start
++    private void antarcticRepairNextTickList() {
++        int sizeBefore = this.antarcticNextTickList.size();
++        int dropped = this.antarcticNextTickList.rebuildFromHeap();
++        WorldServer.a.warn("Scheduled tick set of world '{}' was out of sync ({} indexed, {} after rebuild, {} stale index entries dropped); it was modified off the main thread. Rebuilt it from the tick queue.",
++                this.worldData == null ? "?" : this.worldData.getName(), sizeBefore, this.antarcticNextTickList.size(), dropped);
++    }
++    // Antarctic end
++
+     @Nullable
+     public List<NextTickListEntry> a(Chunk chunk, boolean flag) {
+         // Antarctic start - avoid allocating ChunkCoordIntPair and StructureBoundingBox on every chunk save
+diff --git a/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java b/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
+index f5912d4..a6e44c1 100644
+--- a/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
++++ b/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
+@@ -6,6 +6,8 @@ import static org.junit.Assert.assertNull;
+ import static org.junit.Assert.assertSame;
+ import static org.junit.Assert.assertTrue;
+ 
++import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
++import java.lang.reflect.Field;
+ import java.util.List;
+ import java.util.NoSuchElementException;
+ import org.junit.Test;
+@@ -193,4 +195,98 @@ public class ChunkIndexedTreeSetTest {
+         assertTrue(set.isEmpty());
+         assertNull(set.collect(-16, -16, 16, 16, false));
+     }
++
++    @SuppressWarnings("unchecked")
++    private static ObjectOpenHashSet<Entry> hashOf(ChunkIndexedTreeSet<Entry> set) throws Exception {
++        Field f = ChunkIndexedTreeSet.class.getDeclaredField("hash");
++        f.setAccessible(true);
++        return (ObjectOpenHashSet<Entry>) f.get(set);
++    }
++
++    @Test
++    public void mainThreadUseStaysConsistent() {
++        ChunkIndexedTreeSet<Entry> set = newSet();
++        assertTrue(set.isConsistent());
++        for (int i = 0; i < 100; ++i) {
++            set.add(new Entry(i, 0, i * 3, "c", 100 - i));
++        }
++        set.remove(new Entry(5, 0, 15, "c", 0));
++        set.collect(0, 0, 32, 32, true);
++        set.pollFirst();
++        assertTrue(set.isConsistent());
++        set.clear();
++        assertTrue(set.isConsistent());
++    }
++
++    /** The crash state: an index entry with no heap slot, so size() promises more than first() can deliver. */
++    @Test
++    public void orphanIndexEntryIsDetectedAndDroppedOnRebuild() throws Exception {
++        ChunkIndexedTreeSet<Entry> set = newSet();
++        Entry a = new Entry(0, 0, 0, "a", 1);
++        Entry b = new Entry(40, 0, 40, "b", 2);
++        set.add(a);
++        set.add(b);
++        Entry orphan = new Entry(7, 7, 7, "lost", 0);
++        hashOf(set).add(orphan); // what a lost concurrent pollFirst/add leaves behind
++
++        assertFalse(set.isConsistent());
++        assertEquals(3, set.size());
++        assertTrue("an orphan blocks rescheduling at its position", set.contains(orphan));
++        set.pollFirst();
++        set.pollFirst();
++        try {
++            set.first();
++            throw new AssertionError("size() said 1 left, but the heap is empty");
++        } catch (NoSuchElementException expected) {
++            // the production crash
++        }
++
++        assertEquals(1, set.rebuildFromHeap());
++        assertTrue(set.isConsistent());
++        assertTrue(set.isEmpty());
++        assertEquals(0, set.size());
++        assertFalse(set.contains(orphan));
++        assertTrue("the position can be scheduled again", set.add(new Entry(7, 7, 7, "lost", 3)));
++    }
++
++    @Test
++    public void unindexedHeapEntryIsReindexedOnRebuild() throws Exception {
++        ChunkIndexedTreeSet<Entry> set = newSet();
++        Entry a = new Entry(0, 0, 0, "a", 5);
++        Entry b = new Entry(1, 0, 1, "b", 1);
++        Entry c = new Entry(30, 0, 30, "c", 3);
++        set.add(a);
++        set.add(b);
++        set.add(c);
++        hashOf(set).remove(c);
++
++        assertFalse(set.isConsistent());
++        assertEquals(-1, set.rebuildFromHeap());
++        assertTrue(set.isConsistent());
++        assertEquals(3, set.size());
++        assertTrue(set.contains(c));
++        assertEquals(1, set.collect(16, 16, 48, 48, false).size());
++        assertSame(b, set.pollFirst());
++        assertSame(c, set.pollFirst());
++        assertSame(a, set.pollFirst());
++        assertTrue(set.isEmpty());
++        assertTrue(set.isConsistent());
++    }
++
++    @Test
++    public void rebuildOfConsistentSetKeepsOrderAndContents() {
++        ChunkIndexedTreeSet<Entry> set = newSet();
++        for (int i = 0; i < 50; ++i) {
++            set.add(new Entry(i * 5, 0, -i * 9, "r", (i * 37) % 50));
++        }
++        assertEquals(0, set.rebuildFromHeap());
++        assertEquals(50, set.size());
++        long last = Long.MIN_VALUE;
++        while (!set.isEmpty()) {
++            Entry e = set.pollFirst();
++            assertTrue(e.time >= last);
++            last = e.time;
++        }
++        assertTrue(set.isConsistent());
++    }
+ }
+diff --git a/test/java/net/minecraft/server/ScheduledTickSafetyTest.java b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
+new file mode 100644
+index 0000000..b3b5200
+--- /dev/null
++++ b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
+@@ -0,0 +1,299 @@
++package net.minecraft.server;
++
++import co.aikar.timings.Timing;
++import co.aikar.timings.WorldTimingsHandler;
++import com.destroystokyo.paper.PaperWorldConfig;
++import com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard;
++import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
++import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
++import me.stella.antarctic.collection.ChunkIndexedTreeSet;
++import me.stella.antarctic.collection.MultiplicitySet;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import sun.misc.Unsafe;
++
++import java.lang.reflect.Field;
++import java.lang.reflect.Proxy;
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Random;
++
++import static org.junit.Assert.*;
++
++/**
++ * Covers the production crash {@code NoSuchElementException at ChunkIndexedTreeSet.first <- WorldServer.a(boolean)}:
++ * an off-thread mutation leaves the tick set's dedup hash larger than its heap, so the poll loop asks for more entries
++ * than exist.
++ */
++public class ScheduledTickSafetyTest {
++
++    private static Unsafe UNSAFE;
++    private static Timing NOOP_TIMING;
++    private static Field SERVER_FIELD;
++
++    private boolean prevGuardEnabled;
++    private Object prevServer;
++
++    @BeforeClass
++    public static void init() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        UNSAFE = (Unsafe) f.get(null);
++        NOOP_TIMING = (Timing) Proxy.newProxyInstance(Timing.class.getClassLoader(), new Class<?>[] { Timing.class },
++            (proxy, method, args) -> {
++                Class<?> rt = method.getReturnType();
++                if (rt == Timing.class) return proxy;
++                if (rt == boolean.class) return false;
++                if (rt == int.class) return 0;
++                return null;
++            });
++        SERVER_FIELD = MinecraftServer.class.getDeclaredField("SERVER");
++        SERVER_FIELD.setAccessible(true);
++    }
++
++    @Before
++    public void saveState() throws Exception {
++        prevGuardEnabled = RedstoneGuard.enabled;
++        RedstoneGuard.enabled = false;
++        prevServer = SERVER_FIELD.get(null);
++    }
++
++    @After
++    public void restoreState() throws Exception {
++        RedstoneGuard.enabled = prevGuardEnabled;
++        SERVER_FIELD.set(null, prevServer);
++    }
++
++    /** A block whose scheduled tick just counts invocations. */
++    private static final class CountingBlock extends Block {
++        int ticks;
++
++        CountingBlock() {
++            super(Material.STONE);
++            this.timing = NOOP_TIMING;
++        }
++
++        @Override
++        public void b(World world, BlockPosition pos, IBlockData data, Random random) {
++            ++ticks;
++        }
++    }
++
++    /** Records which position ticked at which world time. */
++    private static final class RecordingBlock extends Block {
++        final List<long[]> ticks = new ArrayList<>();
++
++        RecordingBlock() {
++            super(Material.STONE);
++            this.timing = NOOP_TIMING;
++        }
++
++        @Override
++        public void b(World world, BlockPosition pos, IBlockData data, Random random) {
++            ticks.add(new long[] { pos.asLong(), world.getTime() });
++        }
++    }
++
++    private static final class TestWorld extends WorldServer {
++        Long2ObjectOpenHashMap<Chunk> loadedChunks;
++
++        TestWorld() {
++            super(null, null, null, 0, null, null, null);
++        }
++
++        @Override
++        public long getTime() {
++            return worldData.getTime();
++        }
++
++        @Override
++        public Chunk getChunkIfLoaded(int x, int z) {
++            return loadedChunks.get(ChunkCoordIntPair.a(x, z));
++        }
++
++        @Override
++        public boolean isLoaded(BlockPosition pos) {
++            return getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4) != null;
++        }
++
++        @Override
++        public IBlockData getType(BlockPosition pos) {
++            Chunk c = getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4);
++            return c != null ? c.getBlockData(pos) : Blocks.AIR.getBlockData();
++        }
++    }
++
++    private static void set(Object target, Class<?> owner, String name, Object value) throws Exception {
++        Field f = owner.getDeclaredField(name);
++        f.setAccessible(true);
++        f.set(target, value);
++    }
++
++    private static Object get(Object target, Class<?> owner, String name) throws Exception {
++        Field f = owner.getDeclaredField(name);
++        f.setAccessible(true);
++        return f.get(target);
++    }
++
++    private static TestWorld newWorld() throws Exception {
++        TestWorld world = (TestWorld) UNSAFE.allocateInstance(TestWorld.class);
++        world.loadedChunks = new Long2ObjectOpenHashMap<>();
++        WorldData wd = new WorldData() {};
++        wd.setTime(100L);
++        set(world, World.class, "worldData", wd);
++        set(world, World.class, "methodProfiler", new MethodProfiler());
++        set(world, World.class, "random", new Random(42L));
++        PaperWorldConfig pwc = (PaperWorldConfig) UNSAFE.allocateInstance(PaperWorldConfig.class);
++        pwc.firePhysicsEventForRedstone = false;
++        set(world, World.class, "paperConfig", pwc);
++        WorldTimingsHandler timings = (WorldTimingsHandler) UNSAFE.allocateInstance(WorldTimingsHandler.class);
++        set(timings, WorldTimingsHandler.class, "scheduledBlocksCleanup", NOOP_TIMING);
++        set(timings, WorldTimingsHandler.class, "scheduledBlocksTicking", NOOP_TIMING);
++        set(world, World.class, "timings", timings);
++        @SuppressWarnings("unchecked")
++        ChunkIndexedTreeSet.Locator<NextTickListEntry> locator = (ChunkIndexedTreeSet.Locator<NextTickListEntry>) get(null, WorldServer.class, "NEXT_TICK_LOCATOR");
++        set(world, WorldServer.class, "antarcticNextTickList", new ChunkIndexedTreeSet<NextTickListEntry>(locator));
++        set(world, WorldServer.class, "antarcticCurrentTickQueue", new ArrayDeque<NextTickListEntry>());
++        set(world, WorldServer.class, "currentTickBatch", new MultiplicitySet<NextTickListEntry>());
++        BlockPosition.MutableBlockPosition probePos = new BlockPosition.MutableBlockPosition();
++        set(world, WorldServer.class, "antarcticTickProbePos", probePos);
++        set(world, WorldServer.class, "antarcticTickProbe", NextTickListEntry.createProbe(probePos));
++        return world;
++    }
++
++    private static Chunk loadChunk(TestWorld world, int cx, int cz) throws Exception {
++        Chunk chunk = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++        set(chunk, Chunk.class, "world", world);
++        Field x = Chunk.class.getDeclaredField("locX");
++        x.setAccessible(true);
++        x.setInt(chunk, cx);
++        Field z = Chunk.class.getDeclaredField("locZ");
++        z.setAccessible(true);
++        z.setInt(chunk, cz);
++        set(chunk, Chunk.class, "sections", new ChunkSection[16]);
++        set(chunk, Chunk.class, "heightMap", new int[256]);
++        Field key = Chunk.class.getDeclaredField("chunkKey");
++        key.setAccessible(true);
++        key.setLong(chunk, ChunkCoordIntPair.a(cx, cz));
++        world.loadedChunks.put(chunk.chunkKey, chunk);
++        return chunk;
++    }
++
++    private static void place(Chunk chunk, BlockPosition pos, IBlockData data) {
++        ChunkSection[] sections = chunk.getSections();
++        int idx = pos.getY() >> 4;
++        if (sections[idx] == null) {
++            sections[idx] = new ChunkSection(pos.getY() & ~15, true);
++        }
++        sections[idx].setType(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, data);
++    }
++
++    @SuppressWarnings("unchecked")
++    private static ChunkIndexedTreeSet<NextTickListEntry> tickSet(TestWorld world) throws Exception {
++        return (ChunkIndexedTreeSet<NextTickListEntry>) get(world, WorldServer.class, "antarcticNextTickList");
++    }
++
++    @Test
++    public void desyncedTickSetIsRepairedInsteadOfCrashing() throws Exception {
++        TestWorld world = newWorld();
++        Chunk chunk = loadChunk(world, 0, 0);
++        CountingBlock block = new CountingBlock();
++        BlockPosition p1 = new BlockPosition(1, 64, 1);
++        BlockPosition p2 = new BlockPosition(2, 64, 2);
++        place(chunk, p1, block.getBlockData());
++        place(chunk, p2, block.getBlockData());
++        world.a(p1, block, 0);
++        world.a(p2, block, 0);
++
++        // The state an off-thread add/poll race leaves: an index entry with no heap slot.
++        BlockPosition lost = new BlockPosition(3, 64, 3);
++        NextTickListEntry orphan = new NextTickListEntry(lost, block).a(100L);
++        ChunkIndexedTreeSet<NextTickListEntry> ticks = tickSet(world);
++        ((ObjectOpenHashSet<NextTickListEntry>) get(ticks, ChunkIndexedTreeSet.class, "hash")).add(orphan);
++        assertFalse(ticks.isConsistent());
++        assertTrue("the orphan blocks rescheduling at its position", world.b(lost, block));
++
++        world.a(false); // threw NoSuchElementException before the fix
++
++        assertEquals("both real ticks still ran", 2, block.ticks);
++        assertTrue(ticks.isConsistent());
++        assertTrue(ticks.isEmpty());
++        assertFalse("the orphan was dropped", world.b(lost, block));
++        world.a(lost, block, 0);
++        assertTrue("the position can be scheduled again", world.b(lost, block));
++    }
++
++    /**
++     * Simulation: thousands of schedules over 400 ticks while index corruption of both kinds is injected at random.
++     * The poll loop must never throw, the set must end consistent, and every accepted schedule must run exactly once,
++     * at its due time, like vanilla.
++     */
++    @Test
++    public void randomizedDesyncNeverCrashesAndEveryAcceptedTickRunsOnceOnTime() throws Exception {
++        TestWorld world = newWorld();
++        Chunk chunk = loadChunk(world, 0, 0);
++        RecordingBlock block = new RecordingBlock();
++        for (int x = 0; x < 16; ++x) {
++            for (int z = 0; z < 16; ++z) {
++                for (int y = 64; y < 68; ++y) {
++                    place(chunk, new BlockPosition(x, y, z), block.getBlockData());
++                }
++            }
++        }
++        ChunkIndexedTreeSet<NextTickListEntry> ticks = tickSet(world);
++        @SuppressWarnings("unchecked")
++        ObjectOpenHashSet<NextTickListEntry> hash = (ObjectOpenHashSet<NextTickListEntry>) get(ticks, ChunkIndexedTreeSet.class, "hash");
++        Random r = new Random(20261206L);
++        Map<Long, List<Long>> expected = new HashMap<>();
++        int accepted = 0;
++        int orphans = 0;
++        int unindexed = 0;
++
++        for (int t = 0; t < 400; ++t) {
++            long now = 100L + t;
++            world.worldData.setTime(now);
++            for (int k = 0, n = r.nextInt(30); k < n; ++k) {
++                BlockPosition pos = new BlockPosition(r.nextInt(16), 64 + r.nextInt(4), r.nextInt(16));
++                if (world.b(pos, block)) {
++                    continue; // vanilla refuses a second pending tick for the same position and block
++                }
++                int delay = 1 + r.nextInt(10);
++                world.a(pos, block, delay);
++                assertTrue(world.b(pos, block));
++                expected.computeIfAbsent(pos.asLong(), key -> new ArrayList<>()).add(now + delay);
++                ++accepted;
++            }
++            int roll = r.nextInt(10);
++            if (roll == 0) {
++                // orphan index entry outside the ticking region: it must never run
++                hash.add(new NextTickListEntry(new BlockPosition(r.nextInt(16), 200, r.nextInt(16)), block).a(now + 1));
++                ++orphans;
++            } else if (roll == 1 && !ticks.isEmpty()) {
++                // an entry that lost its index slot: it must still run exactly once
++                hash.remove(ticks.first());
++                ++unindexed;
++            }
++            world.a(false);
++            assertTrue("consistent after every tick", ticks.isConsistent());
++        }
++        for (int t = 400; t < 420; ++t) {
++            world.worldData.setTime(100L + t);
++            world.a(false);
++        }
++
++        assertTrue("corruption was injected", orphans > 5 && unindexed > 5);
++        assertTrue(ticks.isEmpty());
++        Map<Long, List<Long>> actual = new HashMap<>();
++        for (long[] tick : block.ticks) {
++            actual.computeIfAbsent(tick[0], key -> new ArrayList<>()).add(tick[1]);
++        }
++        assertEquals("every accepted tick ran exactly once", accepted, block.ticks.size());
++        assertEquals("each at its due time", expected, actual);
++    }
++}
