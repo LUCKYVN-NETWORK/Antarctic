@@ -1,0 +1,1007 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 23:15:23 +0700
+Subject: [PATCH 286/286] feat: add opt-in Skyblock plantation farm guardrails
+ in optimizations.growth
+
+
+diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Growth.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Growth.java
+index b7623cd3..7d23c3fc 100644
+--- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Growth.java
++++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Growth.java
+@@ -3,6 +3,7 @@ package com.destroystokyo.paper.config.toml.modules.optimizations;
+ import com.destroystokyo.paper.config.toml.EnumConfigCategory;
+ import com.destroystokyo.paper.config.toml.IConfigModule;
+ import com.destroystokyo.paper.config.toml.annotations.ConfigInfo;
++import com.electronwill.nightconfig.core.file.CommentedFileConfig;
+ 
+ public class Growth implements IConfigModule {
+ 
+@@ -12,6 +13,42 @@ public class Growth implements IConfigModule {
+     )
+     public static boolean cactusCheckSurvival = false;
+ 
++    @ConfigInfo(
++        baseName = "cactus-instant-item-destroy",
++        comments = "Deal lethal damage (5.0F) in a single tick when a cactus block damages an EntityItem instead of firing 5 ticks of EntityDamageByBlockEvent. Default false."
++    )
++    public static boolean cactusInstantItemDestroy = false;
++
++    @ConfigInfo(
++        baseName = "cactus-merge-drops-on-spawn",
++        comments = "Merge newly dropped cactus items into an existing nearby stack before spawning a new EntityItem (uses O(1) SliceItemGrid; bypasses ItemSpawnEvent/ItemMergeEvent for absorbed drops). Default false."
++    )
++    public static boolean cactusMergeDropsOnSpawn = false;
++
++    @ConfigInfo(
++        baseName = "mushroom-spread-tick-rate",
++        comments = "Tick divider for BlockMushroom random-tick spread checks (1 = vanilla every tick). Default 1."
++    )
++    public static int mushroomSpreadTickRate = 1;
++
++    @ConfigInfo(
++        baseName = "soil-update-rate",
++        comments = "Tick divider for BlockSoil farmland moisture random-tick updates (1 = vanilla every tick). Default 1."
++    )
++    public static int soilUpdateRate = 1;
++
++    @ConfigInfo(
++        baseName = "dense-section-threshold",
++        comments = "Ticking-block count threshold per 16x16x16 ChunkSection above which plantation random ticks are throttled by dense-section-tick-rate (0 = disabled). Default 0."
++    )
++    public static int denseSectionThreshold = 0;
++
++    @ConfigInfo(
++        baseName = "dense-section-tick-rate",
++        comments = "Tick divider applied to plantation random ticks inside ChunkSections meeting dense-section-threshold (1 = disabled). Default 1."
++    )
++    public static int denseSectionTickRate = 1;
++
+     @Override
+     public EnumConfigCategory getCategory() {
+         return EnumConfigCategory.OPTIMIZATIONS;
+@@ -21,4 +58,12 @@ public class Growth implements IConfigModule {
+     public String getBaseName() {
+         return "growth";
+     }
++
++    @Override
++    public void onLoaded(CommentedFileConfig config) {
++        mushroomSpreadTickRate = Math.max(1, mushroomSpreadTickRate);
++        soilUpdateRate = Math.max(1, soilUpdateRate);
++        denseSectionThreshold = Math.max(0, denseSectionThreshold);
++        denseSectionTickRate = Math.max(1, denseSectionTickRate);
++    }
+ }
+diff --git a/main/java/net/minecraft/server/Block.java b/main/java/net/minecraft/server/Block.java
+index d77863c4..aa565775 100644
+--- a/main/java/net/minecraft/server/Block.java
++++ b/main/java/net/minecraft/server/Block.java
+@@ -164,6 +164,7 @@ public class Block {
+         }
+     };
+     final boolean hasNeighborPhysics;
++    public boolean antarcticIsPlantationBlock; // Antarctic - opt-in dense-section plantation throttling
+ 
+     public Block(Material material, MaterialMapColor materialmapcolor) {
+         this.hasNeighborPhysics = NEIGHBOR_PHYSICS_CACHE.get(this.getClass()).booleanValue();
+diff --git a/main/java/net/minecraft/server/BlockCactus.java b/main/java/net/minecraft/server/BlockCactus.java
+index 0d3ffb68..67dbe410 100644
+--- a/main/java/net/minecraft/server/BlockCactus.java
++++ b/main/java/net/minecraft/server/BlockCactus.java
+@@ -16,6 +16,7 @@ public class BlockCactus extends Block {
+         this.w(this.blockStateList.getBlockData().set(BlockCactus.AGE, Integer.valueOf(0)));
+         this.a(true);
+         this.a(CreativeModeTab.c);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
+@@ -139,10 +140,36 @@ public class BlockCactus extends Block {
+ 
+     public void a(World world, BlockPosition blockposition, IBlockData iblockdata, Entity entity) {
+         CraftEventFactory.blockDamage = world.getWorld().getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ()); // CraftBukkit
+-        entity.damageEntity(DamageSource.CACTUS, 1.0F);
++        float damage = (entity instanceof EntityItem && com.destroystokyo.paper.config.toml.modules.optimizations.Growth.cactusInstantItemDestroy) ? 5.0F : 1.0F; // Antarctic
++        entity.damageEntity(DamageSource.CACTUS, damage);
+         CraftEventFactory.blockDamage = null; // CraftBukkit
+     }
+ 
++    @Override
++    public void dropNaturally(World world, BlockPosition blockposition, IBlockData iblockdata, float f, int i) {
++        if (com.destroystokyo.paper.config.toml.modules.optimizations.Growth.cactusMergeDropsOnSpawn
++                && !world.isClientSide
++                && world.captureDrops == null
++                && world.getGameRules().getBoolean("doTileDrops")
++                && world.spigotConfig != null
++                && world.spigotConfig.itemMerge > 0.0D) {
++            int j = this.getDropCount(i, world.random);
++            for (int k = 0; k < j; ++k) {
++                if (world.random.nextFloat() < f) {
++                    Item item = this.getDropType(iblockdata, world.random, i);
++                    if (item != Items.a) {
++                        ItemStack drop = new ItemStack(item, 1, this.getDropData(iblockdata));
++                        if (!world.tryMergeDropOnSpawn(blockposition.getX() + 0.5D, blockposition.getY() + 0.5D, blockposition.getZ() + 0.5D, drop, world.spigotConfig.itemMerge)) {
++                            a(world, blockposition, drop);
++                        }
++                    }
++                }
++            }
++            return;
++        }
++        super.dropNaturally(world, blockposition, iblockdata, f, i);
++    }
++
+     public IBlockData fromLegacyData(int i) {
+         return this.getBlockData().set(BlockCactus.AGE, Integer.valueOf(i));
+     }
+diff --git a/main/java/net/minecraft/server/BlockChorusFlower.java b/main/java/net/minecraft/server/BlockChorusFlower.java
+index 2acc8e56..81d1761e 100644
+--- a/main/java/net/minecraft/server/BlockChorusFlower.java
++++ b/main/java/net/minecraft/server/BlockChorusFlower.java
+@@ -15,6 +15,7 @@ public class BlockChorusFlower extends Block {
+         this.w(this.blockStateList.getBlockData().set(BlockChorusFlower.AGE, Integer.valueOf(0)));
+         this.a(CreativeModeTab.c);
+         this.a(true);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public Item getDropType(IBlockData iblockdata, Random random, int i) {
+diff --git a/main/java/net/minecraft/server/BlockCocoa.java b/main/java/net/minecraft/server/BlockCocoa.java
+index effdc3c5..d1a17f47 100644
+--- a/main/java/net/minecraft/server/BlockCocoa.java
++++ b/main/java/net/minecraft/server/BlockCocoa.java
+@@ -16,6 +16,7 @@ public class BlockCocoa extends BlockFacingHorizontal implements IBlockFragilePl
+         super(Material.PLANT);
+         this.w(this.blockStateList.getBlockData().set(BlockCocoa.FACING, EnumDirection.NORTH).set(BlockCocoa.AGE, Integer.valueOf(0)));
+         this.a(true);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
+diff --git a/main/java/net/minecraft/server/BlockCrops.java b/main/java/net/minecraft/server/BlockCrops.java
+index 691312a1..7d1bbe64 100644
+--- a/main/java/net/minecraft/server/BlockCrops.java
++++ b/main/java/net/minecraft/server/BlockCrops.java
+@@ -16,6 +16,7 @@ public class BlockCrops extends BlockPlant implements IBlockFragilePlantElement
+         this.c(0.0F);
+         this.a(SoundEffectType.c);
+         this.p();
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public AxisAlignedBB b(IBlockData iblockdata, IBlockAccess iblockaccess, BlockPosition blockposition) {
+diff --git a/main/java/net/minecraft/server/BlockMushroom.java b/main/java/net/minecraft/server/BlockMushroom.java
+index b7aaae84..0ffe2e16 100644
+--- a/main/java/net/minecraft/server/BlockMushroom.java
++++ b/main/java/net/minecraft/server/BlockMushroom.java
+@@ -15,6 +15,7 @@ public class BlockMushroom extends BlockPlant implements IBlockFragilePlantEleme
+ 
+     protected BlockMushroom() {
+         this.a(true);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public AxisAlignedBB b(IBlockData iblockdata, IBlockAccess iblockaccess, BlockPosition blockposition) {
+@@ -22,6 +23,10 @@ public class BlockMushroom extends BlockPlant implements IBlockFragilePlantEleme
+     }
+ 
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
++        final int rate = com.destroystokyo.paper.config.toml.modules.optimizations.Growth.mushroomSpreadTickRate;
++        if (rate > 1 && ((MinecraftServer.currentTick + blockposition.hashCode()) & Integer.MAX_VALUE) % rate != 0) {
++            return;
++        }
+         final int sourceX = blockposition.getX(), sourceY = blockposition.getY(), sourceZ = blockposition.getZ(); // CraftBukkit
+         if (random.nextInt(Math.max(1, (int) (100.0F / world.spigotConfig.mushroomModifier) * 25)) == 0) { // Spigot
+             // Antarctic start - O(1) SectionBitMap cap check + 3x3 chunk neighbor graph random walk
+diff --git a/main/java/net/minecraft/server/BlockMycel.java b/main/java/net/minecraft/server/BlockMycel.java
+index 27b87483..f451241b 100644
+--- a/main/java/net/minecraft/server/BlockMycel.java
++++ b/main/java/net/minecraft/server/BlockMycel.java
+@@ -19,6 +19,7 @@ public class BlockMycel extends Block {
+         this.w(this.blockStateList.getBlockData().set(BlockMycel.SNOWY, Boolean.valueOf(false)));
+         this.a(true);
+         this.a(CreativeModeTab.b);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public IBlockData updateState(IBlockData iblockdata, IBlockAccess iblockaccess, BlockPosition blockposition) {
+diff --git a/main/java/net/minecraft/server/BlockNetherWart.java b/main/java/net/minecraft/server/BlockNetherWart.java
+index 705c0217..004cf211 100644
+--- a/main/java/net/minecraft/server/BlockNetherWart.java
++++ b/main/java/net/minecraft/server/BlockNetherWart.java
+@@ -12,6 +12,7 @@ public class BlockNetherWart extends BlockPlant {
+         this.w(this.blockStateList.getBlockData().set(BlockNetherWart.AGE, Integer.valueOf(0)));
+         this.a(true);
+         this.a((CreativeModeTab) null);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public AxisAlignedBB b(IBlockData iblockdata, IBlockAccess iblockaccess, BlockPosition blockposition) {
+diff --git a/main/java/net/minecraft/server/BlockReed.java b/main/java/net/minecraft/server/BlockReed.java
+index 8e984e10..d687bbc7 100644
+--- a/main/java/net/minecraft/server/BlockReed.java
++++ b/main/java/net/minecraft/server/BlockReed.java
+@@ -13,6 +13,7 @@ public class BlockReed extends Block {
+         super(Material.PLANT);
+         this.w(this.blockStateList.getBlockData().set(BlockReed.AGE, Integer.valueOf(0)));
+         this.a(true);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public AxisAlignedBB b(IBlockData iblockdata, IBlockAccess iblockaccess, BlockPosition blockposition) {
+diff --git a/main/java/net/minecraft/server/BlockSoil.java b/main/java/net/minecraft/server/BlockSoil.java
+index 979140cb..145b8828 100644
+--- a/main/java/net/minecraft/server/BlockSoil.java
++++ b/main/java/net/minecraft/server/BlockSoil.java
+@@ -20,6 +20,7 @@ public class BlockSoil extends Block {
+         this.w(this.blockStateList.getBlockData().set(BlockSoil.MOISTURE, Integer.valueOf(0)));
+         this.a(true);
+         this.e(255);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public AxisAlignedBB b(IBlockData iblockdata, IBlockAccess iblockaccess, BlockPosition blockposition) {
+@@ -35,6 +36,10 @@ public class BlockSoil extends Block {
+     }
+ 
+     public void b(World world, BlockPosition blockposition, IBlockData iblockdata, Random random) {
++        final int rate = com.destroystokyo.paper.config.toml.modules.optimizations.Growth.soilUpdateRate;
++        if (rate > 1 && ((MinecraftServer.currentTick + blockposition.hashCode()) & Integer.MAX_VALUE) % rate != 0) {
++            return;
++        }
+         int i = ((Integer) iblockdata.get(BlockSoil.MOISTURE)).intValue();
+ 
+         if (!this.d(world, blockposition) && !world.isRainingAt(blockposition.up())) {
+diff --git a/main/java/net/minecraft/server/BlockStem.java b/main/java/net/minecraft/server/BlockStem.java
+index b7d48f84..fd9be926 100644
+--- a/main/java/net/minecraft/server/BlockStem.java
++++ b/main/java/net/minecraft/server/BlockStem.java
+@@ -18,6 +18,7 @@ public class BlockStem extends BlockPlant implements IBlockFragilePlantElement {
+         this.blockFruit = block;
+         this.a(true);
+         this.a((CreativeModeTab) null);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     public AxisAlignedBB b(IBlockData iblockdata, IBlockAccess iblockaccess, BlockPosition blockposition) {
+diff --git a/main/java/net/minecraft/server/BlockVine.java b/main/java/net/minecraft/server/BlockVine.java
+index 2c26092d..ba11d5ef 100644
+--- a/main/java/net/minecraft/server/BlockVine.java
++++ b/main/java/net/minecraft/server/BlockVine.java
+@@ -25,6 +25,7 @@ public class BlockVine extends Block {
+         this.w(this.blockStateList.getBlockData().set(BlockVine.UP, Boolean.valueOf(false)).set(BlockVine.NORTH, Boolean.valueOf(false)).set(BlockVine.EAST, Boolean.valueOf(false)).set(BlockVine.SOUTH, Boolean.valueOf(false)).set(BlockVine.WEST, Boolean.valueOf(false)));
+         this.a(true);
+         this.a(CreativeModeTab.c);
++        this.antarcticIsPlantationBlock = true; // Antarctic
+     }
+ 
+     @Nullable
+diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
+index fa0445b3..b48570ba 100644
+--- a/main/java/net/minecraft/server/Chunk.java
++++ b/main/java/net/minecraft/server/Chunk.java
+@@ -1896,6 +1896,91 @@ public class Chunk {
+             }
+         }
+     }
++
++    boolean tryMergeItemStack(ItemStack stack, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
++        if (this.antarcticItemGridTracked && this.antarcticItemGrids == null) {
++            return false;
++        }
++        Item item = stack.getItem();
++        int addCount = stack.getCount();
++        int maxStack = stack.getMaxStackSize();
++        if (item == null || addCount <= 0 || addCount >= maxStack) {
++            return false;
++        }
++
++        int i = MathHelper.clamp(MathHelper.floor((minY - 2.0D) / 16.0D), 0, this.entitySlices.length - 1);
++        int j = MathHelper.clamp(MathHelper.floor((maxY + 2.0D) / 16.0D), 0, this.entitySlices.length - 1);
++
++        int queryMask = 0;
++        if (this.antarcticItemGridTracked) {
++            int minLX = Math.max(0, MathHelper.floor(minX - 0.5D) - (this.locX << 4));
++            int maxLX = Math.min(15, MathHelper.floor(maxX + 0.5D) - (this.locX << 4));
++            int minLZ = Math.max(0, MathHelper.floor(minZ - 0.5D) - (this.locZ << 4));
++            int maxLZ = Math.min(15, MathHelper.floor(maxZ + 0.5D) - (this.locZ << 4));
++            if (minLX > maxLX || minLZ > maxLZ) {
++                return false;
++            }
++            queryMask = SliceItemGrid.computeCellMask(minLX, minLZ, maxLX, maxLZ);
++        }
++
++        for (int k = i; k <= j; ++k) {
++            if (this.itemCounts[k] <= 0) {
++                continue;
++            }
++            if (this.antarcticItemGridTracked) {
++                SliceItemGrid grid = this.antarcticItemGrids[k];
++                if (grid == null) {
++                    continue;
++                }
++                int active = grid.occupiedMask & queryMask;
++                while (active != 0) {
++                    int cell = Integer.numberOfTrailingZeros(active);
++                    active &= active - 1;
++                    for (EntityItem other = grid.heads[cell]; other != null; other = other.antarcticCellNext) {
++                        if (canAbsorbDrop(other, stack, item, addCount, maxStack, minX, minY, minZ, maxX, maxY, maxZ)) {
++                            other.mergeFreshDrop(addCount);
++                            return true;
++                        }
++                    }
++                }
++            } else {
++                List<Entity> slice = this.entitySlices[k];
++                for (int idx = 0, len = slice.size(); idx < len; ++idx) {
++                    Entity entity = slice.get(idx);
++                    if (entity instanceof EntityItem) {
++                        EntityItem other = (EntityItem) entity;
++                        if (canAbsorbDrop(other, stack, item, addCount, maxStack, minX, minY, minZ, maxX, maxY, maxZ)) {
++                            other.mergeFreshDrop(addCount);
++                            return true;
++                        }
++                    }
++                }
++            }
++        }
++        return false;
++    }
++
++    private static boolean canAbsorbDrop(EntityItem other, ItemStack stack, Item item, int addCount, int maxStack,
++                                         double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
++        if (!other.canMerge()) {
++            return false;
++        }
++        ItemStack otherStack = other.getItemStack();
++        if (otherStack.getItem() != item || otherStack.getCount() + addCount > maxStack) {
++            return false;
++        }
++        if (otherStack.hasTag() ^ stack.hasTag()) {
++            return false;
++        }
++        if (otherStack.hasTag() && !otherStack.getTag().equals(stack.getTag())) {
++            return false;
++        }
++        if (item.k() && otherStack.getData() != stack.getData()) {
++            return false;
++        }
++        AxisAlignedBB entityBB = other.getBoundingBox();
++        return entityBB.d > minX && entityBB.a < maxX && entityBB.e > minY && entityBB.b < maxY && entityBB.f > minZ && entityBB.c < maxZ;
++    }
+     // Antarctic end
+ 
+     @Nullable
+diff --git a/main/java/net/minecraft/server/ChunkSection.java b/main/java/net/minecraft/server/ChunkSection.java
+index 1660e36b..b602158a 100644
+--- a/main/java/net/minecraft/server/ChunkSection.java
++++ b/main/java/net/minecraft/server/ChunkSection.java
+@@ -241,6 +241,10 @@ public class ChunkSection {
+         return this.tickingBlockCount > 0;
+     }
+ 
++    public int getTickingBlockCount() {
++        return this.tickingBlockCount;
++    }
++
+     // Antarctic start
+     public boolean hasFluids() {
+         return !this.antarcticTrackCounters || this.fluidCount > 0;
+diff --git a/main/java/net/minecraft/server/EntityItem.java b/main/java/net/minecraft/server/EntityItem.java
+index 62cbdd4a..2437dc13 100644
+--- a/main/java/net/minecraft/server/EntityItem.java
++++ b/main/java/net/minecraft/server/EntityItem.java
+@@ -220,6 +220,14 @@ public class EntityItem extends Entity implements HopperPusher {
+         }
+     }
+ 
++    void mergeFreshDrop(int addCount) {
++        ItemStack stack = this.getItemStack();
++        this.pickupDelay = Math.max(this.pickupDelay, 10);
++        this.age = Math.min(this.age, 0);
++        stack.add(addCount);
++        this.setItemStack(stack);
++    }
++
+     void syncMergeGridEligibility() {
+         if (this.isMergeGridEligible()) {
+             Chunk current = this.getCurrentChunk();
+diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
+index d2506ca8..75bcf72b 100644
+--- a/main/java/net/minecraft/server/World.java
++++ b/main/java/net/minecraft/server/World.java
+@@ -3565,6 +3565,36 @@ public abstract class World implements IBlockAccess {
+         }
+     }
+ 
++    // Antarctic start - merge drop into nearby SliceItemGrid stack before spawning a new EntityItem
++    boolean tryMergeDropOnSpawn(double x, double y, double z, ItemStack stack, double radius) {
++        if (radius <= 0.0D || this.chunkProvider == null || stack.isEmpty() || stack.getCount() >= stack.getMaxStackSize()) {
++            return false;
++        }
++        double minX = (x - 0.125D) - radius;
++        double minY = y - radius;
++        double minZ = (z - 0.125D) - radius;
++        double maxX = (x + 0.125D) + radius;
++        double maxY = (y + 0.25D) + radius;
++        double maxZ = (z + 0.125D) + radius;
++
++        int minCx = MathHelper.floor((minX - 2.0D) / 16.0D);
++        int maxCx = MathHelper.f((maxX + 2.0D) / 16.0D);
++        int minCz = MathHelper.floor((minZ - 2.0D) / 16.0D);
++        int maxCz = MathHelper.f((maxZ + 2.0D) / 16.0D);
++
++        Chunk origin = this.getChunkIfLoaded(MathHelper.floor(x) >> 4, MathHelper.floor(z) >> 4);
++        for (int cx = minCx; cx < maxCx; ++cx) {
++            for (int cz = minCz; cz < maxCz; ++cz) {
++                Chunk chunk = origin != null ? origin.getChunkForBlock(this, cx << 4, cz << 4) : this.getChunkIfLoaded(cx, cz);
++                if (chunk != null && chunk.tryMergeItemStack(stack, minX, minY, minZ, maxX, maxY, maxZ)) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++    // Antarctic end
++
+     public Explosion explode(@Nullable Entity entity, double d0, double d1, double d2, float f, boolean flag) {
+         return this.createExplosion(entity, d0, d1, d2, f, false, flag);
+     }
+diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
+index 98e2865a..a3cc34c4 100644
+--- a/main/java/net/minecraft/server/WorldServer.java
++++ b/main/java/net/minecraft/server/WorldServer.java
+@@ -574,6 +574,13 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                         ChunkSection chunksection = achunksection[j1];
+ 
+                         if (chunksection != Chunk.a && chunksection.shouldTick()) {
++                            // Antarctic start - O(1) dense-section plantation throttling (preserves LCG sequence & non-plantation blocks)
++                            final int denseThreshold = com.destroystokyo.paper.config.toml.modules.optimizations.Growth.denseSectionThreshold;
++                            final int denseRate = com.destroystokyo.paper.config.toml.modules.optimizations.Growth.denseSectionTickRate;
++                            final boolean throttleDenseSection = denseThreshold > 0 && denseRate > 1
++                                    && chunksection.getTickingBlockCount() >= denseThreshold
++                                    && ((MinecraftServer.currentTick + chunk.locX * 31 + chunk.locZ * 17 + j1) & Integer.MAX_VALUE) % denseRate != 0;
++                            // Antarctic end
+                             for (int k1 = 0; k1 < i; ++k1) {
+                                 this.l = this.l * 3 + 1013904223;
+                                 int l1 = this.l >> 2;
+@@ -584,7 +591,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
+                                 Block block = iblockdata.getBlock();
+ 
+                                 this.methodProfiler.a("randomTick");
+-                                if (block.isTicking()) {
++                                if (block.isTicking() && (!throttleDenseSection || !block.antarcticIsPlantationBlock)) {
+                                     this.antarcticRandomTick(block, new BlockPosition(i2 + j, k2 + chunksection.getYPosition(), j2 + k), iblockdata); // Antarctic - contain exceptions
+                                 }
+ 
+diff --git a/test/java/net/minecraft/server/PlantationGuardrailsTest.java b/test/java/net/minecraft/server/PlantationGuardrailsTest.java
+new file mode 100644
+index 00000000..b408ff24
+--- /dev/null
++++ b/test/java/net/minecraft/server/PlantationGuardrailsTest.java
+@@ -0,0 +1,524 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.PaperWorldConfig;
++import com.destroystokyo.paper.antixray.ChunkPacketBlockController;
++import com.destroystokyo.paper.config.toml.modules.optimizations.Growth;
++import com.sun.management.ThreadMXBean;
++import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
++import org.bukkit.Bukkit;
++import org.bukkit.craftbukkit.CraftServer;
++import org.bukkit.craftbukkit.CraftWorld;
++import org.bukkit.craftbukkit.util.UnsafeList;
++import org.bukkit.event.EventPriority;
++import org.bukkit.event.Listener;
++import org.bukkit.event.entity.EntityDamageByBlockEvent;
++import org.bukkit.plugin.Plugin;
++import org.bukkit.plugin.PluginBase;
++import org.bukkit.plugin.RegisteredListener;
++import org.bukkit.plugin.SimplePluginManager;
++import org.junit.After;
++import org.junit.AfterClass;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import org.spigotmc.SpigotWorldConfig;
++import sun.misc.Unsafe;
++
++import java.lang.management.ManagementFactory;
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Random;
++import java.util.logging.Logger;
++
++import static org.junit.Assert.*;
++
++public class PlantationGuardrailsTest {
++
++    private static Unsafe UNSAFE;
++    private static boolean prevAsyncCatcher;
++    private static org.bukkit.Server prevBukkitServer;
++    private static boolean overrodeBukkitServer;
++
++    private final boolean prevInstant = Growth.cactusInstantItemDestroy;
++    private final boolean prevMergeOnSpawn = Growth.cactusMergeDropsOnSpawn;
++    private final int prevMushRate = Growth.mushroomSpreadTickRate;
++    private final int prevSoilRate = Growth.soilUpdateRate;
++    private final int prevDenseThresh = Growth.denseSectionThreshold;
++    private final int prevDenseRate = Growth.denseSectionTickRate;
++    private final int prevTick = MinecraftServer.currentTick;
++
++    @BeforeClass
++    public static void init() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        UNSAFE = (Unsafe) f.get(null);
++        prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        ensureBukkitServer();
++    }
++
++    @AfterClass
++    public static void restoreStatic() throws Exception {
++        org.spigotmc.AsyncCatcher.enabled = prevAsyncCatcher;
++        if (overrodeBukkitServer) {
++            Field sField = Bukkit.class.getDeclaredField("server");
++            sField.setAccessible(true);
++            sField.set(null, prevBukkitServer);
++            overrodeBukkitServer = false;
++        }
++    }
++
++    @After
++    public void restoreConfig() {
++        Growth.cactusInstantItemDestroy = prevInstant;
++        Growth.cactusMergeDropsOnSpawn = prevMergeOnSpawn;
++        Growth.mushroomSpreadTickRate = prevMushRate;
++        Growth.soilUpdateRate = prevSoilRate;
++        Growth.denseSectionThreshold = prevDenseThresh;
++        Growth.denseSectionTickRate = prevDenseRate;
++        MinecraftServer.currentTick = prevTick;
++        EntityDamageByBlockEvent.getHandlerList().unregisterAll();
++    }
++
++    private static void ensureBukkitServer() throws Exception {
++        if (Bukkit.getServer() instanceof CraftServer) {
++            return;
++        }
++        prevBukkitServer = Bukkit.getServer();
++        overrodeBukkitServer = true;
++        CraftServer server = (CraftServer) UNSAFE.allocateInstance(CraftServer.class);
++        Field loggerField = CraftServer.class.getDeclaredField("logger");
++        loggerField.setAccessible(true);
++        loggerField.set(server, Logger.getLogger("PlantationGuardrailsTest"));
++
++        SimplePluginManager pm = (SimplePluginManager) UNSAFE.allocateInstance(SimplePluginManager.class);
++        Field pmField = CraftServer.class.getDeclaredField("pluginManager");
++        pmField.setAccessible(true);
++        pmField.set(server, pm);
++
++        Field sField = Bukkit.class.getDeclaredField("server");
++        sField.setAccessible(true);
++        sField.set(null, server);
++    }
++
++    private static final class DummyPlugin extends PluginBase {
++        @Override public org.bukkit.plugin.PluginDescriptionFile getDescription() { return null; }
++        @Override public java.io.File getDataFolder() { return null; }
++        @Override public org.bukkit.configuration.file.FileConfiguration getConfig() { return null; }
++        @Override public java.io.InputStream getResource(String filename) { return null; }
++        @Override public void saveConfig() {}
++        @Override public void saveDefaultConfig() {}
++        @Override public void saveResource(String resourcePath, boolean replace) {}
++        @Override public void reloadConfig() {}
++        @Override public org.bukkit.plugin.PluginLoader getPluginLoader() { return null; }
++        @Override public org.bukkit.Server getServer() { return Bukkit.getServer(); }
++        @Override public boolean isEnabled() { return true; }
++        @Override public void onDisable() {}
++        @Override public void onLoad() {}
++        @Override public void onEnable() {}
++        @Override public boolean isNaggable() { return false; }
++        @Override public void setNaggable(boolean canNag) {}
++        @Override public org.bukkit.generator.ChunkGenerator getDefaultWorldGenerator(String worldName, String id) { return null; }
++        @Override public Logger getLogger() { return Logger.getLogger("DummyPlugin"); }
++        @Override public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command, String label, String[] args) { return false; }
++        @Override public List<String> onTabComplete(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command, String alias, String[] args) { return null; }
++    }
++
++    private static final class TestChunkProviderServer extends ChunkProviderServer {
++        final Long2ObjectOpenHashMap<Chunk> map = new Long2ObjectOpenHashMap<>();
++
++        TestChunkProviderServer() {
++            super(null, null, null);
++        }
++
++        @Override
++        public Chunk getChunkIfLoaded(int x, int z) {
++            return map.get(ChunkCoordIntPair.a(x, z));
++        }
++
++        @Override
++        public Chunk getChunkAt(int x, int z) {
++            return map.get(ChunkCoordIntPair.a(x, z));
++        }
++    }
++
++    private static final class TestWorld extends WorldServer {
++        TestChunkProviderServer cps;
++        final List<Entity> spawned = new ArrayList<>();
++
++        TestWorld() {
++            super(null, null, null, 0, null, null, null);
++        }
++
++        @Override
++        protected IChunkProvider n() {
++            return cps;
++        }
++
++        @Override
++        public Chunk getChunkIfLoaded(int x, int z) {
++            return cps.getChunkIfLoaded(x, z);
++        }
++
++        @Override
++        public Chunk getChunkAt(int x, int z) {
++            return cps.getChunkAt(x, z);
++        }
++
++        @Override
++        protected boolean isChunkLoaded(int x, int z, boolean flag) {
++            return cps.getChunkIfLoaded(x, z) != null;
++        }
++
++        @Override
++        public boolean addEntity(Entity entity) {
++            spawned.add(entity);
++            Chunk c = getChunkIfLoaded(MathHelper.floor(entity.locX) >> 4, MathHelper.floor(entity.locZ) >> 4);
++            if (c != null) {
++                c.a(entity);
++            }
++            return true;
++        }
++
++        @Override
++        public boolean isRaining() {
++            return false;
++        }
++
++        @Override
++        public boolean isRainingAt(BlockPosition pos) {
++            return false;
++        }
++    }
++
++    private static TestWorld newTestWorld() throws Exception {
++        TestWorld world = (TestWorld) UNSAFE.allocateInstance(TestWorld.class);
++        Field spField = TestWorld.class.getDeclaredField("spawned");
++        spField.setAccessible(true);
++        spField.set(world, new ArrayList<Entity>());
++
++        TestChunkProviderServer cps = (TestChunkProviderServer) UNSAFE.allocateInstance(TestChunkProviderServer.class);
++        Field mapField = TestChunkProviderServer.class.getDeclaredField("map");
++        mapField.setAccessible(true);
++        Long2ObjectOpenHashMap<Chunk> map = new Long2ObjectOpenHashMap<>();
++        mapField.set(cps, map);
++        world.cps = cps;
++        world.chunkProvider = cps;
++
++        world.worldData = new WorldData() {};
++        world.u = new ArrayList<>();
++        world.capturedBlockStates = new ArrayList<>();
++        world.capturedTileEntities = new HashMap<>();
++        world.worldProvider = new WorldProviderNormal();
++        Field randField = World.class.getDeclaredField("random");
++        randField.setAccessible(true);
++        randField.set(world, new Random(1L));
++        Field mpField = World.class.getDeclaredField("methodProfiler");
++        mpField.setAccessible(true);
++        mpField.set(world, new MethodProfiler());
++        Field bField = World.class.getDeclaredField("b");
++        bField.setAccessible(true);
++        bField.set(world, new ArrayList<>());
++        Field fField = World.class.getDeclaredField("f");
++        fField.setAccessible(true);
++        fField.set(world, new HashSet<>());
++        Field plField = World.class.getDeclaredField("pendingLight");
++        plField.setAccessible(true);
++        plField.set(world, new me.stella.antarctic.collection.PendingLightRegistry(1024));
++        Field cpcField = World.class.getDeclaredField("chunkPacketBlockController");
++        cpcField.setAccessible(true);
++        cpcField.set(world, new ChunkPacketBlockController() {});
++
++        PaperWorldConfig pwc = (PaperWorldConfig) UNSAFE.allocateInstance(PaperWorldConfig.class);
++        Field pwcField = World.class.getDeclaredField("paperConfig");
++        pwcField.setAccessible(true);
++        pwcField.set(world, pwc);
++
++        SpigotWorldConfig swc = (SpigotWorldConfig) UNSAFE.allocateInstance(SpigotWorldConfig.class);
++        swc.itemMerge = 2.5D;
++        swc.mushroomModifier = 100;
++        Field swcField = World.class.getDeclaredField("spigotConfig");
++        swcField.setAccessible(true);
++        swcField.set(world, swc);
++
++        CraftWorld craftWorld = (CraftWorld) UNSAFE.allocateInstance(CraftWorld.class);
++        Field cwWorldField = CraftWorld.class.getDeclaredField("world");
++        cwWorldField.setAccessible(true);
++        cwWorldField.set(craftWorld, world);
++        Field wField = World.class.getDeclaredField("world");
++        wField.setAccessible(true);
++        wField.set(world, craftWorld);
++
++        Chunk chunk = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++        Field secField = Chunk.class.getDeclaredField("sections");
++        secField.setAccessible(true);
++        ChunkSection[] sections = new ChunkSection[16];
++        for (int i = 0; i < 16; i++) sections[i] = Chunk.a;
++        sections[4] = new ChunkSection(64, true);
++        secField.set(chunk, sections);
++        Field cWorldField = Chunk.class.getDeclaredField("world");
++        cWorldField.setAccessible(true);
++        cWorldField.set(chunk, world);
++        Field heightField = Chunk.class.getDeclaredField("heightMap");
++        heightField.setAccessible(true);
++        heightField.set(chunk, new int[256]);
++        Field hField = Chunk.class.getDeclaredField("h");
++        hField.setAccessible(true);
++        hField.set(chunk, new int[256]);
++        Field tileField = Chunk.class.getDeclaredField("tileEntities");
++        tileField.setAccessible(true);
++        tileField.set(chunk, new HashMap<>());
++        Field slicesField = Chunk.class.getDeclaredField("entitySlices");
++        slicesField.setAccessible(true);
++        List[] slices = new List[16];
++        for (int s = 0; s < 16; s++) slices[s] = new UnsafeList();
++        slicesField.set(chunk, slices);
++        Field itemCountsField = Chunk.class.getDeclaredField("itemCounts");
++        itemCountsField.setAccessible(true);
++        itemCountsField.set(chunk, new int[16]);
++        Field invCountsField = Chunk.class.getDeclaredField("inventoryEntityCounts");
++        invCountsField.setAccessible(true);
++        invCountsField.set(chunk, new int[16]);
++        Field hardCountsField = Chunk.class.getDeclaredField("hardCollidableCounts");
++        hardCountsField.setAccessible(true);
++        hardCountsField.set(chunk, new int[16]);
++        Field itemFrameCountsField = Chunk.class.getDeclaredField("itemFrameCounts");
++        itemFrameCountsField.setAccessible(true);
++        itemFrameCountsField.set(chunk, new int[16]);
++        Field ecField = Chunk.class.getDeclaredField("entityCount");
++        ecField.setAccessible(true);
++        ecField.set(chunk, new gnu.trove.map.hash.TObjectIntHashMap<>());
++        Field ecsField = Chunk.class.getDeclaredField("entityCounts");
++        ecsField.setAccessible(true);
++        ecsField.set(chunk, new co.aikar.util.Counter<>());
++        Field ccField = Chunk.class.getDeclaredField("antarcticCreatureCounts");
++        ccField.setAccessible(true);
++        ccField.set(chunk, new int[EnumCreatureType.values().length]);
++        Field trackedField = Chunk.class.getDeclaredField("antarcticItemGridTracked");
++        trackedField.setAccessible(true);
++        trackedField.setBoolean(chunk, true);
++        Field ncField = Chunk.class.getDeclaredField("neighborChunks");
++        ncField.setAccessible(true);
++        Chunk[] nc = new Chunk[9];
++        nc[4] = chunk;
++        ncField.set(chunk, nc);
++        Field litField = Chunk.class.getDeclaredField("lit");
++        litField.setAccessible(true);
++        litField.setBoolean(chunk, true);
++        chunk.bukkitChunk = new org.bukkit.craftbukkit.CraftChunk(chunk);
++        map.put(ChunkCoordIntPair.a(0, 0), chunk);
++
++        return world;
++    }
++
++    @Test
++    public void testDefaultsAndClamping() {
++        Growth mod = new Growth();
++        Growth.mushroomSpreadTickRate = 0;
++        Growth.soilUpdateRate = -5;
++        Growth.denseSectionThreshold = -10;
++        Growth.denseSectionTickRate = 0;
++        mod.onLoaded(null);
++        assertEquals(1, Growth.mushroomSpreadTickRate);
++        assertEquals(1, Growth.soilUpdateRate);
++        assertEquals(0, Growth.denseSectionThreshold);
++        assertEquals(1, Growth.denseSectionTickRate);
++    }
++
++    @Test
++    public void testCactusInstantItemDestroyAndEventCancellation() throws Exception {
++        TestWorld world = newTestWorld();
++        BlockPosition cactusPos = new BlockPosition(5, 64, 5);
++        IBlockData cactusData = Blocks.CACTUS.getBlockData();
++
++        // 1. Toggle false (vanilla): takes 5 contacts to kill EntityItem (health = 5)
++        Growth.cactusInstantItemDestroy = false;
++        EntityItem vanillaItem = new EntityItem(world, 5.5, 64.5, 5.5, new ItemStack(Blocks.SAND, 1));
++        for (int i = 0; i < 4; i++) {
++            Blocks.CACTUS.a(world, cactusPos, cactusData, vanillaItem);
++            assertTrue(vanillaItem.isAlive());
++        }
++        Blocks.CACTUS.a(world, cactusPos, cactusData, vanillaItem);
++        assertFalse(vanillaItem.isAlive());
++
++        // 2. Toggle true: dies on 1st contact
++        Growth.cactusInstantItemDestroy = true;
++        EntityItem instantItem = new EntityItem(world, 5.5, 64.5, 5.5, new ItemStack(Blocks.SAND, 1));
++        Blocks.CACTUS.a(world, cactusPos, cactusData, instantItem);
++        assertFalse(instantItem.isAlive());
++
++        // 3. Cancellation of EntityDamageByBlockEvent still protects item
++        EntityDamageByBlockEvent.getHandlerList().register(new RegisteredListener(
++                new Listener() {}, (l, e) -> ((EntityDamageByBlockEvent) e).setCancelled(true),
++                EventPriority.NORMAL, new DummyPlugin(), false));
++        EntityItem protectedItem = new EntityItem(world, 5.5, 64.5, 5.5, new ItemStack(Blocks.SAND, 1));
++        Blocks.CACTUS.a(world, cactusPos, cactusData, protectedItem);
++        assertTrue(protectedItem.isAlive());
++    }
++
++    @Test
++    public void testCactusMergeDropsOnSpawnAndFallbacks() throws Exception {
++        TestWorld world = newTestWorld();
++        BlockPosition dropPos = new BlockPosition(5, 64, 5);
++        IBlockData cactusData = Blocks.CACTUS.getBlockData();
++
++        // 1. Toggle false (vanilla): spawns a new entity every drop
++        Growth.cactusMergeDropsOnSpawn = false;
++        Blocks.CACTUS.dropNaturally(world, dropPos, cactusData, 1.0F, 0);
++        Blocks.CACTUS.dropNaturally(world, dropPos, cactusData, 1.0F, 0);
++        assertEquals(2, world.spawned.size());
++
++        // 2. Toggle true: subsequent drops merge into first entity up to 64 without spawning new entities
++        Growth.cactusMergeDropsOnSpawn = true;
++        for (int i = 0; i < 62; i++) {
++            Blocks.CACTUS.dropNaturally(world, dropPos, cactusData, 1.0F, 0);
++        }
++        assertEquals(2, world.spawned.size()); // still 2 entities!
++        int totalCount = ((EntityItem) world.spawned.get(0)).getItemStack().getCount()
++                + ((EntityItem) world.spawned.get(1)).getItemStack().getCount();
++        assertEquals(64, totalCount);
++
++        // Next 64 drops fill the second entity to 64, then the 65th must spawn a 3rd entity
++        for (int i = 0; i < 65; i++) {
++            Blocks.CACTUS.dropNaturally(world, dropPos, cactusData, 1.0F, 0);
++        }
++        assertEquals(3, world.spawned.size());
++
++        // 3. captureDrops != null falls back to standard capture path
++        world.captureDrops = new ArrayList<>();
++        Blocks.CACTUS.dropNaturally(world, dropPos, cactusData, 1.0F, 0);
++        assertEquals(1, world.captureDrops.size());
++        world.captureDrops = null;
++    }
++
++    @Test
++    public void testMushroomSoilAndDenseSectionThrottles() throws Exception {
++        TestWorld world = newTestWorld();
++
++        // Negative hashCode position for Mushroom & Soil rate gating (chunk -2, -2)
++        Chunk negChunk = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++        Field secField = Chunk.class.getDeclaredField("sections");
++        secField.setAccessible(true);
++        ChunkSection[] negSecs = new ChunkSection[16];
++        for (int i = 0; i < 16; i++) negSecs[i] = Chunk.a;
++        negSecs[4] = new ChunkSection(64, true);
++        secField.set(negChunk, negSecs);
++        Field cwField = Chunk.class.getDeclaredField("world");
++        cwField.setAccessible(true);
++        cwField.set(negChunk, world);
++        Field lxField = Chunk.class.getDeclaredField("locX");
++        lxField.setAccessible(true);
++        lxField.setInt(negChunk, -1);
++        Field lzField = Chunk.class.getDeclaredField("locZ");
++        lzField.setAccessible(true);
++        lzField.setInt(negChunk, -1);
++        Field ncField = Chunk.class.getDeclaredField("neighborChunks");
++        ncField.setAccessible(true);
++        Chunk[] negNc = new Chunk[9];
++        negNc[4] = negChunk;
++        ncField.set(negChunk, negNc);
++        Field hmField = Chunk.class.getDeclaredField("heightMap");
++        hmField.setAccessible(true);
++        hmField.set(negChunk, new int[256]);
++        Field nhField = Chunk.class.getDeclaredField("h");
++        nhField.setAccessible(true);
++        nhField.set(negChunk, new int[256]);
++        Field nteField = Chunk.class.getDeclaredField("tileEntities");
++        nteField.setAccessible(true);
++        nteField.set(negChunk, new HashMap<>());
++        Field nlitField = Chunk.class.getDeclaredField("lit");
++        nlitField.setAccessible(true);
++        nlitField.setBoolean(negChunk, true);
++        world.cps.map.put(ChunkCoordIntPair.a(-1, -1), negChunk);
++
++        BlockPosition negPos = new BlockPosition(-10, 64, -10);
++        assertTrue(negPos.hashCode() < 0);
++
++        Growth.soilUpdateRate = 4;
++        int ranTicks = 0;
++        for (int t = 0; t < 8; t++) {
++            MinecraftServer.currentTick = t;
++            IBlockData dry = Blocks.FARMLAND.getBlockData().set(BlockSoil.MOISTURE, 7);
++            world.getChunkIfLoaded(0, 0).getSections()[4].setType(8, 0, 8, dry);
++            Blocks.FARMLAND.b(world, negPos, dry, world.random);
++            BlockPosition pos = new BlockPosition(8, 64, 8);
++            Blocks.FARMLAND.b(world, pos, dry, world.random);
++            if (world.getType(pos).get(BlockSoil.MOISTURE) == 6) {
++                ranTicks++;
++            }
++        }
++        assertEquals(2, ranTicks);
++
++        // Mushroom rate gating
++        Growth.mushroomSpreadTickRate = 4;
++        final int[] rngCalls = {0};
++        Random countingRng = new Random(1L) {
++            @Override
++            public int nextInt(int bound) {
++                rngCalls[0]++;
++                return 1; // avoid actual spread
++            }
++        };
++        for (int t = 0; t < 8; t++) {
++            MinecraftServer.currentTick = t;
++            Blocks.BROWN_MUSHROOM.b(world, negPos, Blocks.BROWN_MUSHROOM.getBlockData(), countingRng);
++        }
++        assertEquals(2, rngCalls[0]);
++
++        // Plantation block flags: plantation blocks marked true, fire/lava false
++        assertTrue(Blocks.CACTUS.antarcticIsPlantationBlock);
++        assertTrue(Blocks.REEDS.antarcticIsPlantationBlock);
++        assertTrue(Blocks.BROWN_MUSHROOM.antarcticIsPlantationBlock);
++        assertTrue(Blocks.WHEAT.antarcticIsPlantationBlock);
++        assertTrue(Blocks.FARMLAND.antarcticIsPlantationBlock);
++        assertTrue(Blocks.VINE.antarcticIsPlantationBlock);
++        assertTrue(Blocks.MYCELIUM.antarcticIsPlantationBlock);
++        assertFalse(Blocks.FIRE.antarcticIsPlantationBlock);
++        assertFalse(Blocks.LAVA.antarcticIsPlantationBlock);
++    }
++
++    @Test
++    public void benchmarkMegaCactusDropStorm() throws Exception {
++        ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
++        long tid = Thread.currentThread().getId();
++        int drops = 4000;
++
++        // Baseline: vanilla entity spawn per cactus drop
++        TestWorld baseWorld = newTestWorld();
++        Growth.cactusMergeDropsOnSpawn = false;
++        BlockPosition pos = new BlockPosition(8, 64, 8);
++        IBlockData data = Blocks.CACTUS.getBlockData();
++
++        long a0 = bean.getThreadAllocatedBytes(tid);
++        long t0 = System.nanoTime();
++        for (int i = 0; i < drops; i++) {
++            Blocks.CACTUS.dropNaturally(baseWorld, pos, data, 1.0F, 0);
++        }
++        long baseNs = System.nanoTime() - t0;
++        long baseAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        // Optimized: cactusMergeDropsOnSpawn = true (O(1) SliceItemGrid)
++        TestWorld optWorld = newTestWorld();
++        Growth.cactusMergeDropsOnSpawn = true;
++
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        for (int i = 0; i < drops; i++) {
++            Blocks.CACTUS.dropNaturally(optWorld, pos, data, 1.0F, 0);
++        }
++        long optNs = System.nanoTime() - t0;
++        long optAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        System.out.printf("CACTUS_DROP_STORM_BENCH base=%.1f ns/drop (%d entities, %d B/drop) opt=%.1f ns/drop (%d entities, %d B/drop) speedup=%.2fx%n",
++                baseNs / (double) drops, baseWorld.spawned.size(), baseAlloc / drops,
++                optNs / (double) drops, optWorld.spawned.size(), optAlloc / drops,
++                baseNs / (double) Math.max(1L, optNs));
++
++        assertTrue("Expected far fewer spawned entities", optWorld.spawned.size() < baseWorld.spawned.size() / 10);
++        assertTrue("Expected drop storm speedup", optNs < baseNs);
++        assertTrue("Expected lower per-drop allocations", optAlloc < baseAlloc);
++    }
++}
