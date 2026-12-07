@@ -1,0 +1,205 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:47:20 +0700
+Subject: [PATCH 268/270] feat: warn when a plugin changes blocks off the main
+ thread
+
+The crashes fixed in the previous commits start with a plugin writing
+blocks asynchronously. AsyncCatcher only reports it for block
+placement/removal callbacks and for chunks a player watches, so the
+culprit is usually invisible.
+
+World.setTypeAndData now logs a WARN with the caller's stack trace and
+thread name when called off the main thread, at most once a minute with
+a count of the changes in between. Every Bukkit block write goes through
+it. Diagnostic only: the change itself is applied exactly as before,
+and main-thread calls only pay one thread compare.
+
+diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
+index 59687c8..4290ded 100644
+--- a/main/java/net/minecraft/server/World.java
++++ b/main/java/net/minecraft/server/World.java
+@@ -734,7 +734,27 @@ public abstract class World implements IBlockAccess {
+         return this.isChunkLoaded(i, j, false) ? true : this.chunkProvider.e(i, j);
+     }
+ 
++    // Antarctic start - name plugins that change blocks off the main thread (diagnostic only; the change is unchanged)
++    private static final org.apache.logging.log4j.Logger antarcticAsyncLogger = org.apache.logging.log4j.LogManager.getLogger(World.class);
++    static final java.util.concurrent.atomic.AtomicInteger antarcticAsyncBlockChanges = new java.util.concurrent.atomic.AtomicInteger();
++    static final java.util.concurrent.atomic.AtomicLong antarcticNextAsyncBlockChangeWarnNanos = new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
++    private static final long ANTARCTIC_ASYNC_BLOCK_CHANGE_WARN_INTERVAL_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(60L);
++
++    private void antarcticWarnAsyncBlockChange(BlockPosition blockposition, IBlockData iblockdata) {
++        long now = System.nanoTime();
++        long next = antarcticNextAsyncBlockChangeWarnNanos.get();
++        if (now - next >= 0L && antarcticNextAsyncBlockChangeWarnNanos.compareAndSet(next, now + ANTARCTIC_ASYNC_BLOCK_CHANGE_WARN_INTERVAL_NANOS)) {
++            antarcticAsyncLogger.warn("A plugin changed a block off the main thread (thread '{}', world '{}', {} -> {}); {} more such change(s) since the last report. Asynchronous world access is unsafe; the stack trace names the plugin.",
++                    Thread.currentThread().getName(), this.worldData == null ? "?" : this.worldData.getName(), blockposition, iblockdata, antarcticAsyncBlockChanges.getAndSet(0),
++                    new IllegalStateException("Asynchronous block change"));
++        } else {
++            antarcticAsyncBlockChanges.incrementAndGet();
++        }
++    }
++    // Antarctic end
++
+     public boolean setTypeAndData(BlockPosition blockposition, IBlockData iblockdata, int i) {
++        if (WorldServer.antarcticOffMainThreadServer() != null) this.antarcticWarnAsyncBlockChange(blockposition, iblockdata); // Antarctic
+         // CraftBukkit start - tree generation
+         if (this.captureTreeGeneration) {
+             BlockState blockstate = null;
+diff --git a/test/java/net/minecraft/server/AsyncBlockChangeDiagnosticTest.java b/test/java/net/minecraft/server/AsyncBlockChangeDiagnosticTest.java
+new file mode 100644
+index 0000000..17a1d95
+--- /dev/null
++++ b/test/java/net/minecraft/server/AsyncBlockChangeDiagnosticTest.java
+@@ -0,0 +1,150 @@
++package net.minecraft.server;
++
++import org.apache.logging.log4j.Level;
++import org.apache.logging.log4j.LogManager;
++import org.apache.logging.log4j.core.LogEvent;
++import org.apache.logging.log4j.core.appender.AbstractAppender;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++import java.lang.reflect.Field;
++import java.util.List;
++import java.util.concurrent.ConcurrentLinkedQueue;
++import java.util.concurrent.CopyOnWriteArrayList;
++import java.util.concurrent.atomic.AtomicReference;
++
++import static org.junit.Assert.*;
++
++/**
++ * A block change made off the main thread is logged (rate-limited, with the caller's stack trace) so the plugin doing it
++ * can be found. The change itself still happens exactly as before.
++ */
++public class AsyncBlockChangeDiagnosticTest {
++
++    private static Field SERVER_FIELD;
++    private Object prevServer;
++    private boolean prevAsyncCatcher;
++    private final List<LogEvent> events = new CopyOnWriteArrayList<>();
++    private AbstractAppender appender;
++    private Level prevLevel;
++
++    @BeforeClass
++    public static void bootstrap() throws Exception {
++        LightPropagationParityTest.bootstrap();
++        SERVER_FIELD = MinecraftServer.class.getDeclaredField("SERVER");
++        SERVER_FIELD.setAccessible(true);
++    }
++
++    @Before
++    public void setUp() throws Exception {
++        prevServer = SERVER_FIELD.get(null);
++        prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        World.antarcticNextAsyncBlockChangeWarnNanos.set(System.nanoTime()); // a warning is due now
++        World.antarcticAsyncBlockChanges.set(0);
++        appender = new AbstractAppender("capture", null, null) {
++            @Override
++            public void append(LogEvent event) {
++                events.add(event.toImmutable());
++            }
++        };
++        appender.start();
++        org.apache.logging.log4j.core.Logger logger = (org.apache.logging.log4j.core.Logger) LogManager.getLogger(World.class);
++        prevLevel = logger.getLevel();
++        logger.addAppender(appender);
++        logger.setLevel(Level.WARN); // after addAppender, which creates the logger's config; the test classpath has no log4j2.xml, so the default only passes ERROR
++    }
++
++    @After
++    public void restore() throws Exception {
++        org.apache.logging.log4j.core.Logger logger = (org.apache.logging.log4j.core.Logger) LogManager.getLogger(World.class);
++        logger.removeAppender(appender);
++        logger.setLevel(prevLevel);
++        appender.stop();
++        SERVER_FIELD.set(null, prevServer);
++        org.spigotmc.AsyncCatcher.enabled = prevAsyncCatcher;
++    }
++
++    private static ConcurrentLinkedQueue<Runnable> installServerOnThisThread() throws Exception {
++        Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
++        uf.setAccessible(true);
++        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) uf.get(null);
++        DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
++        Field primary = MinecraftServer.class.getDeclaredField("primaryThread");
++        unsafe.putObject(server, unsafe.objectFieldOffset(primary), Thread.currentThread());
++        ConcurrentLinkedQueue<Runnable> queue = new ConcurrentLinkedQueue<>();
++        server.processQueue = queue;
++        SERVER_FIELD.set(null, server);
++        return queue;
++    }
++
++    private static void runOn(String name, Runnable task) throws Exception {
++        AtomicReference<Throwable> failure = new AtomicReference<>();
++        Thread t = new Thread(() -> {
++            try {
++                task.run();
++            } catch (Throwable th) {
++                failure.set(th);
++            }
++        }, name);
++        t.start();
++        t.join(10_000L);
++        assertFalse("off-thread task hung", t.isAlive());
++        if (failure.get() != null) {
++            throw new AssertionError("off-thread task threw", failure.get());
++        }
++    }
++
++    private void awaitEvents(int count) throws InterruptedException {
++        long deadline = System.nanoTime() + 5_000_000_000L;
++        while (events.size() < count && System.nanoTime() < deadline) {
++            Thread.sleep(10L);
++        }
++        Thread.sleep(200L); // and give any unexpected extra event a chance to arrive
++    }
++
++    private static void placeStoneFromThisThread(World world, BlockPosition pos) {
++        assertTrue(world.setTypeAndData(pos, Blocks.STONE.getBlockData(), 2));
++    }
++
++    @Test
++    public void offThreadBlockChangeIsLoggedWithTheCallerAndStillApplied() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(3L);
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        BlockPosition first = new BlockPosition(4, 40, 4);
++        BlockPosition second = new BlockPosition(5, 40, 4);
++
++        runOn("async-plugin", () -> {
++            placeStoneFromThisThread(world, first);
++            placeStoneFromThisThread(world, second);
++        });
++
++        assertEquals("the change still happens", Blocks.STONE, world.getType(first).getBlock());
++        assertEquals(Blocks.STONE, world.getType(second).getBlock());
++        awaitEvents(1); // the server's log4j config uses async loggers; events reach the appender on another thread
++        assertEquals("one warning per interval", 1, events.size());
++        LogEvent event = events.get(0);
++        assertEquals(Level.WARN, event.getLevel());
++        assertTrue(event.getMessage().getFormattedMessage(), event.getMessage().getFormattedMessage().contains("async-plugin"));
++        assertNotNull("the stack trace names the caller", event.getThrown());
++        boolean namesCaller = false;
++        for (StackTraceElement frame : event.getThrown().getStackTrace()) {
++            namesCaller |= frame.getMethodName().equals("placeStoneFromThisThread");
++        }
++        assertTrue("the stack trace contains the async caller", namesCaller);
++        assertEquals("the second change is counted for the next report", 1, World.antarcticAsyncBlockChanges.get());
++        AsyncLightConfinementTest.drain(queue);
++    }
++
++    @Test
++    public void mainThreadBlockChangeIsNotLogged() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(3L);
++        installServerOnThisThread();
++        placeStoneFromThisThread(world, new BlockPosition(6, 40, 6));
++        awaitEvents(1);
++        assertTrue(events.isEmpty());
++        assertEquals(0, World.antarcticAsyncBlockChanges.get());
++    }
++}
