@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:25:41 +0700
+Subject: [PATCH 264/270] fix: defer off-thread light checks to the main thread
+
+World.c(EnumSkyBlock, BlockPosition) runs its BFS through the shared J
+queue and feeds the deferred and hot light registries, all main-thread
+state. An async plugin block change runs it concurrently with the world
+tick; the new simulation shows wrong light even where only the main
+thread placed torches, and torn registries can throw on the main thread.
+
+Off the main thread, queue the check on MinecraftServer.processQueue
+with an immutable copy of the position and return false, as vanilla
+does for an area that is not loaded. Light ends up the same as if the
+check had run on the main thread. Main-thread checks only pay one
+thread compare.
+
+diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
+index 4380ed1..59687c8 100644
+--- a/main/java/net/minecraft/server/World.java
++++ b/main/java/net/minecraft/server/World.java
+@@ -4385,6 +4385,15 @@ public abstract class World implements IBlockAccess {
+     // Antarctic end
+ 
+     public boolean c(EnumSkyBlock enumskyblock, BlockPosition blockposition) {
++        // Antarctic start - light checks share main-thread state (the J BFS queue, deferred and hot light registries);
++        // run one requested off the main thread (async plugin block change) on the main thread instead.
++        MinecraftServer offThreadServer = WorldServer.antarcticOffMainThreadServer();
++        if (offThreadServer != null) {
++            final BlockPosition pos = blockposition.h();
++            offThreadServer.processQueue.add(() -> this.c(enumskyblock, pos));
++            return false; // nothing was done yet, as for an area that is not loaded
++        }
++        // Antarctic end
+         // CraftBukkit start - Use neighbor cache instead of looking up
+         Chunk chunk = this.getChunkIfLoaded(blockposition.getX() >> 4, blockposition.getZ() >> 4);
+         if (chunk == null || !chunk.areNeighborsLoaded(1) /*!this.areChunksLoaded(blockposition, 17, false)*/) {
+diff --git a/test/java/net/minecraft/server/AsyncLightConfinementTest.java b/test/java/net/minecraft/server/AsyncLightConfinementTest.java
+new file mode 100644
+index 0000000..da38b27
+--- /dev/null
++++ b/test/java/net/minecraft/server/AsyncLightConfinementTest.java
+@@ -0,0 +1,205 @@
++package net.minecraft.server;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.ConcurrentLinkedQueue;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.atomic.AtomicReference;
++
++import static org.junit.Assert.*;
++
++/**
++ * Light checks share main-thread state (the World.J BFS queue, deferred and hot light registries). A plugin that
++ * changes blocks off the main thread runs them concurrently with the world tick. Off the main thread they must be
++ * handed to the main thread and produce the same light as a serial run.
++ */
++public class AsyncLightConfinementTest {
++
++    private static Field SERVER_FIELD;
++    private Object prevServer;
++    private boolean prevAsyncCatcher;
++
++    @BeforeClass
++    public static void bootstrap() throws Exception {
++        LightPropagationParityTest.bootstrap();
++        SERVER_FIELD = MinecraftServer.class.getDeclaredField("SERVER");
++        SERVER_FIELD.setAccessible(true);
++    }
++
++    @Before
++    public void save() throws Exception {
++        prevServer = SERVER_FIELD.get(null);
++        prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++    }
++
++    @After
++    public void restore() throws Exception {
++        SERVER_FIELD.set(null, prevServer);
++        org.spigotmc.AsyncCatcher.enabled = prevAsyncCatcher;
++    }
++
++    /** Installs a server whose main thread is the calling (test) thread. */
++    static ConcurrentLinkedQueue<Runnable> installServerOnThisThread() throws Exception {
++        Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
++        uf.setAccessible(true);
++        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) uf.get(null);
++        DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
++        Field primary = MinecraftServer.class.getDeclaredField("primaryThread");
++        unsafe.putObject(server, unsafe.objectFieldOffset(primary), Thread.currentThread());
++        ConcurrentLinkedQueue<Runnable> queue = new ConcurrentLinkedQueue<>();
++        server.processQueue = queue;
++        SERVER_FIELD.set(null, server);
++        return queue;
++    }
++
++    static void drain(ConcurrentLinkedQueue<Runnable> queue) {
++        Runnable task;
++        while ((task = queue.poll()) != null) {
++            task.run();
++        }
++    }
++
++    /** Places a torch without any light update; the light check is run separately. */
++    static void placeTorchNoLight(World world, BlockPosition pos) {
++        Chunk chunk = world.getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4);
++        chunk.getSections()[pos.getY() >> 4].setType(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, Blocks.TORCH.getBlockData());
++    }
++
++    static void assertSameBlockLight(String message, World expected, World actual) {
++        for (int cx = -2; cx <= 1; ++cx) {
++            for (int cz = -2; cz <= 1; ++cz) {
++                ChunkSection[] e = expected.getChunkIfLoaded(cx, cz).getSections();
++                ChunkSection[] a = actual.getChunkIfLoaded(cx, cz).getSections();
++                for (int s = 0; s < 16; ++s) {
++                    assertArrayEquals(message + " chunk " + cx + "," + cz + " section " + s,
++                            e[s].getEmittedLightArray().asBytesReadOnly(), a[s].getEmittedLightArray().asBytesReadOnly());
++                    assertArrayEquals(message + " sky chunk " + cx + "," + cz + " section " + s,
++                            e[s].getSkyLightArray().asBytesReadOnly(), a[s].getSkyLightArray().asBytesReadOnly());
++                }
++            }
++        }
++    }
++
++    private static void runOn(String name, Runnable task) throws Exception {
++        AtomicReference<Throwable> failure = new AtomicReference<>();
++        Thread t = new Thread(() -> {
++            try {
++                task.run();
++            } catch (Throwable th) {
++                failure.set(th);
++            }
++        }, name);
++        t.start();
++        t.join(10_000L);
++        assertFalse("off-thread task hung", t.isAlive());
++        if (failure.get() != null) {
++            throw new AssertionError("off-thread task threw", failure.get());
++        }
++    }
++
++    @Test
++    public void offThreadLightCheckIsDeferredAndMatchesSerialLight() throws Exception {
++        WorldServer reference = LightPropagationParityTest.buildWorld(7L, new LightPropagationParityTest.StubProvider[1]);
++        WorldServer world = LightPropagationParityTest.buildWorld(7L, new LightPropagationParityTest.StubProvider[1]);
++        BlockPosition torch = new BlockPosition(4, 40, 4);
++        placeTorchNoLight(reference, torch);
++        placeTorchNoLight(world, torch);
++        reference.w(torch);
++
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        BlockPosition.MutableBlockPosition mutable = new BlockPosition.MutableBlockPosition(torch);
++        boolean[] result = new boolean[1];
++        runOn("async-plugin", () -> result[0] = world.w(mutable));
++        mutable.c(-20, 10, -20); // a caller reusing its mutable position must not move the deferred check
++
++        assertFalse("an off-thread check reports nothing done, like an unloaded area", result[0]);
++        assertEquals("no light written off the main thread", 0, world.getBrightness(EnumSkyBlock.BLOCK, torch));
++        assertFalse(queue.isEmpty());
++        drain(queue);
++        assertEquals(14, world.getBrightness(EnumSkyBlock.BLOCK, torch));
++        assertSameBlockLight("deferred check", reference, world);
++    }
++
++    @Test
++    public void mainThreadLightCheckUnchangedWithServerPresent() throws Exception {
++        WorldServer reference = LightPropagationParityTest.buildWorld(9L, new LightPropagationParityTest.StubProvider[1]);
++        WorldServer world = LightPropagationParityTest.buildWorld(9L, new LightPropagationParityTest.StubProvider[1]);
++        BlockPosition torch = new BlockPosition(-6, 33, 5);
++        placeTorchNoLight(reference, torch);
++        placeTorchNoLight(world, torch);
++        reference.w(torch);
++
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        assertTrue(world.w(torch));
++        assertTrue("nothing deferred on the main thread", queue.isEmpty());
++        assertSameBlockLight("main thread", reference, world);
++    }
++
++    /**
++     * Simulation: an async "plugin" thread runs light checks for torches in chunk 0,0 while the main thread runs its
++     * own checks in the neighbouring chunk -1,-1; both would share the BFS queue. The main thread then drains the
++     * process queue. Vanilla light depends on check order, so the reference runs the order the hand-off guarantees:
++     * the main thread's checks, then the async ones in FIFO order. The final light must match it exactly.
++     */
++    @Test(timeout = 120_000L)
++    public void concurrentAsyncLightChecksMatchSerialLight() throws Exception {
++        List<BlockPosition> asyncTorches = new ArrayList<>();
++        List<BlockPosition> mainTorches = new ArrayList<>();
++        for (int a = 0; a < 6; ++a) {
++            for (int b = 0; b < 6; ++b) {
++                asyncTorches.add(new BlockPosition(1 + a * 2 + (b & 1), 34 + (a + b) % 8, 1 + b * 2));
++                mainTorches.add(new BlockPosition(-15 + a * 2, 34 + (a * b) % 8, -15 + b * 2 + (a & 1)));
++            }
++        }
++        for (int round = 0; round < 10; ++round) {
++            long seed = 1000L + round;
++            WorldServer reference = LightPropagationParityTest.buildWorld(seed, new LightPropagationParityTest.StubProvider[1]);
++            WorldServer world = LightPropagationParityTest.buildWorld(seed, new LightPropagationParityTest.StubProvider[1]);
++            for (BlockPosition p : asyncTorches) {
++                placeTorchNoLight(reference, p);
++                placeTorchNoLight(world, p);
++            }
++            for (BlockPosition p : mainTorches) {
++                placeTorchNoLight(reference, p);
++                placeTorchNoLight(world, p);
++            }
++            for (BlockPosition p : mainTorches) {
++                reference.w(p);
++            }
++            for (BlockPosition p : asyncTorches) {
++                reference.w(p);
++            }
++
++            ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++            AtomicReference<Throwable> asyncFailure = new AtomicReference<>();
++            CountDownLatch start = new CountDownLatch(1);
++            Thread writer = new Thread(() -> {
++                try {
++                    start.await();
++                    for (BlockPosition p : asyncTorches) {
++                        world.w(p);
++                    }
++                } catch (Throwable th) {
++                    asyncFailure.compareAndSet(null, th);
++                }
++            }, "async-plugin");
++            writer.start();
++            start.countDown();
++            for (BlockPosition p : mainTorches) {
++                world.w(p);
++            }
++            writer.join(30_000L);
++            drain(queue);
++
++            assertNull("async light check threw (round " + round + ")", asyncFailure.get());
++            assertSameBlockLight("round " + round, reference, world);
++        }
++    }
++}
