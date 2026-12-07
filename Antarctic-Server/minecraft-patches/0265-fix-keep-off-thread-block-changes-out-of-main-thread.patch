@@ -1,0 +1,235 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:33:12 +0700
+Subject: [PATCH 265/270] fix: keep off-thread block changes out of main-thread
+ light queues
+
+Chunk.tryDeferHotLightInChunk records hot-region light work in the
+world's HotLightTracker (fastutil maps drained by flushHotLightUpdates),
+and runOrQueueLightUpdate adds to Paper's per-chunk lighting queue (an
+ArrayDeque drained by PaperLightingQueue). Both are main-thread state;
+an async plugin block change wrote to them concurrently with the drain.
+
+Off the main thread, skip hot-region deferral and run the light update
+in place instead of queueing it. Its world light checks are handed to
+the main thread already, and the result matches the vanilla light path.
+Main-thread edits keep hot deferral and the lighting queue.
+
+diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
+index 229465f..8139069 100644
+--- a/main/java/net/minecraft/server/Chunk.java
++++ b/main/java/net/minecraft/server/Chunk.java
+@@ -681,6 +681,9 @@ public class Chunk {
+         if (!opacityChanged && !emissionChanged) {
+             return false;
+         }
++        if (WorldServer.antarcticOffMainThreadServer() != null) {
++            return false; // the tracker is main-thread state; an async change takes the normal light path
++        }
+         if (this.antarcticLightHeat == null) {
+             this.antarcticLightHeat = new long[16];
+         }
+@@ -2526,7 +2529,7 @@ public class Chunk {
+ 
+     // Paper start
+     public void runOrQueueLightUpdate(Runnable runnable) {
+-        if (this.world.paperConfig.queueLightUpdates) {
++        if (this.world.paperConfig.queueLightUpdates && WorldServer.antarcticOffMainThreadServer() == null) { // Antarctic - the queue is drained on the main thread; run an async change's update now (its world light checks go to the main thread)
+             lightingQueue.add(runnable);
+         } else {
+             runnable.run();
+diff --git a/test/java/net/minecraft/server/AsyncChunkLightBookkeepingTest.java b/test/java/net/minecraft/server/AsyncChunkLightBookkeepingTest.java
+new file mode 100644
+index 0000000..67b3d1e
+--- /dev/null
++++ b/test/java/net/minecraft/server/AsyncChunkLightBookkeepingTest.java
+@@ -0,0 +1,189 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.config.toml.modules.optimizations.Lighting;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++import java.lang.reflect.Field;
++import java.util.concurrent.ConcurrentLinkedQueue;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.atomic.AtomicReference;
++
++import static org.junit.Assert.*;
++
++/**
++ * A block change made off the main thread must not feed the main-thread light bookkeeping a chunk keeps: the hot light
++ * tracker (fastutil maps drained by flushHotLightUpdates) and Paper's per-chunk lighting queue (an ArrayDeque drained by
++ * PaperLightingQueue). It takes the normal light path instead, whose world light checks go to the main thread.
++ */
++public class AsyncChunkLightBookkeepingTest {
++
++    private static Field SERVER_FIELD;
++    private Object prevServer;
++    private boolean prevAsyncCatcher;
++
++    @BeforeClass
++    public static void bootstrap() throws Exception {
++        LightPropagationParityTest.bootstrap();
++        SERVER_FIELD = MinecraftServer.class.getDeclaredField("SERVER");
++        SERVER_FIELD.setAccessible(true);
++    }
++
++    @Before
++    public void setUp() throws Exception {
++        prevServer = SERVER_FIELD.get(null);
++        prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        Lighting.deferHotRegionLight = true;
++        Lighting.hotRegionHeatWindowTicks = 4;
++        Lighting.hotRegionThreshold = 4;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 60;
++        Lighting.hotRegionBulkRelightThreshold = 256;
++        Lighting.hotRegionMaxTier1Cells = 65536;
++        Lighting.hotRegionFlushBudgetPerTick = 1024;
++        Lighting.hotRegionDeferEmission = true;
++    }
++
++    @After
++    public void restore() throws Exception {
++        SERVER_FIELD.set(null, prevServer);
++        org.spigotmc.AsyncCatcher.enabled = prevAsyncCatcher;
++        Lighting.deferHotRegionLight = false;
++        Lighting.hotRegionThreshold = 16;
++        Lighting.hotRegionSettleDelayTicks = 15;
++        Lighting.hotRegionMaxDeferTicks = 60;
++    }
++
++    /** Installs a server whose main thread is the calling (test) thread. */
++    private static ConcurrentLinkedQueue<Runnable> installServerOnThisThread() throws Exception {
++        Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
++        uf.setAccessible(true);
++        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) uf.get(null);
++        DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
++        Field primary = MinecraftServer.class.getDeclaredField("primaryThread");
++        unsafe.putObject(server, unsafe.objectFieldOffset(primary), Thread.currentThread());
++        ConcurrentLinkedQueue<Runnable> queue = new ConcurrentLinkedQueue<>();
++        server.processQueue = queue;
++        SERVER_FIELD.set(null, server);
++        return queue;
++    }
++
++    private static void runOn(String name, Runnable task) throws Exception {
++        AtomicReference<Throwable> failure = new AtomicReference<>();
++        Thread t = new Thread(() -> {
++            try {
++                task.run();
++            } catch (Throwable th) {
++                failure.set(th);
++            }
++        }, name);
++        t.start();
++        t.join(10_000L);
++        assertFalse("off-thread task hung", t.isAlive());
++        if (failure.get() != null) {
++            throw new AssertionError("off-thread task threw", failure.get());
++        }
++    }
++
++    private static void editSection(World world, int baseX, int baseZ, int y, int count, IBlockData data) {
++        for (int i = 0; i < count; ++i) {
++            world.setTypeAndData(new BlockPosition(baseX + (i & 15), y, baseZ + ((i >> 4) & 15)), data, 2);
++        }
++    }
++
++    @Test
++    public void mainThreadHotDeferralUnchangedWithServerPresent() throws Exception {
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(5L);
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        editSection(world, 0, 0, 40, 32, Blocks.STONE.getBlockData());
++        assertTrue("main-thread edits still engage hot light deferral", world.getChunkIfLoaded(0, 0).isSectionHotLight(2));
++        assertTrue(queue.isEmpty());
++    }
++
++    @Test
++    public void offThreadEditsBypassTheHotLightTracker() throws Exception {
++        Lighting.deferHotRegionLight = false;
++        WorldServer reference = HotLightChunkWorldParityTest.buildInitializedWorld(5L);
++        editSection(reference, 0, 0, 40, 32, Blocks.STONE.getBlockData()); // vanilla light path, serial, main thread
++        Lighting.deferHotRegionLight = true;
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(5L);
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++        runOn("async-plugin", () -> editSection(world, 0, 0, 40, 32, Blocks.STONE.getBlockData()));
++
++        assertFalse(world.getChunkIfLoaded(0, 0).isSectionHotLight(2));
++        assertTrue("the tracker was not touched off the main thread",
++                world.getHotLightTrackerIfPresent() == null || world.getHotLightTrackerIfPresent().isEmpty());
++        assertFalse("the light checks wait for the main thread", queue.isEmpty());
++        AsyncLightConfinementTest.drain(queue);
++        assertArrayEquals(reference.getChunkIfLoaded(0, 0).heightMap, world.getChunkIfLoaded(0, 0).heightMap);
++        AsyncLightConfinementTest.assertSameBlockLight("async edits on the normal light path", reference, world);
++    }
++
++    @Test
++    public void offThreadEditsBypassPaperLightingQueue() throws Exception {
++        Lighting.deferHotRegionLight = false;
++        WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(5L);
++        world.paperConfig.queueLightUpdates = true;
++        Chunk chunk = world.getChunkIfLoaded(0, 0);
++        LightPropagationParityTest.set(Chunk.class, chunk, "lightingQueue", new PaperLightingQueue.LightingQueue(chunk));
++        ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++
++        runOn("async-plugin", () -> world.setTypeAndData(new BlockPosition(2, 40, 2), Blocks.STONE.getBlockData(), 2));
++        assertTrue("the main-thread lighting queue was not touched off the main thread", chunk.lightingQueue.isEmpty());
++        AsyncLightConfinementTest.drain(queue);
++
++        world.setTypeAndData(new BlockPosition(3, 40, 3), Blocks.STONE.getBlockData(), 2);
++        assertFalse("main-thread edits still use the lighting queue", chunk.lightingQueue.isEmpty());
++    }
++
++    /**
++     * Concurrency smoke test: an async "plugin" thread toggles blocks in chunk 0,0 while the main thread toggles blocks
++     * hot in chunk -1,-1, flushes the hot light tracker and drains the process queue. Nothing may throw on either side
++     * and the tracker must drain empty afterwards. (The tracker tends to lose entries silently rather than throw, so
++     * this does not reliably fail without the fix; the two bypass tests above do.)
++     */
++    @Test(timeout = 120_000L)
++    public void concurrentAsyncAndMainHotEditsStaySafe() throws Exception {
++        Lighting.hotRegionSettleDelayTicks = 0; // flush drains chunks the async thread is still writing to
++        Lighting.hotRegionMaxDeferTicks = 1;
++        for (int round = 0; round < 10; ++round) {
++            WorldServer world = HotLightChunkWorldParityTest.buildInitializedWorld(50L + round);
++            // put stone in both sections first so no palette grows while the threads race
++            world.setTypeAndData(new BlockPosition(15, 47, 15), Blocks.STONE.getBlockData(), 2);
++            world.setTypeAndData(new BlockPosition(-1, 47, -1), Blocks.STONE.getBlockData(), 2);
++            ConcurrentLinkedQueue<Runnable> queue = installServerOnThisThread();
++            AtomicReference<Throwable> asyncFailure = new AtomicReference<>();
++            CountDownLatch start = new CountDownLatch(1);
++            Thread writer = new Thread(() -> {
++                try {
++                    start.await();
++                    for (int pass = 0; pass < 200; ++pass) {
++                        editSection(world, 0, 0, 40, 64, (pass & 1) == 0 ? Blocks.STONE.getBlockData() : Blocks.AIR.getBlockData());
++                    }
++                } catch (Throwable th) {
++                    asyncFailure.compareAndSet(null, th);
++                }
++            }, "async-plugin");
++            writer.start();
++            start.countDown();
++            for (int pass = 0; writer.isAlive() || pass < 20; ++pass) {
++                editSection(world, -16, -16, 40, 64, (pass & 1) == 0 ? Blocks.STONE.getBlockData() : Blocks.AIR.getBlockData());
++                world.worldData.setTime(world.worldData.getTime() + 2L);
++                world.flushHotLightUpdates();
++                AsyncLightConfinementTest.drain(queue);
++            }
++            writer.join(30_000L);
++            assertNull("async writer threw (round " + round + ")", asyncFailure.get());
++            for (int i = 0; i < 10; ++i) {
++                AsyncLightConfinementTest.drain(queue);
++                world.worldData.setTime(world.worldData.getTime() + 100L);
++                world.flushHotLightUpdates();
++            }
++            assertTrue("tracker drained (round " + round + ")",
++                    world.getHotLightTrackerIfPresent() == null || world.getHotLightTrackerIfPresent().isEmpty());
++        }
++    }
++}
