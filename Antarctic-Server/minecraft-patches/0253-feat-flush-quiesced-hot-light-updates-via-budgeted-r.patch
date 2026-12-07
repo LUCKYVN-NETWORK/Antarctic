@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Thu, 3 Dec 2026 23:50:12 +0700
-Subject: [PATCH 253/280] feat: flush quiesced hot light updates via budgeted
+Subject: [PATCH 253/281] feat: flush quiesced hot light updates via budgeted
  replay and batched relight
 
 

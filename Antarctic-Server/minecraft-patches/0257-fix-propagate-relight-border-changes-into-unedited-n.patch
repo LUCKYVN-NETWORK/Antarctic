@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 4 Dec 2026 09:49:23 +0700
-Subject: [PATCH 257/280] fix: propagate relight border changes into unedited
+Subject: [PATCH 257/281] fix: propagate relight border changes into unedited
  neighbor chunks
 
 

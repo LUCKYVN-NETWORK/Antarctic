@@ -1,0 +1,900 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 22:29:16 +0700
+Subject: [PATCH 281/281] feat: add 3x3 chunk neighbor graph and lazy
+ SectionBitMap spatial index
+
+
+diff --git a/main/java/me/stella/antarctic/spatial/SectionBitMap.java b/main/java/me/stella/antarctic/spatial/SectionBitMap.java
+new file mode 100644
+index 00000000..787e42c0
+--- /dev/null
++++ b/main/java/me/stella/antarctic/spatial/SectionBitMap.java
+@@ -0,0 +1,158 @@
++package me.stella.antarctic.spatial;
++
++/**
++ * Compact 4096-bit (512-byte) spatial occupancy bitmap for a single 16x16x16 ChunkSection.
++ * Layout: 4 longs per Y-layer ((y << 2) | (z >> 2)), 4 Z-rows of 16 X-bits per long (((z & 3) << 4) | x).
++ * Enables O(1) bitwise box existence and capped population-count queries via AND / POPCNT.
++ */
++public final class SectionBitMap {
++
++    public static final int WORD_COUNT = 64;
++    private static final long X_BROADCAST = 0x0001_0001_0001_0001L;
++    private static final long[] Z_RANGE_MASK = new long[16];
++
++    static {
++        for (int rz0 = 0; rz0 < 4; ++rz0) {
++            for (int rz1 = rz0; rz1 < 4; ++rz1) {
++                long mask = 0L;
++                for (int r = rz0; r <= rz1; ++r) {
++                    mask |= 0xFFFFL << (r << 4);
++                }
++                Z_RANGE_MASK[(rz0 << 2) | rz1] = mask;
++            }
++        }
++    }
++
++    private final long[] words = new long[WORD_COUNT];
++    private int count;
++
++    public boolean set(int x, int y, int z) {
++        int wordIdx = ((y & 15) << 2) | ((z & 15) >> 2);
++        long bit = 1L << (((z & 3) << 4) | (x & 15));
++        long prev = this.words[wordIdx];
++        if ((prev & bit) != 0L) {
++            return false;
++        }
++        this.words[wordIdx] = prev | bit;
++        ++this.count;
++        return true;
++    }
++
++    public boolean clear(int x, int y, int z) {
++        int wordIdx = ((y & 15) << 2) | ((z & 15) >> 2);
++        long bit = 1L << (((z & 3) << 4) | (x & 15));
++        long prev = this.words[wordIdx];
++        if ((prev & bit) == 0L) {
++            return false;
++        }
++        this.words[wordIdx] = prev & ~bit;
++        --this.count;
++        return true;
++    }
++
++    public boolean get(int x, int y, int z) {
++        int wordIdx = ((y & 15) << 2) | ((z & 15) >> 2);
++        long bit = 1L << (((z & 3) << 4) | (x & 15));
++        return (this.words[wordIdx] & bit) != 0L;
++    }
++
++    public int count() {
++        return this.count;
++    }
++
++    public boolean isEmpty() {
++        return this.count <= 0;
++    }
++
++    public long getWord(int y, int zWord) {
++        return this.words[((y & 15) << 2) | (zWord & 3)];
++    }
++
++    public static long computeRowMask(int x0, int x1, int rz0, int rz1) {
++        long xMask4 = (((1L << (x1 - x0 + 1)) - 1L) << x0) * X_BROADCAST;
++        return xMask4 & Z_RANGE_MASK[(rz0 << 2) | rz1];
++    }
++
++    /**
++     * Returns true if any set bit exists inside the inclusive local box [x0..x1] x [y0..y1] x [z0..z1].
++     * Callers must supply coordinates in [0..15] with x0 <= x1, y0 <= y1, z0 <= z1.
++     */
++    public boolean anyInBox(int x0, int y0, int z0, int x1, int y1, int z1) {
++        long xMask4 = (((1L << (x1 - x0 + 1)) - 1L) << x0) * X_BROADCAST;
++        int w0 = z0 >> 2;
++        int w1 = z1 >> 2;
++        if (w0 == w1) {
++            long mask = xMask4 & Z_RANGE_MASK[((z0 & 3) << 2) | (z1 & 3)];
++            for (int y = y0; y <= y1; ++y) {
++                if ((this.words[(y << 2) | w0] & mask) != 0L) {
++                    return true;
++                }
++            }
++            return false;
++        }
++
++        long firstMask = xMask4 & Z_RANGE_MASK[((z0 & 3) << 2) | 3];
++        long lastMask = xMask4 & Z_RANGE_MASK[z1 & 3];
++        for (int y = y0; y <= y1; ++y) {
++            int base = y << 2;
++            if ((this.words[base | w0] & firstMask) != 0L) {
++                return true;
++            }
++            for (int w = w0 + 1; w < w1; ++w) {
++                if ((this.words[base | w] & xMask4) != 0L) {
++                    return true;
++                }
++            }
++            if ((this.words[base | w1] & lastMask) != 0L) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /**
++     * Counts set bits inside the inclusive local box [x0..x1] x [y0..y1] x [z0..z1], stopping early once cap is reached.
++     * Callers must supply coordinates in [0..15] with x0 <= x1, y0 <= y1, z0 <= z1.
++     */
++    public int countInBox(int x0, int y0, int z0, int x1, int y1, int z1, int cap) {
++        if (cap <= 0 || this.count == 0) {
++            return 0;
++        }
++        long xMask4 = (((1L << (x1 - x0 + 1)) - 1L) << x0) * X_BROADCAST;
++        int w0 = z0 >> 2;
++        int w1 = z1 >> 2;
++        int total = 0;
++
++        if (w0 == w1) {
++            long mask = xMask4 & Z_RANGE_MASK[((z0 & 3) << 2) | (z1 & 3)];
++            for (int y = y0; y <= y1; ++y) {
++                total += Long.bitCount(this.words[(y << 2) | w0] & mask);
++                if (total >= cap) {
++                    return total;
++                }
++            }
++            return total;
++        }
++
++        long firstMask = xMask4 & Z_RANGE_MASK[((z0 & 3) << 2) | 3];
++        long lastMask = xMask4 & Z_RANGE_MASK[z1 & 3];
++        for (int y = y0; y <= y1; ++y) {
++            int base = y << 2;
++            total += Long.bitCount(this.words[base | w0] & firstMask);
++            if (total >= cap) {
++                return total;
++            }
++            for (int w = w0 + 1; w < w1; ++w) {
++                total += Long.bitCount(this.words[base | w] & xMask4);
++                if (total >= cap) {
++                    return total;
++                }
++            }
++            total += Long.bitCount(this.words[base | w1] & lastMask);
++            if (total >= cap) {
++                return total;
++            }
++        }
++        return total;
++    }
++}
+diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
+index 81390692..f0c2d449 100644
+--- a/main/java/net/minecraft/server/Chunk.java
++++ b/main/java/net/minecraft/server/Chunk.java
+@@ -258,6 +258,47 @@ public class Chunk {
+     public void setNeighborUnloaded(final int x, final int z) {
+         this.neighbors &= ~(0x1 << (x * 5 + 12 + z));
+     }
++
++    // Antarctic start - O(1) 3x3 chunk adjacency graph (zero hash lookups for immediate neighbor chunks)
++    private final Chunk[] neighborChunks = new Chunk[9];
++
++    public final void linkNeighbor(final int dx, final int dz, final Chunk neighbor) {
++        this.setNeighborLoaded(dx, dz);
++        if (dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1 && this.neighborChunks != null) {
++            this.neighborChunks[(dx + 1) * 3 + (dz + 1)] = neighbor;
++        }
++    }
++
++    public final void unlinkNeighbor(final int dx, final int dz) {
++        this.setNeighborUnloaded(dx, dz);
++        if (dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1 && this.neighborChunks != null) {
++            this.neighborChunks[(dx + 1) * 3 + (dz + 1)] = null;
++        }
++    }
++
++    @Nullable
++    public final Chunk getRelativeChunk(final int dx, final int dz) {
++        return this.neighborChunks != null ? this.neighborChunks[(dx + 1) * 3 + (dz + 1)] : null;
++    }
++
++    @Nullable
++    public final Chunk getChunkForBlock(final World world, final int blockX, final int blockZ) {
++        final int cx = blockX >> 4;
++        final int cz = blockZ >> 4;
++        final int dx = cx - this.locX;
++        final int dz = cz - this.locZ;
++        if (dx == 0 && dz == 0) {
++            return this;
++        }
++        if (dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1 && this.neighborChunks != null) {
++            Chunk neighbor = this.neighborChunks[(dx + 1) * 3 + (dz + 1)];
++            if (neighbor != null) {
++                return neighbor;
++            }
++        }
++        return world.getChunkIfLoaded(cx, cz);
++    }
++    // Antarctic end
+     // CraftBukkit end
+ 
+     // Airplane start - instead of using a random every time the chunk is ticked, define when lightning strikes preemptively
+@@ -324,6 +365,7 @@ public class Chunk {
+         this.world = world;
+         this.locX = i;
+         this.locZ = j;
++        this.neighborChunks[4] = this; // Antarctic - center self-link in 3x3 neighbor graph
+         this.heightMap = new int[256];
+ 
+         for (int k = 0; k < this.entitySlices.length; ++k) {
+@@ -2022,8 +2064,8 @@ public class Chunk {
+ 
+                 Chunk neighbor = getWorld().getChunkIfLoaded(locX + x, locZ + z);
+                 if (neighbor != null) {
+-                    neighbor.setNeighborLoaded(-x, -z);
+-                    setNeighborLoaded(x, z);
++                    neighbor.linkNeighbor(-x, -z, this); // Antarctic - populate 3x3 neighbor graph
++                    this.linkNeighbor(x, z, neighbor); // Antarctic - populate 3x3 neighbor graph
+                 }
+             }
+         }
+diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
+index efbdbde7..be13dab1 100644
+--- a/main/java/net/minecraft/server/ChunkProviderServer.java
++++ b/main/java/net/minecraft/server/ChunkProviderServer.java
+@@ -789,8 +789,8 @@ public class ChunkProviderServer implements IChunkProvider {
+ 
+                 Chunk neighbor = this.getChunkIfLoaded(chunk.locX + x, chunk.locZ + z);
+                 if (neighbor != null) {
+-                    neighbor.setNeighborUnloaded(-x, -z);
+-                    chunk.setNeighborUnloaded(x, z);
++                    neighbor.unlinkNeighbor(-x, -z); // Antarctic - clear 3x3 neighbor graph
++                    chunk.unlinkNeighbor(x, z); // Antarctic - clear 3x3 neighbor graph
+                 }
+             }
+         }
+diff --git a/main/java/net/minecraft/server/ChunkSection.java b/main/java/net/minecraft/server/ChunkSection.java
+index 85e79bcd..1660e36b 100644
+--- a/main/java/net/minecraft/server/ChunkSection.java
++++ b/main/java/net/minecraft/server/ChunkSection.java
+@@ -10,6 +10,13 @@ public class ChunkSection {
+     private int lightSourceCount; // Antarctic - O(1) section light-emitter skip for Chunk.e(x, z)
+     private int observerCount; // Antarctic - O(1) section observer skip for World.c
+     private final boolean antarcticTrackCounters = (this.getClass() == ChunkSection.class); // Antarctic - disable counter skip on plugin subclasses (e.g. SuperiorSkyblock2 EmptyCounterChunkSection)
++    // Antarctic start - lazy 512-byte spatial bitmaps (0 bytes allocated when absent, freed when empty)
++    private me.stella.antarctic.spatial.SectionBitMap waterBits;
++    private me.stella.antarctic.spatial.SectionBitMap brownMushroomBits;
++    private me.stella.antarctic.spatial.SectionBitMap redMushroomBits;
++    private me.stella.antarctic.spatial.SectionBitMap vineBits;
++    private me.stella.antarctic.spatial.SectionBitMap hopperBits;
++    // Antarctic end
+     final DataPaletteBlock blockIds; // Paper - package
+     private NibbleArray emittedLight;
+     private NibbleArray skyLight;
+@@ -106,6 +113,9 @@ public class ChunkSection {
+             if (block == Blocks.dk) {
+                 --this.observerCount;
+             }
++            if (this.antarcticTrackCounters) {
++                this.unindexBitMapBlock(i, j, k, iblockdata1, block);
++            }
+         }
+ 
+         if (block1 != Blocks.AIR) {
+@@ -125,6 +135,9 @@ public class ChunkSection {
+             if (block1 == Blocks.dk) {
+                 ++this.observerCount;
+             }
++            if (this.antarcticTrackCounters) {
++                this.indexBitMapBlock(i, j, k, iblockdata, block1);
++            }
+         }
+ 
+         this.blockIds.setBlock(i, j, k, iblockdata);
+@@ -148,6 +161,9 @@ public class ChunkSection {
+         boolean lastFireOrLava = false;
+         boolean lastLightSource = false;
+         boolean lastObserver = false;
++        boolean lastBitMapIndexed = false;
++
++        this.clearBitMaps();
+ 
+         for (int dy = 0; dy < 16; ++dy) {
+             int y = baseY + dy;
+@@ -174,6 +190,7 @@ public class ChunkSection {
+                         lastFireOrLava = block == Blocks.FIRE || block == Blocks.FLOWING_LAVA || block == Blocks.LAVA;
+                         lastLightSource = lastNotAir && data.d() > 0;
+                         lastObserver = block == Blocks.dk;
++                        lastBitMapIndexed = isBitMapIndexed(data, block);
+                     }
+                     wroteAny = true;
+                     if (lastNotAir) {
+@@ -193,6 +210,9 @@ public class ChunkSection {
+                         if (lastObserver) {
+                             ++observers;
+                         }
++                        if (lastBitMapIndexed && this.antarcticTrackCounters) {
++                            this.indexBitMapBlock(x, dy, z, lastData, lastData.getBlock());
++                        }
+                     }
+                     this.blockIds.setBlockIndex(zyShift | x, lastData);
+                 }
+@@ -237,6 +257,111 @@ public class ChunkSection {
+     public boolean hasObservers() {
+         return !this.antarcticTrackCounters || this.observerCount > 0;
+     }
++
++    public boolean tracksBitMaps() {
++        return this.antarcticTrackCounters;
++    }
++
++    @javax.annotation.Nullable
++    public me.stella.antarctic.spatial.SectionBitMap getWaterBits() {
++        return this.waterBits;
++    }
++
++    @javax.annotation.Nullable
++    public me.stella.antarctic.spatial.SectionBitMap getMushroomBits(Block block) {
++        if (block == Blocks.BROWN_MUSHROOM) {
++            return this.brownMushroomBits;
++        }
++        if (block == Blocks.RED_MUSHROOM) {
++            return this.redMushroomBits;
++        }
++        return null;
++    }
++
++    @javax.annotation.Nullable
++    public me.stella.antarctic.spatial.SectionBitMap getVineBits() {
++        return this.vineBits;
++    }
++
++    @javax.annotation.Nullable
++    public me.stella.antarctic.spatial.SectionBitMap getHopperBits() {
++        return this.hopperBits;
++    }
++
++    public boolean hasHoppers() {
++        return !this.antarcticTrackCounters || this.hopperBits != null;
++    }
++
++    static boolean isBitMapIndexed(IBlockData data, Block block) {
++        return data.getMaterial() == Material.WATER
++                || block == Blocks.BROWN_MUSHROOM
++                || block == Blocks.RED_MUSHROOM
++                || block == Blocks.VINE
++                || block == Blocks.HOPPER;
++    }
++
++    void clearBitMaps() {
++        this.waterBits = null;
++        this.brownMushroomBits = null;
++        this.redMushroomBits = null;
++        this.vineBits = null;
++        this.hopperBits = null;
++    }
++
++    void indexBitMapBlock(int x, int y, int z, IBlockData data, Block block) {
++        if (data.getMaterial() == Material.WATER) {
++            if (this.waterBits == null) {
++                this.waterBits = new me.stella.antarctic.spatial.SectionBitMap();
++            }
++            this.waterBits.set(x, y, z);
++        }
++        if (block == Blocks.BROWN_MUSHROOM) {
++            if (this.brownMushroomBits == null) {
++                this.brownMushroomBits = new me.stella.antarctic.spatial.SectionBitMap();
++            }
++            this.brownMushroomBits.set(x, y, z);
++        } else if (block == Blocks.RED_MUSHROOM) {
++            if (this.redMushroomBits == null) {
++                this.redMushroomBits = new me.stella.antarctic.spatial.SectionBitMap();
++            }
++            this.redMushroomBits.set(x, y, z);
++        } else if (block == Blocks.VINE) {
++            if (this.vineBits == null) {
++                this.vineBits = new me.stella.antarctic.spatial.SectionBitMap();
++            }
++            this.vineBits.set(x, y, z);
++        } else if (block == Blocks.HOPPER) {
++            if (this.hopperBits == null) {
++                this.hopperBits = new me.stella.antarctic.spatial.SectionBitMap();
++            }
++            this.hopperBits.set(x, y, z);
++        }
++    }
++
++    private void unindexBitMapBlock(int x, int y, int z, IBlockData data, Block block) {
++        if (data.getMaterial() == Material.WATER && this.waterBits != null) {
++            if (this.waterBits.clear(x, y, z) && this.waterBits.isEmpty()) {
++                this.waterBits = null;
++            }
++        }
++        if (block == Blocks.BROWN_MUSHROOM && this.brownMushroomBits != null) {
++            if (this.brownMushroomBits.clear(x, y, z) && this.brownMushroomBits.isEmpty()) {
++                this.brownMushroomBits = null;
++            }
++        } else if (block == Blocks.RED_MUSHROOM && this.redMushroomBits != null) {
++            if (this.redMushroomBits.clear(x, y, z) && this.redMushroomBits.isEmpty()) {
++                this.redMushroomBits = null;
++            }
++        } else if (block == Blocks.VINE && this.vineBits != null) {
++            if (this.vineBits.clear(x, y, z) && this.vineBits.isEmpty()) {
++                this.vineBits = null;
++            }
++        } else if (block == Blocks.HOPPER && this.hopperBits != null) {
++            if (this.hopperBits.clear(x, y, z) && this.hopperBits.isEmpty()) {
++                this.hopperBits = null;
++            }
++        }
++    }
+     // Antarctic end
+ 
+     public int getYPosition() {
+@@ -266,6 +391,7 @@ public class ChunkSection {
+         this.fireOrLavaCount = 0;
+         this.lightSourceCount = 0;
+         this.observerCount = 0;
++        this.clearBitMaps(); // Antarctic
+ 
+         for (int i = 0; i < 16; ++i) {
+             for (int j = 0; j < 16; ++j) {
+@@ -290,6 +416,9 @@ public class ChunkSection {
+                         if (block == Blocks.dk) {
+                             ++this.observerCount;
+                         }
++                        if (this.antarcticTrackCounters && isBitMapIndexed(data, block)) {
++                            this.indexBitMapBlock(i, j, k, data, block);
++                        }
+                     }
+                 }
+             }
+diff --git a/main/java/net/minecraft/server/DataPaletteBlock.java b/main/java/net/minecraft/server/DataPaletteBlock.java
+index 386889a5..e8aef1e3 100644
+--- a/main/java/net/minecraft/server/DataPaletteBlock.java
++++ b/main/java/net/minecraft/server/DataPaletteBlock.java
+@@ -426,12 +426,15 @@ public class DataPaletteBlock implements DataPaletteExpandable {
+             }
+ 
+             if (countsTarget != null) {
++                countsTarget.clearBitMaps();
+                 int nonEmpty = 0;
+                 int ticking = 0;
+                 int fluids = 0;
+                 int fireOrLava = 0;
+                 int lightSources = 0;
+                 int observers = 0;
++                boolean anyBitMapIndexed = false;
++                boolean[] slotIndexed = null;
+                 for (int u = 0; u < uniqueCount; ++u) {
+                     IBlockData data = uniqueStates[u];
+                     Block block = data.getBlock();
+@@ -453,9 +456,25 @@ public class DataPaletteBlock implements DataPaletteExpandable {
+                         if (block == Blocks.dk) {
+                             observers += count;
+                         }
++                        if (countsTarget.tracksBitMaps() && ChunkSection.isBitMapIndexed(data, block)) {
++                            if (slotIndexed == null) {
++                                slotIndexed = new boolean[uniqueCount];
++                                anyBitMapIndexed = true;
++                            }
++                            slotIndexed[u] = true;
++                        }
+                     }
+                 }
+                 countsTarget.setBlockCounts(nonEmpty, ticking, fluids, fireOrLava, lightSources, observers);
++                if (anyBitMapIndexed) {
++                    for (int i = 0; i < 4096; ++i) {
++                        short s = blockSlots[i];
++                        if (slotIndexed[s]) {
++                            IBlockData data = uniqueStates[s];
++                            countsTarget.indexBitMapBlock(i & 15, (i >> 8) & 15, (i >> 4) & 15, data, data.getBlock());
++                        }
++                    }
++                }
+             }
+ 
+             int neededEntries = (scratch.sawAir ? uniqueCount : uniqueCount + 1) + (this.predefinedBlockData == null ? 0 : this.predefinedBlockData.length);
+@@ -506,6 +525,10 @@ public class DataPaletteBlock implements DataPaletteExpandable {
+         boolean lastFireOrLava = false;
+         boolean lastLightSource = false;
+         boolean lastObserver = false;
++        boolean lastBitMapIndexed = false;
++        if (countsTarget != null) {
++            countsTarget.clearBitMaps();
++        }
+ 
+         for (int i = 0; i < 4096; ++i) {
+             int j1 = nibblearray1.a(i) << 12 | (abyte[i] & 255) << 4 | nibblearray.a(i);
+@@ -520,6 +543,7 @@ public class DataPaletteBlock implements DataPaletteExpandable {
+                     lastFireOrLava = block == Blocks.FIRE || block == Blocks.FLOWING_LAVA || block == Blocks.LAVA;
+                     lastLightSource = lastNotAir && lastData.d() > 0;
+                     lastObserver = block == Blocks.dk;
++                    lastBitMapIndexed = countsTarget.tracksBitMaps() && ChunkSection.isBitMapIndexed(lastData, block);
+                 }
+             }
+             this.setBlockIndex(i, lastData);
+@@ -530,6 +554,9 @@ public class DataPaletteBlock implements DataPaletteExpandable {
+                 if (lastFireOrLava) ++fireOrLava;
+                 if (lastLightSource) ++lightSources;
+                 if (lastObserver) ++observers;
++                if (lastBitMapIndexed) {
++                    countsTarget.indexBitMapBlock(i & 15, (i >> 8) & 15, (i >> 4) & 15, lastData, lastData.getBlock());
++                }
+             }
+         }
+         if (countsTarget != null) {
+diff --git a/test/java/me/stella/antarctic/spatial/ChunkGraphAndSectionBitMapTest.java b/test/java/me/stella/antarctic/spatial/ChunkGraphAndSectionBitMapTest.java
+new file mode 100644
+index 00000000..c4be059f
+--- /dev/null
++++ b/test/java/me/stella/antarctic/spatial/ChunkGraphAndSectionBitMapTest.java
+@@ -0,0 +1,366 @@
++package me.stella.antarctic.spatial;
++
++import com.sun.management.ThreadMXBean;
++import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
++import net.minecraft.server.Block;
++import net.minecraft.server.Blocks;
++import net.minecraft.server.Chunk;
++import net.minecraft.server.ChunkCoordIntPair;
++import net.minecraft.server.ChunkProviderServer;
++import net.minecraft.server.ChunkSection;
++import net.minecraft.server.DataPaletteBlock;
++import net.minecraft.server.DispenserRegistry;
++import net.minecraft.server.IBlockData;
++import net.minecraft.server.NibbleArray;
++import net.minecraft.server.World;
++import net.minecraft.server.WorldData;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import sun.misc.Unsafe;
++
++import java.lang.management.ManagementFactory;
++import java.lang.reflect.Field;
++import java.util.HashMap;
++import java.util.Random;
++
++import static org.junit.Assert.*;
++
++public class ChunkGraphAndSectionBitMapTest {
++
++    private static Unsafe UNSAFE;
++
++    @BeforeClass
++    public static void init() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        UNSAFE = (Unsafe) f.get(null);
++    }
++
++    private static final class SubclassChunkSection extends ChunkSection {
++        SubclassChunkSection(int yPos, boolean flag) {
++            super(yPos, flag);
++        }
++    }
++
++    private static final class TestWorld extends World {
++        final Long2ObjectOpenHashMap<Chunk> chunks = new Long2ObjectOpenHashMap<>();
++
++        TestWorld() {
++            super(null, null, null, null, false, null, null);
++        }
++
++        @Override
++        protected net.minecraft.server.IChunkProvider n() {
++            return null;
++        }
++
++        @Override
++        public Chunk getChunkIfLoaded(int x, int z) {
++            return chunks.get(ChunkCoordIntPair.a(x, z));
++        }
++
++        @Override
++        public Chunk getChunkAt(int x, int z) {
++            return chunks.get(ChunkCoordIntPair.a(x, z));
++        }
++
++        @Override
++        protected boolean isChunkLoaded(int x, int z, boolean flag) {
++            return chunks.containsKey(ChunkCoordIntPair.a(x, z));
++        }
++    }
++
++    private static Chunk newTestChunk(TestWorld world, int cx, int cz) throws Exception {
++        Chunk chunk = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++        Field wField = Chunk.class.getDeclaredField("world");
++        wField.setAccessible(true);
++        wField.set(chunk, world);
++        Field lxField = Chunk.class.getDeclaredField("locX");
++        lxField.setAccessible(true);
++        lxField.setInt(chunk, cx);
++        Field lzField = Chunk.class.getDeclaredField("locZ");
++        lzField.setAccessible(true);
++        lzField.setInt(chunk, cz);
++        Field ncField = Chunk.class.getDeclaredField("neighborChunks");
++        ncField.setAccessible(true);
++        Chunk[] nc = new Chunk[9];
++        nc[4] = chunk;
++        ncField.set(chunk, nc);
++        Field secField = Chunk.class.getDeclaredField("sections");
++        secField.setAccessible(true);
++        ChunkSection[] secs = new ChunkSection[16];
++        for (int i = 0; i < 16; i++) {
++            secs[i] = Chunk.a;
++        }
++        secField.set(chunk, secs);
++        Field teField = Chunk.class.getDeclaredField("tileEntities");
++        teField.setAccessible(true);
++        teField.set(chunk, new HashMap<>());
++        return chunk;
++    }
++
++    @Test
++    public void testSectionBitMapExhaustiveSetClearAndRandomBoxes() {
++        SectionBitMap map = new SectionBitMap();
++        boolean[][][] ref = new boolean[16][16][16];
++        Random rng = new Random(20261207L);
++
++        // Set & clear across all 4096 coordinates
++        for (int y = 0; y < 16; y++) {
++            for (int z = 0; z < 16; z++) {
++                for (int x = 0; x < 16; x++) {
++                    if (rng.nextInt(5) == 0) {
++                        assertTrue(map.set(x, y, z));
++                        assertFalse(map.set(x, y, z)); // idempotent
++                        ref[x][y][z] = true;
++                    }
++                }
++            }
++        }
++
++        int expectedCount = 0;
++        for (int y = 0; y < 16; y++) {
++            for (int z = 0; z < 16; z++) {
++                for (int x = 0; x < 16; x++) {
++                    assertEquals(ref[x][y][z], map.get(x, y, z));
++                    if (ref[x][y][z]) {
++                        expectedCount++;
++                    }
++                }
++            }
++        }
++        assertEquals(expectedCount, map.count());
++
++        // 500 random box queries including word boundaries (z=3/4, 7/8, 11/12) and caps
++        for (int q = 0; q < 500; q++) {
++            int x0 = rng.nextInt(16);
++            int x1 = x0 + rng.nextInt(16 - x0);
++            int y0 = rng.nextInt(16);
++            int y1 = y0 + rng.nextInt(16 - y0);
++            int z0 = rng.nextInt(16);
++            int z1 = z0 + rng.nextInt(16 - z0);
++            int cap = 1 + rng.nextInt(8);
++
++            int bruteCount = 0;
++            for (int y = y0; y <= y1; y++) {
++                for (int z = z0; z <= z1; z++) {
++                    for (int x = x0; x <= x1; x++) {
++                        if (ref[x][y][z]) {
++                            bruteCount++;
++                        }
++                    }
++                }
++            }
++
++            assertEquals("anyInBox mismatch", bruteCount > 0, map.anyInBox(x0, y0, z0, x1, y1, z1));
++            int bitCount = map.countInBox(x0, y0, z0, x1, y1, z1, cap);
++            if (bruteCount >= cap) {
++                assertTrue("Expected count >= cap", bitCount >= cap);
++            } else {
++                assertEquals("Exact countInBox mismatch", bruteCount, bitCount);
++            }
++        }
++
++        // Clear all and verify empty
++        for (int y = 0; y < 16; y++) {
++            for (int z = 0; z < 16; z++) {
++                for (int x = 0; x < 16; x++) {
++                    if (ref[x][y][z]) {
++                        assertTrue(map.clear(x, y, z));
++                        assertFalse(map.clear(x, y, z));
++                    }
++                }
++            }
++        }
++        assertTrue(map.isEmpty());
++        assertEquals(0, map.count());
++        assertFalse(map.anyInBox(0, 0, 0, 15, 15, 15));
++    }
++
++    @Test
++    public void testChunkSectionLazyBitMapLifecycleAndAnvilLoad() {
++        ChunkSection sec = new ChunkSection(64, true);
++        // Empty or stone-only section allocates ZERO bitmaps
++        sec.setType(1, 1, 1, Blocks.STONE.getBlockData());
++        assertNull(sec.getWaterBits());
++        assertNull(sec.getMushroomBits(Blocks.BROWN_MUSHROOM));
++        assertNull(sec.getMushroomBits(Blocks.RED_MUSHROOM));
++        assertNull(sec.getVineBits());
++        assertNull(sec.getHopperBits());
++        assertFalse(sec.hasHoppers());
++
++        // Setting indexed blocks lazily allocates only the corresponding bitmap
++        sec.setType(2, 3, 4, Blocks.WATER.getBlockData());
++        sec.setType(5, 6, 7, Blocks.BROWN_MUSHROOM.getBlockData());
++        sec.setType(8, 9, 10, Blocks.RED_MUSHROOM.getBlockData());
++        sec.setType(11, 12, 13, Blocks.VINE.getBlockData());
++        sec.setType(14, 15, 0, Blocks.HOPPER.getBlockData());
++
++        assertTrue(sec.getWaterBits().get(2, 3, 4));
++        assertTrue(sec.getMushroomBits(Blocks.BROWN_MUSHROOM).get(5, 6, 7));
++        assertTrue(sec.getMushroomBits(Blocks.RED_MUSHROOM).get(8, 9, 10));
++        assertTrue(sec.getVineBits().get(11, 12, 13));
++        assertTrue(sec.getHopperBits().get(14, 15, 0));
++        assertTrue(sec.hasHoppers());
++
++        // Removing them frees bitmaps back to null (0 bytes retained)
++        sec.setType(2, 3, 4, Blocks.AIR.getBlockData());
++        sec.setType(5, 6, 7, Blocks.AIR.getBlockData());
++        sec.setType(8, 9, 10, Blocks.AIR.getBlockData());
++        sec.setType(11, 12, 13, Blocks.AIR.getBlockData());
++        sec.setType(14, 15, 0, Blocks.AIR.getBlockData());
++        assertNull(sec.getWaterBits());
++        assertNull(sec.getMushroomBits(Blocks.BROWN_MUSHROOM));
++        assertNull(sec.getMushroomBits(Blocks.RED_MUSHROOM));
++        assertNull(sec.getVineBits());
++        assertNull(sec.getHopperBits());
++        assertFalse(sec.hasHoppers());
++
++        // recalcBlockCounts rebuilds accurately
++        sec.setType(0, 0, 0, Blocks.HOPPER.getBlockData());
++        sec.recalcBlockCounts();
++        assertNotNull(sec.getHopperBits());
++        assertTrue(sec.getHopperBits().get(0, 0, 0));
++
++        // Plugin ChunkSection subclass disables bitmap skip
++        SubclassChunkSection sub = new SubclassChunkSection(64, true);
++        assertFalse(sub.tracksBitMaps());
++        assertTrue(sub.hasHoppers());
++
++        // Anvil load populates bitmaps accurately
++        ChunkSection anvilSec = new ChunkSection(64, true);
++        byte[] blocks = new byte[4096];
++        NibbleArray data = new NibbleArray();
++        int waterId = Block.getId(Blocks.WATER);
++        int hopperId = Block.getId(Blocks.HOPPER);
++        int idxWater = (5 << 8) | (6 << 4) | 7;
++        int idxHopper = (1 << 8) | (2 << 4) | 3;
++        blocks[idxWater] = (byte) (waterId & 0xFF);
++        blocks[idxHopper] = (byte) (hopperId & 0xFF);
++        DataPaletteBlock palette = anvilSec.getBlocks();
++        try {
++            java.lang.reflect.Method m = DataPaletteBlock.class.getDeclaredMethod("loadFromAnvil", byte[].class, NibbleArray.class, NibbleArray.class, ChunkSection.class);
++            m.setAccessible(true);
++            m.invoke(palette, blocks, data, null, anvilSec);
++        } catch (Exception e) {
++            throw new RuntimeException(e);
++        }
++        assertNotNull(anvilSec.getWaterBits());
++        assertTrue(anvilSec.getWaterBits().get(7, 5, 6));
++        assertNotNull(anvilSec.getHopperBits());
++        assertTrue(anvilSec.getHopperBits().get(3, 1, 2));
++        assertNull(anvilSec.getVineBits());
++    }
++
++    @Test
++    public void testChunkNeighborGraphLinkUnlinkAndLookup() throws Exception {
++        TestWorld world = (TestWorld) UNSAFE.allocateInstance(TestWorld.class);
++        Field mapField = TestWorld.class.getDeclaredField("chunks");
++        mapField.setAccessible(true);
++        Long2ObjectOpenHashMap<Chunk> map = new Long2ObjectOpenHashMap<>();
++        mapField.set(world, map);
++        world.worldData = new WorldData() {};
++
++        Chunk center = newTestChunk(world, 10, 20);
++        assertSame(center, center.getRelativeChunk(0, 0));
++        assertSame(center, center.getChunkForBlock(world, 10 * 16 + 7, 20 * 16 + 9));
++
++        Chunk[][] grid = new Chunk[3][3];
++        for (int dx = -1; dx <= 1; dx++) {
++            for (int dz = -1; dz <= 1; dz++) {
++                if (dx == 0 && dz == 0) {
++                    grid[1][1] = center;
++                    continue;
++                }
++                Chunk n = newTestChunk(world, 10 + dx, 20 + dz);
++                grid[dx + 1][dz + 1] = n;
++                center.linkNeighbor(dx, dz, n);
++                n.linkNeighbor(-dx, -dz, center);
++                assertSame(n, center.getRelativeChunk(dx, dz));
++                assertSame(center, n.getRelativeChunk(-dx, -dz));
++                // getChunkForBlock resolves neighbor WITHOUT needing world.chunks map!
++                assertSame(n, center.getChunkForBlock(world, (10 + dx) * 16 + 3, (20 + dz) * 16 + 11));
++            }
++        }
++
++        // Unlink (dx=1, dz=-1) -> returns null and clears bitmask
++        center.unlinkNeighbor(1, -1);
++        assertNull(center.getRelativeChunk(1, -1));
++        assertFalse(center.areNeighborsLoaded(1));
++    }
++
++    @Test
++    public void benchmarkSectionBitMapVsPaletteScan() {
++        ChunkSection sec = new ChunkSection(64, true);
++        IBlockData stone = Blocks.STONE.getBlockData();
++        for (int y = 0; y < 16; y++) {
++            for (int z = 0; z < 16; z++) {
++                for (int x = 0; x < 16; x++) {
++                    sec.setType(x, y, z, stone);
++                }
++            }
++        }
++        sec.setType(4, 5, 4, Blocks.BROWN_MUSHROOM.getBlockData());
++        sec.setType(8, 5, 8, Blocks.BROWN_MUSHROOM.getBlockData());
++        sec.setType(12, 5, 12, Blocks.BROWN_MUSHROOM.getBlockData());
++        SectionBitMap bits = sec.getMushroomBits(Blocks.BROWN_MUSHROOM);
++        assertNotNull(bits);
++
++        ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
++        long tid = Thread.currentThread().getId();
++        int iterations = 100_000;
++
++        // Warmup
++        int warm = 0;
++        for (int i = 0; i < 5000; i++) {
++            warm += bits.countInBox(4, 4, 4, 12, 6, 12, 5);
++            for (int y = 4; y <= 6; y++) {
++                for (int z = 4; z <= 12; z++) {
++                    for (int x = 4; x <= 12; x++) {
++                        if (sec.getType(x, y, z).getBlock() == Blocks.BROWN_MUSHROOM) {
++                            warm++;
++                        }
++                    }
++                }
++            }
++        }
++
++        long a0 = bean.getThreadAllocatedBytes(tid);
++        long t0 = System.nanoTime();
++        int linearSink = 0;
++        for (int i = 0; i < iterations; i++) {
++            int c = 0;
++            outer:
++            for (int y = 4; y <= 6; y++) {
++                for (int z = 4; z <= 12; z++) {
++                    for (int x = 4; x <= 12; x++) {
++                        if (sec.getType(x, y, z).getBlock() == Blocks.BROWN_MUSHROOM && ++c >= 5) {
++                            break outer;
++                        }
++                    }
++                }
++            }
++            linearSink += c;
++        }
++        long linearNs = System.nanoTime() - t0;
++        long linearAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        int bitSink = 0;
++        for (int i = 0; i < iterations; i++) {
++            bitSink += bits.countInBox(4, 4, 4, 12, 6, 12, 5);
++        }
++        long bitNs = System.nanoTime() - t0;
++        long bitAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        assertEquals(linearSink, bitSink);
++        System.out.printf("SECTION_BITMAP_BENCH warm=%d linear=%.1f ns/op (%d B/op) bitmap=%.1f ns/op (%d B/op) speedup=%.2fx%n",
++                warm, linearNs / (double) iterations, linearAlloc / iterations,
++                bitNs / (double) iterations, bitAlloc / iterations,
++                linearNs / (double) Math.max(1L, bitNs));
++        assertTrue("Expected SectionBitMap countInBox to be significantly faster than palette scan", bitNs < linearNs);
++        assertEquals(0L, bitAlloc);
++    }
++}
