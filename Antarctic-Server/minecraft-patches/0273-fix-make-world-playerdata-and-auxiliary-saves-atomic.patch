@@ -1,0 +1,562 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 11:41:02 +0700
+Subject: [PATCH 273/273] fix: make world, playerdata, and auxiliary saves
+ atomic
+
+
+diff --git a/main/java/net/minecraft/server/AdvancementDataPlayer.java b/main/java/net/minecraft/server/AdvancementDataPlayer.java
+index 80063e3..1dd5489 100644
+--- a/main/java/net/minecraft/server/AdvancementDataPlayer.java
++++ b/main/java/net/minecraft/server/AdvancementDataPlayer.java
+@@ -183,7 +183,11 @@ public class AdvancementDataPlayer {
+         }
+ 
+         try {
+-            Files.write(AdvancementDataPlayer.b.toJson(hashmap), this.e, StandardCharsets.UTF_8);
++            me.stella.antarctic.io.AtomicFileIO.writeAtomicString(
++                    this.e.toPath(),
++                    null,
++                    com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.fsyncPlayerData,
++                    AdvancementDataPlayer.b.toJson(hashmap));
+         } catch (IOException ioexception) {
+             AdvancementDataPlayer.a.error("Couldn\'t save player advancements to " + this.e, ioexception);
+         }
+diff --git a/main/java/net/minecraft/server/PersistentCollection.java b/main/java/net/minecraft/server/PersistentCollection.java
+index 50056f4..6f0ac53 100644
+--- a/main/java/net/minecraft/server/PersistentCollection.java
++++ b/main/java/net/minecraft/server/PersistentCollection.java
+@@ -46,10 +46,10 @@ public class PersistentCollection {
+                             throw new RuntimeException("Failed to instantiate " + oclass, exception);
+                         }
+ 
+-                        FileInputStream fileinputstream = new FileInputStream(file);
+-                        NBTTagCompound nbttagcompound = NBTCompressedStreamTools.a((InputStream) fileinputstream);
+-
+-                        fileinputstream.close();
++                        NBTTagCompound nbttagcompound;
++                        try (FileInputStream fileinputstream = new FileInputStream(file)) {
++                            nbttagcompound = NBTCompressedStreamTools.a((InputStream) fileinputstream);
++                        }
+                         persistentbase.a(nbttagcompound.getCompound("data"));
+                     }
+                 } catch (Exception exception1) {
+@@ -97,10 +97,7 @@ public class PersistentCollection {
+                     NBTTagCompound nbttagcompound = new NBTTagCompound();
+ 
+                     nbttagcompound.set("data", persistentbase.b(new NBTTagCompound()));
+-                    FileOutputStream fileoutputstream = new FileOutputStream(file);
+-
+-                    NBTCompressedStreamTools.a(nbttagcompound, (OutputStream) fileoutputstream);
+-                    fileoutputstream.close();
++                    me.stella.antarctic.io.AtomicFileIO.writeAtomic(file, null, false, out -> NBTCompressedStreamTools.a(nbttagcompound, out));
+                 }
+             } catch (Exception exception) {
+                 exception.printStackTrace();
+@@ -120,10 +117,10 @@ public class PersistentCollection {
+             File file = this.b.getDataFile("idcounts");
+ 
+             if (file != null && file.exists()) {
+-                DataInputStream datainputstream = new DataInputStream(new FileInputStream(file));
+-                NBTTagCompound nbttagcompound = NBTCompressedStreamTools.a(datainputstream);
+-
+-                datainputstream.close();
++                NBTTagCompound nbttagcompound;
++                try (DataInputStream datainputstream = new DataInputStream(new FileInputStream(file))) {
++                    nbttagcompound = NBTCompressedStreamTools.a(datainputstream);
++                }
+                 Iterator iterator = nbttagcompound.c().iterator();
+ 
+                 while (iterator.hasNext()) {
+@@ -170,10 +167,11 @@ public class PersistentCollection {
+                         nbttagcompound.setShort(s1, ((Short) this.d.get(s1)).shortValue());
+                     }
+ 
+-                    DataOutputStream dataoutputstream = new DataOutputStream(new FileOutputStream(file));
+-
+-                    NBTCompressedStreamTools.a(nbttagcompound, (DataOutput) dataoutputstream);
+-                    dataoutputstream.close();
++                    me.stella.antarctic.io.AtomicFileIO.writeAtomic(file, null, false, out -> {
++                        DataOutputStream dataoutputstream = new DataOutputStream(out);
++                        NBTCompressedStreamTools.a(nbttagcompound, (DataOutput) dataoutputstream);
++                        dataoutputstream.flush();
++                    });
+                 }
+             } catch (Exception exception) {
+                 exception.printStackTrace();
+diff --git a/main/java/net/minecraft/server/ServerStatisticManager.java b/main/java/net/minecraft/server/ServerStatisticManager.java
+index e3d2c0f..b070d95 100644
+--- a/main/java/net/minecraft/server/ServerStatisticManager.java
++++ b/main/java/net/minecraft/server/ServerStatisticManager.java
+@@ -44,7 +44,7 @@ public class ServerStatisticManager extends StatisticManager {
+         if (this.d.isFile()) {
+             try {
+                 this.a.clear();
+-                this.a.putAll(this.a(FileUtils.readFileToString(this.d)));
++                this.a.putAll(this.a(FileUtils.readFileToString(this.d, java.nio.charset.StandardCharsets.UTF_8)));
+             } catch (IOException ioexception) {
+                 ServerStatisticManager.b.error("Couldn\'t read statistics file {}", this.d, ioexception);
+             } catch (JsonParseException jsonparseexception) {
+@@ -57,7 +57,11 @@ public class ServerStatisticManager extends StatisticManager {
+     public void b() {
+         if ( org.spigotmc.SpigotConfig.disableStatSaving ) return; // Spigot
+         try {
+-            FileUtils.writeStringToFile(this.d, a(this.a));
++            me.stella.antarctic.io.AtomicFileIO.writeAtomicString(
++                    this.d.toPath(),
++                    null,
++                    com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.fsyncPlayerData,
++                    a(this.a));
+         } catch (IOException ioexception) {
+             ServerStatisticManager.b.error("Couldn\'t save stats", ioexception);
+         }
+diff --git a/main/java/net/minecraft/server/WorldNBTStorage.java b/main/java/net/minecraft/server/WorldNBTStorage.java
+index 5ca1a02..dd05d87 100644
+--- a/main/java/net/minecraft/server/WorldNBTStorage.java
++++ b/main/java/net/minecraft/server/WorldNBTStorage.java
+@@ -189,26 +189,15 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+         nbttagcompound2.set("Data", nbttagcompound1);
+ 
+         try {
+-            File file = new File(this.baseDir, "level.dat_new");
+-            File file1 = new File(this.baseDir, "level.dat_old");
+-            File file2 = new File(this.baseDir, "level.dat");
+-
+-            NBTCompressedStreamTools.a(nbttagcompound2, (OutputStream) (new FileOutputStream(file)));
+-            if (file1.exists()) {
+-                file1.delete();
+-            }
+-
+-            file2.renameTo(file1);
+-            if (file2.exists()) {
+-                file2.delete();
+-            }
+-
+-            file.renameTo(file2);
+-            if (file.exists()) {
+-                file.delete();
+-            }
++            File target = new File(this.baseDir, "level.dat");
++            File backup = new File(this.baseDir, "level.dat_old");
++            me.stella.antarctic.io.AtomicFileIO.writeAtomic(
++                    target,
++                    backup,
++                    com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.fsyncLevelDat,
++                    out -> NBTCompressedStreamTools.a(nbttagcompound2, out));
+         } catch (Exception exception) {
+-            exception.printStackTrace();
++            WorldNBTStorage.b.error("Failed to save world data for {}", this.baseDir, exception);
+         }
+ 
+     }
+@@ -277,33 +266,14 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+     }
+ 
+     public void savePlayerDataToFile(NBTTagCompound nbttagcompound, File file, File file1, String name) throws IOException {
+-        if (!this.playerDir.exists()) {
+-            this.playerDir.mkdirs();
+-        }
+-        try {
+-            try (OutputStream out = new FileOutputStream(file)) {
+-                NBTCompressedStreamTools.a(nbttagcompound, out);
+-            }
+-            java.nio.file.Path tmpPath = file.toPath();
+-            java.nio.file.Path targetPath = file1.toPath();
+-            try {
+-                java.nio.file.Files.move(tmpPath, targetPath,
+-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+-            } catch (java.io.IOException e) {
+-                java.nio.file.Files.move(tmpPath, targetPath,
+-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+-            }
+-        } catch (Throwable t) {
+-            if (file.exists()) {
+-                file.delete();
+-            }
+-            if (t instanceof IOException) {
+-                throw (IOException) t;
+-            } else {
+-                throw new IOException(t);
+-            }
+-        }
++        File backup = com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.playerdataBackupOld
++                ? new File(file1.getParentFile(), file1.getName() + "_old")
++                : null;
++        me.stella.antarctic.io.AtomicFileIO.writeAtomic(
++                file1,
++                backup,
++                com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.fsyncPlayerData,
++                out -> NBTCompressedStreamTools.a(nbttagcompound, out));
+     }
+ 
+     @Nullable
+@@ -385,16 +355,17 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+         String[] astring = this.playerDir.list();
+ 
+         if (astring == null) {
+-            astring = new String[0];
++            return new String[0];
+         }
+ 
++        java.util.List<String> valid = new java.util.ArrayList<>(astring.length);
+         for (int i = 0; i < astring.length; ++i) {
+             if (astring[i].endsWith(".dat")) {
+-                astring[i] = astring[i].substring(0, astring[i].length() - 4);
++                valid.add(astring[i].substring(0, astring[i].length() - 4));
+             }
+         }
+ 
+-        return astring;
++        return valid.toArray(new String[0]);
+     }
+ 
+     public void a() {}
+@@ -417,7 +388,12 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+                 dis = new DataInputStream(new FileInputStream(file1));
+                 return uuid = new UUID(dis.readLong(), dis.readLong());
+             } catch (IOException ex) {
+-                b.warn("Failed to read " + file1 + ", generating new random UUID", ex);
++                b.warn("Failed to read " + file1 + ", quarantining corrupt file and generating new random UUID", ex);
++                try {
++                    me.stella.antarctic.io.AtomicFileIO.quarantine(file1.toPath());
++                } catch (IOException quarantineEx) {
++                    b.warn("Failed to quarantine corrupt " + file1, quarantineEx);
++                }
+             } finally {
+                 if (dis != null) {
+                     try {
+@@ -429,21 +405,19 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
+             }
+         }
+         uuid = UUID.randomUUID();
+-        DataOutputStream dos = null;
+         try {
+-            dos = new DataOutputStream(new FileOutputStream(file1));
+-            dos.writeLong(uuid.getMostSignificantBits());
+-            dos.writeLong(uuid.getLeastSignificantBits());
++            me.stella.antarctic.io.AtomicFileIO.writeAtomic(
++                    file1,
++                    null,
++                    com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.fsyncLevelDat,
++                    out -> {
++                        DataOutputStream dos = new DataOutputStream(out);
++                        dos.writeLong(uuid.getMostSignificantBits());
++                        dos.writeLong(uuid.getLeastSignificantBits());
++                        dos.flush();
++                    });
+         } catch (IOException ex) {
+             b.warn("Failed to write " + file1, ex);
+-        } finally {
+-            if (dos != null) {
+-                try {
+-                    dos.close();
+-                } catch (IOException ex) {
+-                    // NOOP
+-                }
+-            }
+         }
+         return uuid;
+     }
+diff --git a/test/java/net/minecraft/server/AtomicStoragePersistenceTest.java b/test/java/net/minecraft/server/AtomicStoragePersistenceTest.java
+new file mode 100644
+index 0000000..605b9b5
+--- /dev/null
++++ b/test/java/net/minecraft/server/AtomicStoragePersistenceTest.java
+@@ -0,0 +1,296 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.TemporaryFolder;
++
++import java.io.DataInputStream;
++import java.io.DataOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.nio.ByteBuffer;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.Arrays;
++import java.util.HashSet;
++import java.util.Random;
++import java.util.Set;
++import java.util.UUID;
++
++import static org.junit.Assert.*;
++
++public class AtomicStoragePersistenceTest {
++
++    @Rule
++    public TemporaryFolder temporary = new TemporaryFolder();
++
++    private boolean prevFsyncLevelDat;
++    private boolean prevFsyncPlayerData;
++    private boolean prevPlayerdataBackupOld;
++
++    @BeforeClass
++    public static void initRegistries() {
++        DispenserRegistry.c();
++    }
++
++    @Before
++    public void saveGlobals() {
++        this.prevFsyncLevelDat = DataIntegrity.fsyncLevelDat;
++        this.prevFsyncPlayerData = DataIntegrity.fsyncPlayerData;
++        this.prevPlayerdataBackupOld = DataIntegrity.playerdataBackupOld;
++    }
++
++    @After
++    public void restoreGlobals() {
++        DataIntegrity.fsyncLevelDat = this.prevFsyncLevelDat;
++        DataIntegrity.fsyncPlayerData = this.prevFsyncPlayerData;
++        DataIntegrity.playerdataBackupOld = this.prevPlayerdataBackupOld;
++    }
++
++    public static final class DummyPersistentBase extends PersistentBase {
++        int value;
++
++        public DummyPersistentBase(String s) {
++            super(s);
++        }
++
++        @Override
++        public void a(NBTTagCompound nbttagcompound) {
++            this.value = nbttagcompound.getInt("Value");
++        }
++
++        @Override
++        public NBTTagCompound b(NBTTagCompound nbttagcompound) {
++            nbttagcompound.setInt("Value", this.value);
++            return nbttagcompound;
++        }
++    }
++
++    private static DataConverterManager newConverterManager() {
++        return DataConverterRegistry.a();
++    }
++
++    @Test
++    public void levelDatSavesAtomicallyWithBackupAndMatchesMcp940Format() throws Exception {
++        DataIntegrity.fsyncLevelDat = true;
++        File root = temporary.newFolder("worlds");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, newConverterManager());
++
++        NBTTagCompound tag1 = new NBTTagCompound();
++        tag1.setString("LevelName", "world-v1");
++        tag1.setLong("Time", 100L);
++        WorldData wd1 = new WorldData(tag1);
++        storage.saveWorldData(wd1);
++
++        NBTTagCompound tag2 = new NBTTagCompound();
++        tag2.setString("LevelName", "world-v2");
++        tag2.setLong("Time", 200L);
++        WorldData wd2 = new WorldData(tag2);
++        storage.saveWorldData(wd2);
++
++        File levelDat = new File(storage.getDirectory(), "level.dat");
++        File levelDatOld = new File(storage.getDirectory(), "level.dat_old");
++        File levelDatTmp = new File(storage.getDirectory(), "level.dat.tmp");
++
++        assertTrue(levelDat.isFile());
++        assertTrue(levelDatOld.isFile());
++        assertFalse(levelDatTmp.exists());
++
++        try (FileInputStream in = new FileInputStream(levelDat)) {
++            NBTTagCompound parsed = NBTCompressedStreamTools.a(in);
++            assertEquals("world-v2", parsed.getCompound("Data").getString("LevelName"));
++            assertEquals(200L, parsed.getCompound("Data").getLong("Time"));
++        }
++        try (FileInputStream in = new FileInputStream(levelDatOld)) {
++            NBTTagCompound parsedOld = NBTCompressedStreamTools.a(in);
++            assertEquals("world-v1", parsedOld.getCompound("Data").getString("LevelName"));
++            assertEquals(100L, parsedOld.getCompound("Data").getLong("Time"));
++        }
++
++        WorldData loaded = storage.getWorldData();
++        assertNotNull(loaded);
++        assertEquals("world-v2", loaded.getName());
++        assertEquals(200L, loaded.getTime());
++    }
++
++    @Test
++    public void playerDataSavesAtomicallyWithBackupAndSeenPlayersFiltersNonDatFiles() throws Exception {
++        DataIntegrity.fsyncPlayerData = false;
++        File root = temporary.newFolder("playerdata-test");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, newConverterManager());
++
++        UUID u1 = UUID.randomUUID();
++        UUID u2 = UUID.randomUUID();
++        File f1 = new File(storage.getPlayerDir(), u1 + ".dat");
++        File f1Tmp = new File(storage.getPlayerDir(), u1 + ".dat.tmp");
++        File f1Old = new File(storage.getPlayerDir(), u1 + ".dat_old");
++
++        DataIntegrity.playerdataBackupOld = true;
++        NBTTagCompound p1v1 = new NBTTagCompound();
++        p1v1.setInt("XpLevel", 10);
++        storage.savePlayerDataToFile(p1v1, f1Tmp, f1, "Player1");
++
++        NBTTagCompound p1v2 = new NBTTagCompound();
++        p1v2.setInt("XpLevel", 25);
++        storage.savePlayerDataToFile(p1v2, f1Tmp, f1, "Player1");
++
++        assertTrue(f1.isFile());
++        assertTrue(f1Old.isFile());
++        assertFalse(f1Tmp.exists());
++        try (FileInputStream in = new FileInputStream(f1)) {
++            assertEquals(25, NBTCompressedStreamTools.a(in).getInt("XpLevel"));
++        }
++        try (FileInputStream in = new FileInputStream(f1Old)) {
++            assertEquals(10, NBTCompressedStreamTools.a(in).getInt("XpLevel"));
++        }
++
++        DataIntegrity.playerdataBackupOld = false;
++        File f2 = new File(storage.getPlayerDir(), u2 + ".dat");
++        File f2Tmp = new File(storage.getPlayerDir(), u2 + ".dat.tmp");
++        NBTTagCompound p2 = new NBTTagCompound();
++        p2.setInt("XpLevel", 99);
++        storage.savePlayerDataToFile(p2, f2Tmp, f2, "Player2");
++        assertFalse(new File(storage.getPlayerDir(), u2 + ".dat_old").exists());
++
++        // Add stray non-.dat files that must be ignored by getSeenPlayers()
++        Files.writeString(storage.getPlayerDir().toPath().resolve("stray.dat.tmp"), "tmp", StandardCharsets.UTF_8);
++        Files.writeString(storage.getPlayerDir().toPath().resolve("bad.dat.corrupt"), "bad", StandardCharsets.UTF_8);
++
++        Set<String> seen = new HashSet<>(Arrays.asList(storage.getSeenPlayers()));
++        assertEquals(2, seen.size());
++        assertTrue(seen.contains(u1.toString()));
++        assertTrue(seen.contains(u2.toString()));
++    }
++
++    @Test
++    public void uidDatWritesAtomicallyAndQuarantinesCorruptFile() throws Exception {
++        File root = temporary.newFolder("uid-test");
++        WorldNBTStorage storage1 = new WorldNBTStorage(root, "world", true, newConverterManager());
++        UUID generated = storage1.getUUID();
++        assertNotNull(generated);
++
++        File uidFile = new File(storage1.getDirectory(), "uid.dat");
++        assertEquals(16L, uidFile.length());
++        byte[] raw = Files.readAllBytes(uidFile.toPath());
++        ByteBuffer bb = ByteBuffer.wrap(raw);
++        assertEquals(generated.getMostSignificantBits(), bb.getLong());
++        assertEquals(generated.getLeastSignificantBits(), bb.getLong());
++
++        WorldNBTStorage storage2 = new WorldNBTStorage(root, "world", true, newConverterManager());
++        assertEquals(generated, storage2.getUUID());
++
++        // Corrupt uid.dat (4 bytes) -> must quarantine and regenerate valid 16-byte uid.dat
++        Files.write(uidFile.toPath(), new byte[]{1, 2, 3, 4});
++        WorldNBTStorage storage3 = new WorldNBTStorage(root, "world", true, newConverterManager());
++        UUID recovered = storage3.getUUID();
++        assertNotNull(recovered);
++        assertNotEquals(generated, recovered);
++        assertEquals(16L, uidFile.length());
++
++        File[] quarantined = storage3.getDirectory().listFiles((d, name) -> name.startsWith("uid.dat.") && name.endsWith(".corrupt"));
++        assertNotNull(quarantined);
++        assertEquals(1, quarantined.length);
++        assertArrayEquals(new byte[]{1, 2, 3, 4}, Files.readAllBytes(quarantined[0].toPath()));
++    }
++
++    @Test
++    public void persistentCollectionPreservesGzipDataAndUncompressedIdcounts() throws Exception {
++        File root = temporary.newFolder("persistent-test");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, newConverterManager());
++        PersistentCollection pc = new PersistentCollection(storage);
++
++        DummyPersistentBase custom = new DummyPersistentBase("custom_state");
++        custom.value = 4242;
++        custom.c();
++        pc.a("custom_state", custom);
++        pc.a();
++
++        int id0 = pc.a("map");
++        int id1 = pc.a("map");
++        assertEquals(0, id0);
++        assertEquals(1, id1);
++
++        File dataFile = storage.getDataFile("custom_state");
++        assertTrue(dataFile.isFile());
++        try (FileInputStream in = new FileInputStream(dataFile)) {
++            NBTTagCompound loaded = NBTCompressedStreamTools.a(in);
++            assertEquals(4242, loaded.getCompound("data").getInt("Value"));
++        }
++
++        // idcounts.dat MUST be uncompressed NBT per MCP 9.40
++        File idCountsFile = storage.getDataFile("idcounts");
++        assertTrue(idCountsFile.isFile());
++        try (DataInputStream dis = new DataInputStream(new FileInputStream(idCountsFile))) {
++            NBTTagCompound counts = NBTCompressedStreamTools.a(dis);
++            assertEquals((short) 1, counts.getShort("map"));
++        }
++
++        PersistentCollection reloadedPc = new PersistentCollection(storage);
++        DummyPersistentBase reloadedCustom = (DummyPersistentBase) reloadedPc.get(DummyPersistentBase.class, "custom_state");
++        assertNotNull(reloadedCustom);
++        assertEquals(4242, reloadedCustom.value);
++        assertEquals(2, reloadedPc.a("map"));
++
++        long tmpFiles = Files.list(new File(storage.getDirectory(), "data").toPath())
++                .filter(p -> p.getFileName().toString().endsWith(".tmp"))
++                .count();
++        assertEquals(0L, tmpFiles);
++    }
++
++    @Test
++    public void serverStatisticManagerWritesUtf8Atomically() throws Exception {
++        File statsFile = new File(temporary.newFolder("stats"), UUID.randomUUID() + ".json");
++        ServerStatisticManager stats = new ServerStatisticManager(null, statsFile);
++        stats.b();
++
++        assertTrue(statsFile.isFile());
++        String content = Files.readString(statsFile.toPath(), StandardCharsets.UTF_8);
++        assertTrue(content.startsWith("{") && content.endsWith("}"));
++        assertFalse(Files.exists(statsFile.toPath().resolveSibling(statsFile.getName() + ".tmp")));
++    }
++
++    @Test
++    public void playerDataBurstSaveThroughputBenchmark() throws Exception {
++        DataIntegrity.fsyncPlayerData = false;
++        File root = temporary.newFolder("burst-bench");
++        WorldNBTStorage storage = new WorldNBTStorage(root, "world", true, newConverterManager());
++
++        NBTTagCompound template = new NBTTagCompound();
++        byte[] invBlob = new byte[4096];
++        new Random(77L).nextBytes(invBlob);
++        template.setByteArray("InventoryBlob", invBlob);
++        template.setInt("XpLevel", 50);
++
++        final int playerCount = 200;
++        UUID[] uuids = new UUID[playerCount];
++        for (int i = 0; i < playerCount; i++) {
++            uuids[i] = UUID.randomUUID();
++        }
++
++        for (boolean backupOld : new boolean[]{false, true}) {
++            DataIntegrity.playerdataBackupOld = backupOld;
++            long t0 = System.nanoTime();
++            for (int i = 0; i < playerCount; i++) {
++                File target = new File(storage.getPlayerDir(), uuids[i] + ".dat");
++                File tmp = new File(storage.getPlayerDir(), uuids[i] + ".dat.tmp");
++                storage.savePlayerDataToFile(template, tmp, target, "Player" + i);
++            }
++            long elapsedNs = System.nanoTime() - t0;
++            double totalMs = elapsedNs / 1_000_000.0;
++            double opsPerSec = playerCount / (elapsedNs / 1_000_000_000.0);
++            System.out.printf("[PlayerData 200-Player Burst backupOld=%s fsync=false] %7.2f ms | %6.3f ms/player | %7.1f saves/s%n",
++                    backupOld, totalMs, totalMs / playerCount, opsPerSec);
++        }
++
++        long tmpCount = Files.list(storage.getPlayerDir().toPath())
++                .filter(p -> p.getFileName().toString().endsWith(".tmp"))
++                .count();
++        assertEquals(0L, tmpCount);
++        assertEquals(playerCount, storage.getSeenPlayers().length);
++    }
++}
