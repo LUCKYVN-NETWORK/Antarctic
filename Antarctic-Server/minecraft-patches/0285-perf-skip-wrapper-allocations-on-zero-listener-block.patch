@@ -1,0 +1,638 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 23:08:11 +0700
+Subject: [PATCH 285/285] perf: skip wrapper allocations on zero-listener block
+ grow, spread, and fade events
+
+
+diff --git a/main/java/net/minecraft/server/BlockChorusFlower.java b/main/java/net/minecraft/server/BlockChorusFlower.java
+index c258515e..2acc8e56 100644
+--- a/main/java/net/minecraft/server/BlockChorusFlower.java
++++ b/main/java/net/minecraft/server/BlockChorusFlower.java
+@@ -75,8 +75,8 @@ public class BlockChorusFlower extends Block {
+                         // CraftBukkit start - add event
+                         BlockPosition target = blockposition1;
+                         if (CraftEventFactory.handleBlockSpreadEvent(
+-                                world.getWorld().getBlockAt(target.getX(), target.getY(), target.getZ()),
+-                                world.getWorld().getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ()),
++                                world, target.getX(), target.getY(), target.getZ(),
++                                blockposition.getX(), blockposition.getY(), blockposition.getZ(),
+                                 this,
+                                 toLegacyData(this.getBlockData().set(BlockChorusFlower.AGE, Integer.valueOf(i)))
+                         )) {
+@@ -101,8 +101,8 @@ public class BlockChorusFlower extends Block {
+                                 // this.a(world, blockposition2, i + 1);
+                                 BlockPosition target = blockposition2;
+                                 if (CraftEventFactory.handleBlockSpreadEvent(
+-                                        world.getWorld().getBlockAt(target.getX(), target.getY(), target.getZ()),
+-                                        world.getWorld().getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ()),
++                                        world, target.getX(), target.getY(), target.getZ(),
++                                        blockposition.getX(), blockposition.getY(), blockposition.getZ(),
+                                         this,
+                                         toLegacyData(this.getBlockData().set(BlockChorusFlower.AGE, Integer.valueOf(i + 1)))
+                                 )) {
+diff --git a/main/java/net/minecraft/server/BlockGrass.java b/main/java/net/minecraft/server/BlockGrass.java
+index b656994b..ea9fa9ea 100644
+--- a/main/java/net/minecraft/server/BlockGrass.java
++++ b/main/java/net/minecraft/server/BlockGrass.java
+@@ -32,18 +32,8 @@ public class BlockGrass extends Block implements IBlockFragilePlantElement {
+         if (!world.isClientSide) {
+             int lightLevel = -1; // Paper
+             if (world.getType(blockposition.up()).c() > 2 && (lightLevel = world.getLightLevel(blockposition.up())) < 4) { // Paper - move light check to end to avoid unneeded light lookups
+-                // CraftBukkit start
+-                // world.setTypeUpdate(blockposition, Blocks.DIRT.getBlockData());
+-                org.bukkit.World bworld = world.getWorld();
+-                BlockState blockState = bworld.getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ()).getState();
+-                blockState.setType(CraftMagicNumbers.getMaterial(Blocks.DIRT));
+-
+-                BlockFadeEvent event = new BlockFadeEvent(blockState.getBlock(), blockState);
+-                world.getServer().getPluginManager().callEvent(event);
+-
+-                if (!event.isCancelled()) {
+-                    blockState.update(true);
+-                }
++                // CraftBukkit start - Antarctic: zero-wrapper fast path when no BlockFadeEvent listeners
++                CraftEventFactory.handleBlockFadeEvent(world, blockposition, Blocks.DIRT, Blocks.DIRT.getBlockData());
+                 // CraftBukkit end
+             } else {
+                 // Paper start
+@@ -65,18 +55,11 @@ public class BlockGrass extends Block implements IBlockFragilePlantElement {
+                         //IBlockData iblockdata2 = world.getTypeIfLoaded(blockposition1); // Paper - moved up
+ 
+                         if (iblockdata2.getBlock() == Blocks.DIRT && iblockdata2.get(BlockDirt.VARIANT) == BlockDirt.EnumDirtVariant.DIRT && iblockdata1.c() <= 2 && world.isLightLevel(blockposition1.up(), 4)) { // Paper - move last check before isLightLevel to avoid unneeded light checks
+-                            // CraftBukkit start
+-                            // world.setTypeUpdate(blockposition1, Blocks.GRASS.getBlockData());
+-                            org.bukkit.World bworld = world.getWorld();
+-                            BlockState blockState = bworld.getBlockAt(blockposition1.getX(), blockposition1.getY(), blockposition1.getZ()).getState();
+-                            blockState.setType(CraftMagicNumbers.getMaterial(Blocks.GRASS));
+-
+-                            BlockSpreadEvent event = new BlockSpreadEvent(blockState.getBlock(), bworld.getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ()), blockState);
+-                            world.getServer().getPluginManager().callEvent(event);
+-
+-                            if (!event.isCancelled()) {
+-                                blockState.update(true);
+-                            }
++                            // CraftBukkit start - Antarctic: zero-wrapper NMS-coord overload
++                            CraftEventFactory.handleBlockSpreadEvent(
++                                    world, blockposition1.getX(), blockposition1.getY(), blockposition1.getZ(),
++                                    blockposition.getX(), blockposition.getY(), blockposition.getZ(),
++                                    Blocks.GRASS, 0);
+                             // CraftBukkit end
+                         }
+                     }
+diff --git a/main/java/net/minecraft/server/BlockMushroom.java b/main/java/net/minecraft/server/BlockMushroom.java
+index 96a36fec..b7aaae84 100644
+--- a/main/java/net/minecraft/server/BlockMushroom.java
++++ b/main/java/net/minecraft/server/BlockMushroom.java
+@@ -95,18 +95,9 @@ public class BlockMushroom extends BlockPlant implements IBlockFragilePlantEleme
+                 }
+ 
+                 if (canPlaceTarget) {
+-                    // CraftBukkit start
+-                    // world.setTypeAndData(blockposition2, this.getBlockData(), 2);
+-                    org.bukkit.World bworld = world.getWorld();
+-                    BlockState blockState = bworld.getBlockAt(candX, candY, candZ).getState();
+-                    blockState.setType(org.bukkit.craftbukkit.util.CraftMagicNumbers.getMaterial(this)); // nms: this.id, 0, 2
+-
+-                    BlockSpreadEvent event = new BlockSpreadEvent(blockState.getBlock(), bworld.getBlockAt(sourceX, sourceY, sourceZ), blockState);
+-                    world.getServer().getPluginManager().callEvent(event);
+-
+-                    if (!event.isCancelled()) {
+-                        blockState.update(true);
+-                    }
++                    // CraftBukkit start - Antarctic: zero-wrapper NMS-coord overload
++                    org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockSpreadEvent(
++                            world, candX, candY, candZ, sourceX, sourceY, sourceZ, this, this.toLegacyData(this.getBlockData()));
+                     // CraftBukkit end
+                 }
+             }
+diff --git a/main/java/net/minecraft/server/BlockMycel.java b/main/java/net/minecraft/server/BlockMycel.java
+index 8fba2313..27b87483 100644
+--- a/main/java/net/minecraft/server/BlockMycel.java
++++ b/main/java/net/minecraft/server/BlockMycel.java
+@@ -4,6 +4,7 @@ import java.util.Random;
+ 
+ // CraftBukkit start
+ import org.bukkit.block.BlockState;
++import org.bukkit.craftbukkit.event.CraftEventFactory;
+ import org.bukkit.craftbukkit.util.CraftMagicNumbers;
+ import org.bukkit.event.block.BlockFadeEvent;
+ import org.bukkit.event.block.BlockSpreadEvent;
+@@ -32,18 +33,9 @@ public class BlockMycel extends Block {
+             BlockPosition upPos = blockposition.up();
+             int lightLevel = -1;
+             if (world.getType(upPos).c() > 2 && (lightLevel = world.getLightLevel(upPos)) < 4) {
+-                // CraftBukkit start
+-                // world.setTypeUpdate(blockposition, Blocks.DIRT.getBlockData().set(BlockDirt.VARIANT, BlockDirt.EnumDirtVariant.DIRT));
+-                org.bukkit.World bworld = world.getWorld();
+-                BlockState blockState = bworld.getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ()).getState();
+-                blockState.setType(CraftMagicNumbers.getMaterial(Blocks.DIRT));
+-
+-                BlockFadeEvent event = new BlockFadeEvent(blockState.getBlock(), blockState);
+-                world.getServer().getPluginManager().callEvent(event);
+-
+-                if (!event.isCancelled()) {
+-                    blockState.update(true);
+-                }
++                // CraftBukkit start - Antarctic: zero-wrapper fast path when no BlockFadeEvent listeners
++                CraftEventFactory.handleBlockFadeEvent(
++                        world, blockposition, Blocks.DIRT, Blocks.DIRT.getBlockData().set(BlockDirt.VARIANT, BlockDirt.EnumDirtVariant.DIRT));
+                 // CraftBukkit end
+             } else {
+                 if (lightLevel == -1) {
+@@ -74,18 +66,8 @@ public class BlockMycel extends Block {
+                         if (iblockdata1.getBlock() == Blocks.DIRT && iblockdata1.get(BlockDirt.VARIANT) == BlockDirt.EnumDirtVariant.DIRT) {
+                             IBlockData iblockdata2 = targetChunk != null ? targetChunk.getBlockData(tx, ty + 1, tz) : world.getType(tx, ty + 1, tz);
+                             if (iblockdata2.c() <= 2 && world.isLightLevel(new BlockPosition(tx, ty + 1, tz), 4)) {
+-                                // CraftBukkit start
+-                                // world.setTypeUpdate(blockposition1, this.getBlockData());
+-                                org.bukkit.World bworld = world.getWorld();
+-                                BlockState blockState = bworld.getBlockAt(tx, ty, tz).getState();
+-                                blockState.setType(CraftMagicNumbers.getMaterial(this));
+-
+-                                BlockSpreadEvent event = new BlockSpreadEvent(blockState.getBlock(), bworld.getBlockAt(bx, by, bz), blockState);
+-                                world.getServer().getPluginManager().callEvent(event);
+-
+-                                if (!event.isCancelled()) {
+-                                    blockState.update(true);
+-                                }
++                                // CraftBukkit start - Antarctic: zero-wrapper NMS-coord overload
++                                CraftEventFactory.handleBlockSpreadEvent(world, tx, ty, tz, bx, by, bz, this, 0);
+                                 // CraftBukkit end
+                             }
+                         }
+diff --git a/main/java/net/minecraft/server/BlockVine.java b/main/java/net/minecraft/server/BlockVine.java
+index 4510ea8f..2c26092d 100644
+--- a/main/java/net/minecraft/server/BlockVine.java
++++ b/main/java/net/minecraft/server/BlockVine.java
+@@ -161,12 +161,11 @@ public class BlockVine extends Block {
+                     }
+ 
+                     if (((Boolean) iblockdata1.get(BlockVine.NORTH)).booleanValue() || ((Boolean) iblockdata1.get(BlockVine.EAST)).booleanValue() || ((Boolean) iblockdata1.get(BlockVine.SOUTH)).booleanValue() || ((Boolean) iblockdata1.get(BlockVine.WEST)).booleanValue()) {
+-                        // CraftBukkit start - Call BlockSpreadEvent
+-                        // world.setTypeAndData(blockposition1, iblockdata1, 2);
+-                        BlockPosition target = blockposition1;
+-                        org.bukkit.block.Block source = world.getWorld().getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+-                        org.bukkit.block.Block block = world.getWorld().getBlockAt(target.getX(), target.getY(), target.getZ());
+-                        CraftEventFactory.handleBlockSpreadEvent(block, source, this, toLegacyData(iblockdata1));
++                        // CraftBukkit start - Call BlockSpreadEvent (Antarctic: zero-wrapper NMS-coord overload)
++                        CraftEventFactory.handleBlockSpreadEvent(
++                                world, blockposition1.getX(), blockposition1.getY(), blockposition1.getZ(),
++                                blockposition.getX(), blockposition.getY(), blockposition.getZ(),
++                                this, toLegacyData(iblockdata1));
+                         // CraftBukkit end
+                     }
+ 
+@@ -189,24 +188,27 @@ public class BlockVine extends Block {
+                                 BlockPosition blockposition3 = blockposition2.shift(enumdirection2);
+                                 BlockPosition blockposition4 = blockposition2.shift(enumdirection3);
+ 
+-                                // CraftBukkit start - Call BlockSpreadEvent
+-                                org.bukkit.block.Block source = world.getWorld().getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+-                                org.bukkit.block.Block bukkitBlock = world.getWorld().getBlockAt(blockposition2.getX(), blockposition2.getY(), blockposition2.getZ());
+-
++                                // CraftBukkit start - Call BlockSpreadEvent (Antarctic: zero-wrapper NMS-coord overload)
+                                 if (flag2 && this.a(world, blockposition3.shift(enumdirection2), enumdirection2)) {
+-                                    // world.setTypeAndData(blockposition2, this.getBlockData().set(getDirection(enumdirection2), Boolean.valueOf(true)), 2);
+-                                    CraftEventFactory.handleBlockSpreadEvent(bukkitBlock, source, this, toLegacyData(this.getBlockData().set(getDirection(enumdirection2), Boolean.valueOf(true))));
++                                    CraftEventFactory.handleBlockSpreadEvent(
++                                            world, blockposition2.getX(), blockposition2.getY(), blockposition2.getZ(),
++                                            blockposition.getX(), blockposition.getY(), blockposition.getZ(),
++                                            this, toLegacyData(this.getBlockData().set(getDirection(enumdirection2), Boolean.valueOf(true))));
+                                 } else if (flag3 && this.a(world, blockposition4.shift(enumdirection3), enumdirection3)) {
+-                                    // world.setTypeAndData(blockposition2, this.getBlockData().set(getDirection(enumdirection3), Boolean.valueOf(true)), 2);
+-                                    CraftEventFactory.handleBlockSpreadEvent(bukkitBlock, source, this, toLegacyData(this.getBlockData().set(getDirection(enumdirection3), Boolean.valueOf(true))));
++                                    CraftEventFactory.handleBlockSpreadEvent(
++                                            world, blockposition2.getX(), blockposition2.getY(), blockposition2.getZ(),
++                                            blockposition.getX(), blockposition.getY(), blockposition.getZ(),
++                                            this, toLegacyData(this.getBlockData().set(getDirection(enumdirection3), Boolean.valueOf(true))));
+                                 } else if (flag2 && world.isEmpty(blockposition3) && this.a(world, blockposition3, enumdirection)) {
+-                                    // world.setTypeAndData(blockposition3, this.getBlockData().set(getDirection(enumdirection.opposite()), Boolean.valueOf(true)), 2);
+-                                    bukkitBlock = world.getWorld().getBlockAt(blockposition3.getX(), blockposition3.getY(), blockposition3.getZ());
+-                                    CraftEventFactory.handleBlockSpreadEvent(bukkitBlock, source, this, toLegacyData(this.getBlockData().set(getDirection(enumdirection.opposite()), Boolean.valueOf(true))));
++                                    CraftEventFactory.handleBlockSpreadEvent(
++                                            world, blockposition3.getX(), blockposition3.getY(), blockposition3.getZ(),
++                                            blockposition.getX(), blockposition.getY(), blockposition.getZ(),
++                                            this, toLegacyData(this.getBlockData().set(getDirection(enumdirection.opposite()), Boolean.valueOf(true))));
+                                 } else if (flag3 && world.isEmpty(blockposition4) && this.a(world, blockposition4, enumdirection)) {
+-                                    // world.setTypeAndData(blockposition4, this.getBlockData().set(getDirection(enumdirection.opposite()), Boolean.valueOf(true)), 2);
+-                                    bukkitBlock = world.getWorld().getBlockAt(blockposition4.getX(), blockposition4.getY(), blockposition4.getZ());
+-                                    CraftEventFactory.handleBlockSpreadEvent(bukkitBlock, source, this, toLegacyData(this.getBlockData().set(getDirection(enumdirection.opposite()), Boolean.valueOf(true))));
++                                    CraftEventFactory.handleBlockSpreadEvent(
++                                            world, blockposition4.getX(), blockposition4.getY(), blockposition4.getZ(),
++                                            blockposition.getX(), blockposition.getY(), blockposition.getZ(),
++                                            this, toLegacyData(this.getBlockData().set(getDirection(enumdirection.opposite()), Boolean.valueOf(true))));
+                                 }
+                                 // CraftBukkit end
+                             } else if (iblockdata2.d(world, blockposition2, enumdirection) == EnumBlockFaceShape.SOLID) {
+@@ -235,11 +237,11 @@ public class BlockVine extends Block {
+                                 }
+ 
+                                 if (((Boolean) iblockdata3.get(BlockVine.NORTH)).booleanValue() || ((Boolean) iblockdata3.get(BlockVine.EAST)).booleanValue() || ((Boolean) iblockdata3.get(BlockVine.SOUTH)).booleanValue() || ((Boolean) iblockdata3.get(BlockVine.WEST)).booleanValue()) {
+-                                    // CraftBukkit start - Call BlockSpreadEvent
+-                                    // world.setTypeAndData(blockposition2, iblockdata3, 2);
+-                                    org.bukkit.block.Block source = world.getWorld().getBlockAt(blockposition.getX(), blockposition.getY(), blockposition.getZ());
+-                                    org.bukkit.block.Block bukkitBlock = world.getWorld().getBlockAt(blockposition2.getX(), blockposition2.getY(), blockposition2.getZ());
+-                                    CraftEventFactory.handleBlockSpreadEvent(bukkitBlock, source, this, toLegacyData(iblockdata3));
++                                    // CraftBukkit start - Call BlockSpreadEvent (Antarctic: zero-wrapper NMS-coord overload)
++                                    CraftEventFactory.handleBlockSpreadEvent(
++                                            world, blockposition2.getX(), blockposition2.getY(), blockposition2.getZ(),
++                                            blockposition.getX(), blockposition.getY(), blockposition.getZ(),
++                                            this, toLegacyData(iblockdata3));
+                                     // CraftBukkit end
+                                 }
+                             } else if (block == this) {
+diff --git a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
+index 788d3f6d..5daa6a05 100644
+--- a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
++++ b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
+@@ -372,6 +372,11 @@ public class CraftEventFactory {
+     }
+ 
+     public static boolean handleBlockSpreadEvent(Block block, Block source, net.minecraft.server.Block type, int data) {
++        if (BlockSpreadEvent.getHandlerList().getRegisteredListeners().length == 0 && !(type instanceof net.minecraft.server.BlockTileEntity)) { // Antarctic - zero-listener fast path
++            ((CraftWorld) block.getWorld()).getHandle().setTypeAndData(
++                    new BlockPosition(block.getX(), block.getY(), block.getZ()), type.fromLegacyData(data), 3);
++            return true;
++        }
+         BlockState state = block.getState();
+         state.setTypeId(net.minecraft.server.Block.getId(type));
+         state.setRawData((byte) data);
+@@ -385,6 +390,33 @@ public class CraftEventFactory {
+         return !event.isCancelled();
+     }
+ 
++    // Antarctic start - zero-wrapper NMS-coord overloads for BlockSpreadEvent and BlockFadeEvent
++    public static boolean handleBlockSpreadEvent(World world, int tx, int ty, int tz, int sx, int sy, int sz, net.minecraft.server.Block type, int data) {
++        if (BlockSpreadEvent.getHandlerList().getRegisteredListeners().length == 0 && !(type instanceof net.minecraft.server.BlockTileEntity)) {
++            world.setTypeAndData(new BlockPosition(tx, ty, tz), type.fromLegacyData(data), 3);
++            return true;
++        }
++        org.bukkit.World bworld = world.getWorld();
++        return handleBlockSpreadEvent(bworld.getBlockAt(tx, ty, tz), bworld.getBlockAt(sx, sy, sz), type, data);
++    }
++
++    public static boolean handleBlockFadeEvent(World world, BlockPosition pos, net.minecraft.server.Block type, IBlockData newData) {
++        if (BlockFadeEvent.getHandlerList().getRegisteredListeners().length == 0 && !(type instanceof net.minecraft.server.BlockTileEntity)) {
++            world.setTypeAndData(pos, newData, 3);
++            return true;
++        }
++        org.bukkit.World bworld = world.getWorld();
++        BlockState blockState = bworld.getBlockAt(pos.getX(), pos.getY(), pos.getZ()).getState();
++        blockState.setType(CraftMagicNumbers.getMaterial(type));
++        BlockFadeEvent event = new BlockFadeEvent(blockState.getBlock(), blockState);
++        Bukkit.getPluginManager().callEvent(event);
++        if (!event.isCancelled()) {
++            blockState.update(true);
++        }
++        return !event.isCancelled();
++    }
++    // Antarctic end
++
+     public static EntityDeathEvent callEntityDeathEvent(EntityLiving victim) {
+         return callEntityDeathEvent(victim, new ArrayList<org.bukkit.inventory.ItemStack>(0));
+     }
+@@ -708,6 +740,10 @@ public class CraftEventFactory {
+     // Paper end
+ 
+     public static boolean handleBlockGrowEvent(World world, int x, int y, int z, net.minecraft.server.Block type, int data) {
++        if (BlockGrowEvent.getHandlerList().getRegisteredListeners().length == 0 && !(type instanceof net.minecraft.server.BlockTileEntity)) { // Antarctic - zero-listener fast path
++            world.setTypeAndData(new BlockPosition(x, y, z), type.fromLegacyData(data), 3);
++            return true;
++        }
+         Block block = world.getWorld().getBlockAt(x, y, z);
+         CraftBlockState state = (CraftBlockState) block.getState();
+         state.setTypeId(net.minecraft.server.Block.getId(type));
+diff --git a/test/java/net/minecraft/server/BlockGrowthEventFastPathPerfTest.java b/test/java/net/minecraft/server/BlockGrowthEventFastPathPerfTest.java
+new file mode 100644
+index 00000000..5ad70d56
+--- /dev/null
++++ b/test/java/net/minecraft/server/BlockGrowthEventFastPathPerfTest.java
+@@ -0,0 +1,327 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.PaperWorldConfig;
++import com.destroystokyo.paper.antixray.ChunkPacketBlockController;
++import com.sun.management.ThreadMXBean;
++import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
++import org.bukkit.Bukkit;
++import org.bukkit.craftbukkit.CraftServer;
++import org.bukkit.craftbukkit.CraftWorld;
++import org.bukkit.craftbukkit.event.CraftEventFactory;
++import org.bukkit.event.EventPriority;
++import org.bukkit.event.Listener;
++import org.bukkit.event.block.BlockFadeEvent;
++import org.bukkit.event.block.BlockGrowEvent;
++import org.bukkit.event.block.BlockSpreadEvent;
++import org.bukkit.plugin.Plugin;
++import org.bukkit.plugin.PluginBase;
++import org.bukkit.plugin.RegisteredListener;
++import org.bukkit.plugin.SimplePluginManager;
++import org.junit.After;
++import org.junit.AfterClass;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import org.spigotmc.SpigotWorldConfig;
++import sun.misc.Unsafe;
++
++import java.lang.management.ManagementFactory;
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Random;
++import java.util.logging.Logger;
++
++import static org.junit.Assert.*;
++
++public class BlockGrowthEventFastPathPerfTest {
++
++    private static Unsafe UNSAFE;
++    private static boolean prevAsyncCatcher;
++    private static org.bukkit.Server prevBukkitServer;
++    private static boolean overrodeBukkitServer;
++
++    @BeforeClass
++    public static void init() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        UNSAFE = (Unsafe) f.get(null);
++        prevAsyncCatcher = org.spigotmc.AsyncCatcher.enabled;
++        org.spigotmc.AsyncCatcher.enabled = false;
++        ensureBukkitServer();
++    }
++
++    @AfterClass
++    public static void restoreBukkitServer() throws Exception {
++        org.spigotmc.AsyncCatcher.enabled = prevAsyncCatcher;
++        if (overrodeBukkitServer) {
++            Field sField = Bukkit.class.getDeclaredField("server");
++            sField.setAccessible(true);
++            sField.set(null, prevBukkitServer);
++            overrodeBukkitServer = false;
++        }
++    }
++
++    @After
++    public void cleanupListeners() {
++        BlockGrowEvent.getHandlerList().unregisterAll();
++        BlockSpreadEvent.getHandlerList().unregisterAll();
++        BlockFadeEvent.getHandlerList().unregisterAll();
++    }
++
++    private static void ensureBukkitServer() throws Exception {
++        if (Bukkit.getServer() instanceof CraftServer) {
++            return;
++        }
++        prevBukkitServer = Bukkit.getServer();
++        overrodeBukkitServer = true;
++        CraftServer server = (CraftServer) UNSAFE.allocateInstance(CraftServer.class);
++        Field loggerField = CraftServer.class.getDeclaredField("logger");
++        loggerField.setAccessible(true);
++        loggerField.set(server, Logger.getLogger("BlockGrowthEventFastPathPerfTest"));
++
++        SimplePluginManager pm = (SimplePluginManager) UNSAFE.allocateInstance(SimplePluginManager.class);
++        Field pmField = CraftServer.class.getDeclaredField("pluginManager");
++        pmField.setAccessible(true);
++        pmField.set(server, pm);
++
++        Field sField = Bukkit.class.getDeclaredField("server");
++        sField.setAccessible(true);
++        sField.set(null, server);
++    }
++
++    private static final class DummyPlugin extends PluginBase {
++        @Override public org.bukkit.plugin.PluginDescriptionFile getDescription() { return null; }
++        @Override public java.io.File getDataFolder() { return null; }
++        @Override public org.bukkit.configuration.file.FileConfiguration getConfig() { return null; }
++        @Override public java.io.InputStream getResource(String filename) { return null; }
++        @Override public void saveConfig() {}
++        @Override public void saveDefaultConfig() {}
++        @Override public void saveResource(String resourcePath, boolean replace) {}
++        @Override public void reloadConfig() {}
++        @Override public org.bukkit.plugin.PluginLoader getPluginLoader() { return null; }
++        @Override public org.bukkit.Server getServer() { return Bukkit.getServer(); }
++        @Override public boolean isEnabled() { return true; }
++        @Override public void onDisable() {}
++        @Override public void onLoad() {}
++        @Override public void onEnable() {}
++        @Override public boolean isNaggable() { return false; }
++        @Override public void setNaggable(boolean canNag) {}
++        @Override public org.bukkit.generator.ChunkGenerator getDefaultWorldGenerator(String worldName, String id) { return null; }
++        @Override public Logger getLogger() { return Logger.getLogger("DummyPlugin"); }
++        @Override public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command, String label, String[] args) { return false; }
++        @Override public List<String> onTabComplete(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command, String alias, String[] args) { return null; }
++    }
++
++    private static final class TestChunkProviderServer extends ChunkProviderServer {
++        final Long2ObjectOpenHashMap<Chunk> map = new Long2ObjectOpenHashMap<>();
++
++        TestChunkProviderServer() {
++            super(null, null, null);
++        }
++
++        @Override
++        public Chunk getChunkIfLoaded(int x, int z) {
++            return map.get(ChunkCoordIntPair.a(x, z));
++        }
++
++        @Override
++        public Chunk getChunkAt(int x, int z) {
++            return map.get(ChunkCoordIntPair.a(x, z));
++        }
++    }
++
++    private static final class TestWorld extends WorldServer {
++        TestChunkProviderServer cps;
++
++        TestWorld() {
++            super(null, null, null, 0, null, null, null);
++        }
++
++        @Override
++        protected IChunkProvider n() {
++            return cps;
++        }
++
++        @Override
++        public Chunk getChunkIfLoaded(int x, int z) {
++            return cps.getChunkIfLoaded(x, z);
++        }
++
++        @Override
++        public Chunk getChunkAt(int x, int z) {
++            return cps.getChunkAt(x, z);
++        }
++
++        @Override
++        protected boolean isChunkLoaded(int x, int z, boolean flag) {
++            return cps.getChunkIfLoaded(x, z) != null;
++        }
++    }
++
++    private static TestWorld newTestWorld() throws Exception {
++        TestWorld world = (TestWorld) UNSAFE.allocateInstance(TestWorld.class);
++        TestChunkProviderServer cps = (TestChunkProviderServer) UNSAFE.allocateInstance(TestChunkProviderServer.class);
++        Field mapField = TestChunkProviderServer.class.getDeclaredField("map");
++        mapField.setAccessible(true);
++        Long2ObjectOpenHashMap<Chunk> map = new Long2ObjectOpenHashMap<>();
++        mapField.set(cps, map);
++        world.cps = cps;
++        world.chunkProvider = cps;
++
++        world.worldData = new WorldData() {};
++        world.u = new ArrayList<>();
++        world.capturedBlockStates = new ArrayList<>();
++        world.capturedTileEntities = new HashMap<>();
++        world.worldProvider = new WorldProviderNormal();
++        Field randField = World.class.getDeclaredField("random");
++        randField.setAccessible(true);
++        randField.set(world, new Random(1L));
++        Field mpField = World.class.getDeclaredField("methodProfiler");
++        mpField.setAccessible(true);
++        mpField.set(world, new MethodProfiler());
++        Field bField = World.class.getDeclaredField("b");
++        bField.setAccessible(true);
++        bField.set(world, new ArrayList<>());
++        Field plField = World.class.getDeclaredField("pendingLight");
++        plField.setAccessible(true);
++        plField.set(world, new me.stella.antarctic.collection.PendingLightRegistry(1024));
++        Field cpcField = World.class.getDeclaredField("chunkPacketBlockController");
++        cpcField.setAccessible(true);
++        cpcField.set(world, new ChunkPacketBlockController() {});
++
++        PaperWorldConfig pwc = (PaperWorldConfig) UNSAFE.allocateInstance(PaperWorldConfig.class);
++        Field pwcField = World.class.getDeclaredField("paperConfig");
++        pwcField.setAccessible(true);
++        pwcField.set(world, pwc);
++
++        SpigotWorldConfig swc = (SpigotWorldConfig) UNSAFE.allocateInstance(SpigotWorldConfig.class);
++        Field swcField = World.class.getDeclaredField("spigotConfig");
++        swcField.setAccessible(true);
++        swcField.set(world, swc);
++
++        CraftWorld craftWorld = (CraftWorld) UNSAFE.allocateInstance(CraftWorld.class);
++        Field cwWorldField = CraftWorld.class.getDeclaredField("world");
++        cwWorldField.setAccessible(true);
++        cwWorldField.set(craftWorld, world);
++        Field wField = World.class.getDeclaredField("world");
++        wField.setAccessible(true);
++        wField.set(world, craftWorld);
++
++        Chunk chunk = (Chunk) UNSAFE.allocateInstance(Chunk.class);
++        Field secField = Chunk.class.getDeclaredField("sections");
++        secField.setAccessible(true);
++        ChunkSection[] sections = new ChunkSection[16];
++        for (int i = 0; i < 16; i++) sections[i] = Chunk.a;
++        sections[4] = new ChunkSection(64, true);
++        secField.set(chunk, sections);
++        Field cWorldField = Chunk.class.getDeclaredField("world");
++        cWorldField.setAccessible(true);
++        cWorldField.set(chunk, world);
++        Field heightField = Chunk.class.getDeclaredField("heightMap");
++        heightField.setAccessible(true);
++        heightField.set(chunk, new int[256]);
++        Field hField = Chunk.class.getDeclaredField("h");
++        hField.setAccessible(true);
++        hField.set(chunk, new int[256]);
++        Field tileField = Chunk.class.getDeclaredField("tileEntities");
++        tileField.setAccessible(true);
++        tileField.set(chunk, new HashMap<>());
++        Field litField = Chunk.class.getDeclaredField("lit");
++        litField.setAccessible(true);
++        litField.setBoolean(chunk, true);
++        chunk.bukkitChunk = new org.bukkit.craftbukkit.CraftChunk(chunk);
++        map.put(ChunkCoordIntPair.a(0, 0), chunk);
++
++        return world;
++    }
++
++    @Test
++    public void testZeroListenerAndListenerCancellationParity() throws Exception {
++        TestWorld world = newTestWorld();
++        cleanupListeners();
++
++        // 1. Zero listeners -> updates apply immediately
++        assertTrue(CraftEventFactory.handleBlockGrowEvent(world, 4, 65, 4, Blocks.CACTUS, 0));
++        assertEquals(Blocks.CACTUS, world.getType(4, 65, 4).getBlock());
++
++        assertTrue(CraftEventFactory.handleBlockSpreadEvent(world, 5, 65, 5, 4, 65, 4, Blocks.BROWN_MUSHROOM, 0));
++        assertEquals(Blocks.BROWN_MUSHROOM, world.getType(5, 65, 5).getBlock());
++
++        BlockPosition fadePos = new BlockPosition(6, 64, 6);
++        world.setTypeAndData(fadePos, Blocks.MYCELIUM.getBlockData(), 2);
++        assertTrue(CraftEventFactory.handleBlockFadeEvent(world, fadePos, Blocks.DIRT, Blocks.DIRT.getBlockData()));
++        assertEquals(Blocks.DIRT, world.getType(fadePos).getBlock());
++
++        // 2. Registered cancelling listeners -> updates blocked
++        Plugin plugin = new DummyPlugin();
++        BlockGrowEvent.getHandlerList().register(new RegisteredListener(
++                new Listener() {}, (l, e) -> ((BlockGrowEvent) e).setCancelled(true), EventPriority.NORMAL, plugin, false));
++        BlockSpreadEvent.getHandlerList().register(new RegisteredListener(
++                new Listener() {}, (l, e) -> ((BlockSpreadEvent) e).setCancelled(true), EventPriority.NORMAL, plugin, false));
++        BlockFadeEvent.getHandlerList().register(new RegisteredListener(
++                new Listener() {}, (l, e) -> ((BlockFadeEvent) e).setCancelled(true), EventPriority.NORMAL, plugin, false));
++
++        assertFalse(CraftEventFactory.handleBlockGrowEvent(world, 7, 65, 7, Blocks.CACTUS, 0));
++        assertEquals(Blocks.AIR, world.getType(7, 65, 7).getBlock());
++
++        assertFalse(CraftEventFactory.handleBlockSpreadEvent(world, 8, 65, 8, 4, 65, 4, Blocks.RED_MUSHROOM, 0));
++        assertEquals(Blocks.AIR, world.getType(8, 65, 8).getBlock());
++
++        world.setTypeAndData(fadePos, Blocks.MYCELIUM.getBlockData(), 2);
++        assertFalse(CraftEventFactory.handleBlockFadeEvent(world, fadePos, Blocks.DIRT, Blocks.DIRT.getBlockData()));
++        assertEquals(Blocks.MYCELIUM, world.getType(fadePos).getBlock());
++    }
++
++    @Test
++    public void benchmarkZeroListenerVsEventWrapper() throws Exception {
++        TestWorld world = newTestWorld();
++        ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
++        long tid = Thread.currentThread().getId();
++        int iterations = 25_000;
++
++        // Baseline: dummy non-cancelling listener forces CraftBlock/CraftBlockState/Event wrapper path
++        Plugin plugin = new DummyPlugin();
++        BlockSpreadEvent.getHandlerList().register(new RegisteredListener(
++                new Listener() {}, (l, e) -> {}, EventPriority.NORMAL, plugin, false));
++
++        for (int i = 0; i < 2000; i++) {
++            CraftEventFactory.handleBlockSpreadEvent(world, 5, 65, 5, 4, 65, 4,
++                    (i & 1) == 0 ? Blocks.BROWN_MUSHROOM : Blocks.RED_MUSHROOM, 0);
++        }
++
++        long a0 = bean.getThreadAllocatedBytes(tid);
++        long t0 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            CraftEventFactory.handleBlockSpreadEvent(world, 5, 65, 5, 4, 65, 4,
++                    (i & 1) == 0 ? Blocks.BROWN_MUSHROOM : Blocks.RED_MUSHROOM, 0);
++        }
++        long listenerNs = System.nanoTime() - t0;
++        long listenerAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        // Zero-listener fast path
++        cleanupListeners();
++        for (int i = 0; i < 2000; i++) {
++            CraftEventFactory.handleBlockSpreadEvent(world, 5, 65, 5, 4, 65, 4,
++                    (i & 1) == 0 ? Blocks.BROWN_MUSHROOM : Blocks.RED_MUSHROOM, 0);
++        }
++
++        a0 = bean.getThreadAllocatedBytes(tid);
++        t0 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            CraftEventFactory.handleBlockSpreadEvent(world, 5, 65, 5, 4, 65, 4,
++                    (i & 1) == 0 ? Blocks.BROWN_MUSHROOM : Blocks.RED_MUSHROOM, 0);
++        }
++        long fastNs = System.nanoTime() - t0;
++        long fastAlloc = bean.getThreadAllocatedBytes(tid) - a0;
++
++        System.out.printf("EVENT_FASTPATH_BENCH listener=%.1f ns/op (%d B/op) fast=%.1f ns/op (%d B/op) speedup=%.2fx%n",
++                listenerNs / (double) iterations, listenerAlloc / iterations,
++                fastNs / (double) iterations, fastAlloc / iterations,
++                listenerNs / (double) Math.max(1L, fastNs));
++
++        assertTrue("Expected zero-listener fast path to be faster", fastNs < listenerNs);
++        assertTrue("Expected zero-listener fast path to allocate far fewer bytes", fastAlloc < listenerAlloc);
++    }
++}

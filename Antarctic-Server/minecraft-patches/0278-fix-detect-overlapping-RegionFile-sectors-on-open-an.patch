@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 7 Dec 2026 12:16:15 +0700
-Subject: [PATCH 278/284] fix: detect overlapping RegionFile sectors on open
+Subject: [PATCH 278/285] fix: detect overlapping RegionFile sectors on open
  and guard invalid NBT tags
 
 

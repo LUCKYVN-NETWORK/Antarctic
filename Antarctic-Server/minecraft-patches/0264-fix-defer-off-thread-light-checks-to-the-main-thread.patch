@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 6 Dec 2026 22:25:41 +0700
-Subject: [PATCH 264/284] fix: defer off-thread light checks to the main thread
+Subject: [PATCH 264/285] fix: defer off-thread light checks to the main thread
 
 World.c(EnumSkyBlock, BlockPosition) runs its BFS through the shared J
 queue and feeds the deferred and hot light registries, all main-thread
