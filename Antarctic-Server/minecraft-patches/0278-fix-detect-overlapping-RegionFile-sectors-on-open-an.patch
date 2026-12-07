@@ -1,0 +1,242 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 12:16:15 +0700
+Subject: [PATCH 278/278] fix: detect overlapping RegionFile sectors on open
+ and guard invalid NBT tags
+
+
+diff --git a/main/java/net/minecraft/server/NBTCompressedStreamTools.java b/main/java/net/minecraft/server/NBTCompressedStreamTools.java
+index 63d6d7e0..40e14da9 100644
+--- a/main/java/net/minecraft/server/NBTCompressedStreamTools.java
++++ b/main/java/net/minecraft/server/NBTCompressedStreamTools.java
+@@ -83,6 +83,9 @@ public class NBTCompressedStreamTools {
+         } else {
+             datainput.readUTF();
+             NBTBase nbtbase = NBTBase.createTag(b0);
++            if (nbtbase == null) {
++                throw new IOException("Invalid NBT tag type: " + b0);
++            }
+ 
+             try {
+                 nbtbase.load(datainput, i, nbtreadlimiter);
+diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
+index d7801678..fc15fb1a 100644
+--- a/main/java/net/minecraft/server/RegionFile.java
++++ b/main/java/net/minecraft/server/RegionFile.java
+@@ -214,12 +214,18 @@ public class RegionFile {
+                     }
+                 }
+                 if (k > 0 && sectorStart > 1 && length > 0 && sectorStart + length <= this.sectorCount) { // Paper >= 1 as 0/1 are the headers, and negative isnt valid
+-                    this.markSectorsUsed(sectorStart, length);
++                    int firstOccupied = this.sectorFreeBits.nextClearBit(sectorStart);
++                    if (firstOccupied < sectorStart + length) {
++                        LOGGER.warn("Overlapping chunk sectors: ({}, {}) Offset: {} Length: {} collides at sector {} in {}", j & 31, j >> 5, sectorStart, length, firstOccupied, file);
++                        deleteChunkEntry(j, false);
++                    } else {
++                        this.markSectorsUsed(sectorStart, length);
++                    }
+                 }
+                 // Spigot start
+                 else if (k != 0) { // Paper
+                     LOGGER.warn("Invalid chunk: ({}, {}) Offset: {} Length: {} runs off end file. {}", j % 32, (int) (j / 32), k >> 8, length, file);
+-                    deleteChunk(j); // Paper
++                    deleteChunkEntry(j, false); // Paper
+                 }
+                 // Spigot end
+             }
+@@ -469,6 +475,10 @@ public class RegionFile {
+ 
+     // Paper start
+     public synchronized void deleteChunk(int j1) {
++        this.deleteChunkEntry(j1, true);
++    }
++
++    private synchronized void deleteChunkEntry(int j1, boolean freeSectors) {
+         backup();
+         int k = offsets[j1];
+         int x = j1 & 31;
+@@ -486,7 +496,7 @@ public class RegionFile {
+             file.writeInt(0);
+             timestamps[j1] = 0;
+             offsets[j1] = 0;
+-            if (offset >= 2 && len > 0 && len < 255) {
++            if (freeSectors && offset >= 2 && len > 0 && len < 255) {
+                 markSectorsFree(offset, len);
+             }
+             logger.error("Deleted corrupt chunk (" + debug + ") " + getFile().getAbsolutePath());
+diff --git a/test/java/net/minecraft/server/RegionHeaderAndNbtIntegrityTest.java b/test/java/net/minecraft/server/RegionHeaderAndNbtIntegrityTest.java
+new file mode 100644
+index 00000000..5e72cbe2
+--- /dev/null
++++ b/test/java/net/minecraft/server/RegionHeaderAndNbtIntegrityTest.java
+@@ -0,0 +1,170 @@
++package net.minecraft.server;
++
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.TemporaryFolder;
++
++import java.io.ByteArrayInputStream;
++import java.io.ByteArrayOutputStream;
++import java.io.DataInputStream;
++import java.io.DataOutputStream;
++import java.io.File;
++import java.io.IOException;
++import java.io.RandomAccessFile;
++
++import static org.junit.Assert.*;
++
++public class RegionHeaderAndNbtIntegrityTest {
++
++    @Rule
++    public TemporaryFolder temporary = new TemporaryFolder();
++
++    private static NBTTagCompound makeChunk(int x, int z, int marker) {
++        NBTTagCompound root = new NBTTagCompound();
++        NBTTagCompound level = new NBTTagCompound();
++        level.setInt("xPos", x);
++        level.setInt("zPos", z);
++        level.setInt("Marker", marker);
++        root.set("Level", level);
++        return root;
++    }
++
++    private static void writeChunk(RegionFile rf, int x, int z, int marker) throws IOException {
++        try (DataOutputStream out = rf.b(x, z)) {
++            assertNotNull(out);
++            NBTCompressedStreamTools.writeNBT(makeChunk(x, z, marker), out);
++        }
++    }
++
++    private static int readMarker(RegionFile rf, int x, int z) throws IOException {
++        try (DataInputStream in = rf.a(x, z)) {
++            assertNotNull("Chunk (" + x + "," + z + ") should be readable", in);
++            return NBTCompressedStreamTools.readNBT(in).getCompound("Level").getInt("Marker");
++        }
++    }
++
++    @Test
++    public void overlappingSectorClaimIsDetectedBackedUpAndDoesNotFreeFirstChunkSectors() throws Exception {
++        File dir = temporary.newFolder("overlap");
++        File mca = new File(dir, "r.0.0.mca");
++
++        RegionFile rf = new RegionFile(mca);
++        try {
++            writeChunk(rf, 0, 0, 100);
++            writeChunk(rf, 2, 0, 200);
++        } finally {
++            rf.c();
++        }
++
++        // Read chunk (0,0)'s header entry and clone it into chunk (1,0) to simulate overlapping sector claim
++        try (RandomAccessFile raf = new RandomAccessFile(mca, "rw")) {
++            raf.seek(0L);
++            int entry00 = raf.readInt();
++            assertNotEquals(0, entry00);
++            raf.seek(4L); // idx 1 -> (1, 0)
++            raf.writeInt(entry00);
++        }
++
++        RegionFile reopened = new RegionFile(mca);
++        try {
++            File[] backups = dir.listFiles((d, name) -> name.startsWith("r.0.0.mca.") && name.endsWith(".corrupt"));
++            assertNotNull(backups);
++            assertEquals("Corrupt backup must be created on overlap", 1, backups.length);
++
++            assertFalse("Overlapping entry (1,0) must be cleared", reopened.c(1, 0));
++            assertTrue("Original entry (0,0) must remain present", reopened.c(0, 0));
++            assertTrue("Sibling entry (2,0) must remain present", reopened.c(2, 0));
++            assertEquals(100, readMarker(reopened, 0, 0));
++            assertEquals(200, readMarker(reopened, 2, 0));
++
++            // Writing a new chunk must NOT reuse chunk (0,0)'s sector 2
++            writeChunk(reopened, 5, 5, 555);
++            assertEquals(100, readMarker(reopened, 0, 0));
++            assertEquals(555, readMarker(reopened, 5, 5));
++        } finally {
++            reopened.c();
++        }
++    }
++
++    @Test
++    public void outOfBoundsOffsetIsClearedWithoutTouchingValidSiblings() throws Exception {
++        File dir = temporary.newFolder("oob");
++        File mca = new File(dir, "r.0.0.mca");
++
++        RegionFile rf = new RegionFile(mca);
++        try {
++            writeChunk(rf, 0, 0, 123);
++        } finally {
++            rf.c();
++        }
++
++        try (RandomAccessFile raf = new RandomAccessFile(mca, "rw")) {
++            int idx44 = 4 + 4 * 32;
++            raf.seek((long) idx44 * 4L);
++            raf.writeInt((999 << 8) | 1);
++        }
++
++        RegionFile reopened = new RegionFile(mca);
++        try {
++            File[] backups = dir.listFiles((d, name) -> name.startsWith("r.0.0.mca.") && name.endsWith(".corrupt"));
++            assertNotNull(backups);
++            assertEquals(1, backups.length);
++
++            assertFalse(reopened.c(4, 4));
++            assertTrue(reopened.c(0, 0));
++            assertEquals(123, readMarker(reopened, 0, 0));
++        } finally {
++            reopened.c();
++        }
++    }
++
++    @Test
++    public void invalidNbtTagTypeThrowsCleanIOExceptionInsteadOfNpe() throws Exception {
++        ByteArrayOutputStream baos = new ByteArrayOutputStream();
++        try (DataOutputStream dos = new DataOutputStream(baos)) {
++            dos.writeByte(99); // invalid NBT tag type
++            dos.writeUTF("bad");
++        }
++
++        try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(baos.toByteArray()))) {
++            NBTCompressedStreamTools.a(dis);
++            fail("Expected IOException for invalid NBT tag type");
++        } catch (IOException expected) {
++            assertTrue(expected.getMessage().contains("Invalid NBT tag type: 99"));
++        }
++    }
++
++    @Test
++    public void fullRegionOpenIntegrityCheckBenchmark() throws Exception {
++        File mca = new File(temporary.getRoot(), "full1024.mca");
++        RegionFile rf = new RegionFile(mca);
++        try {
++            for (int z = 0; z < 32; z++) {
++                for (int x = 0; x < 32; x++) {
++                    writeChunk(rf, x, z, (z << 5) | x);
++                }
++            }
++        } finally {
++            rf.c();
++        }
++
++        final int opens = 50;
++        long t0 = System.nanoTime();
++        for (int i = 0; i < opens; i++) {
++            RegionFile opened = new RegionFile(mca);
++            opened.c();
++        }
++        long elapsedNs = System.nanoTime() - t0;
++        double totalMs = elapsedNs / 1_000_000.0;
++        System.out.printf("[RegionFile 1024-Chunk Open Integrity Check] %d opens | %.2f ms | %.3f ms/open%n",
++                opens, totalMs, totalMs / opens);
++
++        RegionFile verify = new RegionFile(mca);
++        try {
++            assertEquals(0, readMarker(verify, 0, 0));
++            assertEquals(1023, readMarker(verify, 31, 31));
++        } finally {
++            verify.c();
++        }
++    }
++}
