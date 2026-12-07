@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 17 Nov 2026 16:33:41 +0700
-Subject: [PATCH 091/270] Remove per-node allocations from World light
+Subject: [PATCH 091/280] Remove per-node allocations from World light
  propagation
 
 World.c (the sky/block light BFS) allocated a BlockPosition per dequeued node plus six more for the neighbor probes, cloned EnumDirection.values() per node, and every probe did isLoaded + chunk lookup + BlockPosition clamp. Now:
@@ -13,7 +13,7 @@ Queue encoding, the radius-17 cutoff, the overflow guard and the write order are
 Tests: LightPropagationParityTest runs a verbatim copy of the old World.c/World.a on an identical world against the new code over 6 seeds x 400 random block changes (stone, torch, glowstone, leaves, water, air; floor with pillars; sky light above the height map), a 12x12x12 paste/relight/removal cycle, world-edge positions and a 20k-position getBrightness equivalence sweep (extremes, y<0, y>255, unloaded chunks, empty sections), comparing every sky and block nibble in all 16 sections of 16 chunks. LightPropagationPerfTest (same edits on fresh identical worlds, nibbles re-verified): glowstone cube paste 43 ms -> 31 ms (1.4x, 14x less allocation), torch place/remove 37 -> 20 ms (1.9x, 13.5x), mixed random edits 305 -> 208 ms (1.5x, 13.5x). Not covered: Chunk.n() still clones EnumDirection.values(); the real-world heightMap/skylight maintenance in Chunk.a is untouched and not exercised by the stub world.
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index f4233ed..6dc6be4 100644
+index f4233ed1..6dc6be49 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -617,6 +617,16 @@ public class Chunk {
@@ -34,7 +34,7 @@ index f4233ed..6dc6be4 100644
          int j = blockposition.getX() & 15;
          int k = blockposition.getY();
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index aaa052a..7be6f61 100644
+index aaa052a3..7be6f61e 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -822,6 +822,33 @@ public abstract class World implements IBlockAccess {
@@ -216,7 +216,7 @@ index aaa052a..7be6f61 100644
                          }
 diff --git a/test/java/net/minecraft/server/LightPropagationParityTest.java b/test/java/net/minecraft/server/LightPropagationParityTest.java
 new file mode 100644
-index 0000000..0103a70
+index 00000000..0103a708
 --- /dev/null
 +++ b/test/java/net/minecraft/server/LightPropagationParityTest.java
 @@ -0,0 +1,451 @@
@@ -673,7 +673,7 @@ index 0000000..0103a70
 +}
 diff --git a/test/java/net/minecraft/server/LightPropagationPerfTest.java b/test/java/net/minecraft/server/LightPropagationPerfTest.java
 new file mode 100644
-index 0000000..763ed98
+index 00000000..763ed985
 --- /dev/null
 +++ b/test/java/net/minecraft/server/LightPropagationPerfTest.java
 @@ -0,0 +1,96 @@

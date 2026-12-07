@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 09:46:34 +0700
-Subject: [PATCH 105/270] perf: skip BlockRedstoneEvent creation when no
+Subject: [PATCH 105/280] perf: skip BlockRedstoneEvent creation when no
  listeners are registered
 
 
 diff --git a/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java b/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java
-index f794276..67065c2 100644
+index f7942766..67065c20 100644
 --- a/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java
 +++ b/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java
 @@ -879,7 +879,7 @@ public class RedstoneWireTurbo {
@@ -19,7 +19,7 @@ index f794276..67065c2 100644
              worldIn.getServer().getPluginManager().callEvent(event);
              j = event.getNewCurrent();
 diff --git a/main/java/net/minecraft/server/BlockDaylightDetector.java b/main/java/net/minecraft/server/BlockDaylightDetector.java
-index 32ffe42..c62709a 100644
+index 32ffe424..c62709a6 100644
 --- a/main/java/net/minecraft/server/BlockDaylightDetector.java
 +++ b/main/java/net/minecraft/server/BlockDaylightDetector.java
 @@ -45,7 +45,7 @@ public class BlockDaylightDetector extends BlockTileEntity {
@@ -32,7 +32,7 @@ index 32ffe42..c62709a 100644
              }
  
 diff --git a/main/java/net/minecraft/server/BlockDiodeAbstract.java b/main/java/net/minecraft/server/BlockDiodeAbstract.java
-index 8a84e3d..c91c18e 100644
+index 8a84e3d5..c91c18e7 100644
 --- a/main/java/net/minecraft/server/BlockDiodeAbstract.java
 +++ b/main/java/net/minecraft/server/BlockDiodeAbstract.java
 @@ -38,14 +38,14 @@ public abstract class BlockDiodeAbstract extends BlockFacingHorizontal {
@@ -53,7 +53,7 @@ index 8a84e3d..c91c18e 100644
                  }
                  // CraftBukkit end
 diff --git a/main/java/net/minecraft/server/BlockObserver.java b/main/java/net/minecraft/server/BlockObserver.java
-index 5836a76..ccb69af 100644
+index 5836a763..ccb69af1 100644
 --- a/main/java/net/minecraft/server/BlockObserver.java
 +++ b/main/java/net/minecraft/server/BlockObserver.java
 @@ -28,14 +28,14 @@ public class BlockObserver extends BlockDirectional {
@@ -74,7 +74,7 @@ index 5836a76..ccb69af 100644
              }
              // Paper end
 diff --git a/main/java/net/minecraft/server/BlockPoweredRail.java b/main/java/net/minecraft/server/BlockPoweredRail.java
-index ec616b8..e217521 100644
+index ec616b87..e217521f 100644
 --- a/main/java/net/minecraft/server/BlockPoweredRail.java
 +++ b/main/java/net/minecraft/server/BlockPoweredRail.java
 @@ -176,7 +176,7 @@ public class BlockPoweredRail extends BlockMinecartTrackAbstract {
@@ -87,7 +87,7 @@ index ec616b8..e217521 100644
                  return;
              }
 diff --git a/main/java/net/minecraft/server/BlockRedstoneComparator.java b/main/java/net/minecraft/server/BlockRedstoneComparator.java
-index 04d973d..0f66baa 100644
+index 04d973d9..0f66baa5 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneComparator.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneComparator.java
 @@ -166,14 +166,14 @@ public class BlockRedstoneComparator extends BlockDiodeAbstract implements ITile
@@ -108,7 +108,7 @@ index 04d973d..0f66baa 100644
                  }
                  // Paper end
 diff --git a/main/java/net/minecraft/server/BlockRedstoneLamp.java b/main/java/net/minecraft/server/BlockRedstoneLamp.java
-index 0484130..406023a 100644
+index 0484130e..406023a4 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneLamp.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneLamp.java
 @@ -21,14 +21,14 @@ public class BlockRedstoneLamp extends Block {
@@ -147,7 +147,7 @@ index 0484130..406023a 100644
                  }
                  // CraftBukkit end
 diff --git a/main/java/net/minecraft/server/BlockRedstoneTorch.java b/main/java/net/minecraft/server/BlockRedstoneTorch.java
-index 66543c1..1a7b26e 100644
+index 66543c1f..1a7b26e1 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneTorch.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneTorch.java
 @@ -102,23 +102,15 @@ public class BlockRedstoneTorch extends BlockTorch {
@@ -193,7 +193,7 @@ index 66543c1..1a7b26e 100644
              // CraftBukkit end
              world.setTypeAndData(blockposition, Blocks.REDSTONE_TORCH.getBlockData().set(BlockRedstoneTorch.FACING, iblockdata.get(BlockRedstoneTorch.FACING)), 3);
 diff --git a/main/java/net/minecraft/server/BlockRedstoneWire.java b/main/java/net/minecraft/server/BlockRedstoneWire.java
-index 87f7dbc..4d31990 100644
+index 87f7dbc7..4d319905 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneWire.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneWire.java
 @@ -302,7 +302,7 @@ public class BlockRedstoneWire extends Block {
@@ -206,7 +206,7 @@ index 87f7dbc..4d31990 100644
              world.getServer().getPluginManager().callEvent(event);
  
 diff --git a/main/java/net/minecraft/server/TileEntityChest.java b/main/java/net/minecraft/server/TileEntityChest.java
-index 52568db..73e52f8 100644
+index 52568db6..73e52f8f 100644
 --- a/main/java/net/minecraft/server/TileEntityChest.java
 +++ b/main/java/net/minecraft/server/TileEntityChest.java
 @@ -318,7 +318,7 @@ public class TileEntityChest extends TileEntityLootable { // Paper - Remove ITic
@@ -228,7 +228,7 @@ index 52568db..73e52f8 100644
                  this.world.applyPhysics(this.position.down(), this.getBlock(), false);
              }
 diff --git a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
-index 835f143..cc00742 100644
+index 835f143e..cc007421 100644
 --- a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 +++ b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 @@ -893,6 +893,17 @@ public class CraftEventFactory {
@@ -251,7 +251,7 @@ index 835f143..cc00742 100644
          world.getServer().getPluginManager().callEvent(event);
 diff --git a/test/java/net/minecraft/server/RedstoneEventShortCircuitTest.java b/test/java/net/minecraft/server/RedstoneEventShortCircuitTest.java
 new file mode 100644
-index 0000000..7621b66
+index 00000000..7621b666
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RedstoneEventShortCircuitTest.java
 @@ -0,0 +1,178 @@

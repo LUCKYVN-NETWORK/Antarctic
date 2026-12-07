@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 6 Dec 2026 22:33:12 +0700
-Subject: [PATCH 265/270] fix: keep off-thread block changes out of main-thread
+Subject: [PATCH 265/280] fix: keep off-thread block changes out of main-thread
  light queues
 
 Chunk.tryDeferHotLightInChunk records hot-region light work in the
@@ -16,7 +16,7 @@ the main thread already, and the result matches the vanilla light path.
 Main-thread edits keep hot deferral and the lighting queue.
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 229465f..8139069 100644
+index 229465f5..81390692 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -681,6 +681,9 @@ public class Chunk {
@@ -40,7 +40,7 @@ index 229465f..8139069 100644
              runnable.run();
 diff --git a/test/java/net/minecraft/server/AsyncChunkLightBookkeepingTest.java b/test/java/net/minecraft/server/AsyncChunkLightBookkeepingTest.java
 new file mode 100644
-index 0000000..67b3d1e
+index 00000000..67b3d1e8
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AsyncChunkLightBookkeepingTest.java
 @@ -0,0 +1,189 @@

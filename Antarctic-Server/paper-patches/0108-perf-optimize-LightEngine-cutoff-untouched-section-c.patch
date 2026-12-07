@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 10:08:39 +0700
-Subject: [PATCH 108/270] perf: optimize LightEngine cutoff, untouched-section
+Subject: [PATCH 108/280] perf: optimize LightEngine cutoff, untouched-section
  collect and LightChecker pruning
 
 
 diff --git a/main/java/me/stella/antarctic/light/LightChecker.java b/main/java/me/stella/antarctic/light/LightChecker.java
-index 4f7bfea..0a87800 100644
+index 4f7bfeae..0a87800b 100644
 --- a/main/java/me/stella/antarctic/light/LightChecker.java
 +++ b/main/java/me/stella/antarctic/light/LightChecker.java
 @@ -75,6 +75,37 @@ public final class LightChecker {
@@ -106,7 +106,7 @@ index 4f7bfea..0a87800 100644
       * The light the rule says this cell should have given its neighbours' stored light, or -1 when it cannot be decided
       * because a horizontal neighbour column is absent from the region (and the answer is not fixed by the cell itself).
 diff --git a/main/java/me/stella/antarctic/light/LightEngine.java b/main/java/me/stella/antarctic/light/LightEngine.java
-index 4068933..a25c09d 100644
+index 4068933a..a25c09dc 100644
 --- a/main/java/me/stella/antarctic/light/LightEngine.java
 +++ b/main/java/me/stella/antarctic/light/LightEngine.java
 @@ -4,13 +4,14 @@ import java.util.Arrays;
@@ -303,7 +303,7 @@ index 4068933..a25c09d 100644
  
                      byte[] nibbles = new byte[LightRules.NIBBLE_BYTES];
 diff --git a/test/java/me/stella/antarctic/light/LightCheckerTest.java b/test/java/me/stella/antarctic/light/LightCheckerTest.java
-index 19d888b..9cc39d1 100644
+index 19d888b1..9cc39d1e 100644
 --- a/test/java/me/stella/antarctic/light/LightCheckerTest.java
 +++ b/test/java/me/stella/antarctic/light/LightCheckerTest.java
 @@ -115,6 +115,53 @@ public class LightCheckerTest {
@@ -361,7 +361,7 @@ index 19d888b..9cc39d1 100644
      public void cellsNextToAnAbsentColumnAreSkippedNotReported() {
          LightScene scene = new LightScene(0, 0, 3, 3, false).onlyTarget(1, 1);
 diff --git a/test/java/me/stella/antarctic/light/LightEnginePerfTest.java b/test/java/me/stella/antarctic/light/LightEnginePerfTest.java
-index 6691942..54801f1 100644
+index 6691942c..54801f14 100644
 --- a/test/java/me/stella/antarctic/light/LightEnginePerfTest.java
 +++ b/test/java/me/stella/antarctic/light/LightEnginePerfTest.java
 @@ -83,8 +83,28 @@ public class LightEnginePerfTest {

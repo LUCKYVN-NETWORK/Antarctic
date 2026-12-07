@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 16:25:12 +0700
-Subject: [PATCH 178/270] perf: optimize hoppers, chests, droppers, furnaces,
+Subject: [PATCH 178/280] perf: optimize hoppers, chests, droppers, furnaces,
  beacons and comparators
 
 
 diff --git a/main/java/net/minecraft/server/BlockChest.java b/main/java/net/minecraft/server/BlockChest.java
-index ab2a332..e4fb488 100644
+index ab2a3329..e4fb488c 100644
 --- a/main/java/net/minecraft/server/BlockChest.java
 +++ b/main/java/net/minecraft/server/BlockChest.java
 @@ -343,20 +343,26 @@ public class BlockChest extends BlockTileEntity {
@@ -61,7 +61,7 @@ index ab2a332..e4fb488 100644
  
      private boolean j(World world, BlockPosition blockposition) {
 diff --git a/main/java/net/minecraft/server/BlockDropper.java b/main/java/net/minecraft/server/BlockDropper.java
-index 3a7bc07..6e355ad 100644
+index 3a7bc077..6e355ad3 100644
 --- a/main/java/net/minecraft/server/BlockDropper.java
 +++ b/main/java/net/minecraft/server/BlockDropper.java
 @@ -33,12 +33,21 @@ public class BlockDropper extends BlockDispenser {
@@ -89,7 +89,7 @@ index 3a7bc07..6e355ad 100644
                          // CraftBukkit start - Fire event when pushing items into other inventories
                          CraftItemStack oitemstack = CraftItemStack.asCraftMirror(itemstack.cloneItemStack().cloneAndSubtract(1));
 diff --git a/main/java/net/minecraft/server/RecipesFurnace.java b/main/java/net/minecraft/server/RecipesFurnace.java
-index 160fc8a..bd9841c 100644
+index 160fc8a8..bd9841c5 100644
 --- a/main/java/net/minecraft/server/RecipesFurnace.java
 +++ b/main/java/net/minecraft/server/RecipesFurnace.java
 @@ -1,17 +1,263 @@
@@ -496,7 +496,7 @@ index 160fc8a..bd9841c 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/TileEntityBeacon.java b/main/java/net/minecraft/server/TileEntityBeacon.java
-index a57b171..a3a4dab 100644
+index a57b1717..a3a4dabb 100644
 --- a/main/java/net/minecraft/server/TileEntityBeacon.java
 +++ b/main/java/net/minecraft/server/TileEntityBeacon.java
 @@ -116,10 +116,26 @@ public class TileEntityBeacon extends TileEntityContainer implements ITickable,
@@ -568,7 +568,7 @@ index a57b171..a3a4dab 100644
                          if (block != Blocks.EMERALD_BLOCK && block != Blocks.GOLD_BLOCK && block != Blocks.DIAMOND_BLOCK && block != Blocks.IRON_BLOCK) {
                              flag1 = false;
 diff --git a/main/java/net/minecraft/server/TileEntityHopper.java b/main/java/net/minecraft/server/TileEntityHopper.java
-index 0368ae2..0750653 100644
+index 0368ae21..07506535 100644
 --- a/main/java/net/minecraft/server/TileEntityHopper.java
 +++ b/main/java/net/minecraft/server/TileEntityHopper.java
 @@ -616,9 +616,14 @@ public class TileEntityHopper extends TileEntityLootable implements IHopper, ITi
@@ -588,7 +588,7 @@ index 0368ae2..0750653 100644
                  iinventory1.setItem(i, itemstack);
                  IGNORE_TILE_UPDATES = false; // Paper
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 7185583..ab59f2b 100644
+index 71855831..ab59f2b0 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1102,10 +1102,11 @@ public abstract class World implements IBlockAccess {
@@ -683,7 +683,7 @@ index 7185583..ab59f2b 100644
      public DifficultyDamageScaler D(BlockPosition blockposition) {
 diff --git a/test/java/net/minecraft/server/TileEntityAndRecipePerfTest.java b/test/java/net/minecraft/server/TileEntityAndRecipePerfTest.java
 new file mode 100644
-index 0000000..77b2052
+index 00000000..77b20525
 --- /dev/null
 +++ b/test/java/net/minecraft/server/TileEntityAndRecipePerfTest.java
 @@ -0,0 +1,415 @@

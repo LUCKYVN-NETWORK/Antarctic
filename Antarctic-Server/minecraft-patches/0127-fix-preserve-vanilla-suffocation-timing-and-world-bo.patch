@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:34:35 +0700
-Subject: [PATCH 127/270] fix: preserve vanilla suffocation timing and world
+Subject: [PATCH 127/280] fix: preserve vanilla suffocation timing and world
  border precedence
 
 
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 2f304bf..b83cc34 100644
+index 2f304bf3..b83cc34a 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -211,9 +211,14 @@ public abstract class EntityLiving extends Entity {
@@ -27,7 +27,7 @@ index 2f304bf..b83cc34 100644
                  if (d0 < 0.0D) {
 diff --git a/test/java/net/minecraft/server/SuffocationParityTest.java b/test/java/net/minecraft/server/SuffocationParityTest.java
 new file mode 100644
-index 0000000..cfe2ae7
+index 00000000..cfe2ae7a
 --- /dev/null
 +++ b/test/java/net/minecraft/server/SuffocationParityTest.java
 @@ -0,0 +1,184 @@

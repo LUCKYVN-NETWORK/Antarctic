@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 10:21:11 +0700
-Subject: [PATCH 112/270] feat: add T-bulk deferred light threshold trigger
+Subject: [PATCH 112/280] feat: add T-bulk deferred light threshold trigger
  into RelightService
 
 
 diff --git a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
-index 19e00e7..ec3e0d1 100644
+index 19e00e7e..ec3e0d11 100644
 --- a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
 +++ b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
 @@ -103,6 +103,14 @@ public final class PendingLightRegistry {
@@ -25,7 +25,7 @@ index 19e00e7..ec3e0d1 100644
      public void markReady(long chunkKey) {
          if (this.pending.containsKey(chunkKey) && !this.queued.containsKey(chunkKey)) {
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 23c17f9..23bdfb2 100644
+index 23c17f90..23bdfb2e 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -2572,7 +2572,18 @@ public abstract class World implements IBlockAccess {
@@ -50,7 +50,7 @@ index 23c17f9..23bdfb2 100644
          }
 diff --git a/test/java/net/minecraft/server/RelightBulkTriggerTest.java b/test/java/net/minecraft/server/RelightBulkTriggerTest.java
 new file mode 100644
-index 0000000..1d5b466
+index 00000000..1d5b4666
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RelightBulkTriggerTest.java
 @@ -0,0 +1,125 @@

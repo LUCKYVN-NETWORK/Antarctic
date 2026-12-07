@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 15:15:38 +0700
-Subject: [PATCH 238/270] fix: include non-world-list EntityPlayer NPCs in
+Subject: [PATCH 238/280] fix: include non-world-list EntityPlayer NPCs in
  EntityTracker chunk queries
 
 
 diff --git a/main/java/net/minecraft/server/EntityTracker.java b/main/java/net/minecraft/server/EntityTracker.java
-index 4ae10df..2d390f9 100644
+index 4ae10df0..2d390f96 100644
 --- a/main/java/net/minecraft/server/EntityTracker.java
 +++ b/main/java/net/minecraft/server/EntityTracker.java
 @@ -263,11 +263,14 @@ public class EntityTracker {
@@ -38,7 +38,7 @@ index 4ae10df..2d390f9 100644
                  if (entry != null) {
                      entry.updatePlayer(entityplayer);
 diff --git a/test/java/net/minecraft/server/EntityTrackerPerfTest.java b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
-index 58f7644..a6f4c9d 100644
+index 58f7644f..a6f4c9d8 100644
 --- a/test/java/net/minecraft/server/EntityTrackerPerfTest.java
 +++ b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
 @@ -282,4 +282,138 @@ public class EntityTrackerPerfTest {

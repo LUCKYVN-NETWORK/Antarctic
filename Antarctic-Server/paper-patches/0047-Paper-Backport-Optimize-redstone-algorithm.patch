@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Tue, 9 Feb 2021 18:15:34 -0600
-Subject: [PATCH 047/270] Paper Backport: Optimize redstone algorithm
+Subject: [PATCH 047/280] Paper Backport: Optimize redstone algorithm
 
 - Backport Dionysus server/0024-Paper-Backport-Optimize-redstone-algorithm.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
@@ -12,7 +12,7 @@ Subject: [PATCH 047/270] Paper Backport: Optimize redstone algorithm
 - Add RedstoneWireTurbo helper and use-faster-eigencraft-redstone paper world config
 
 diff --git a/main/java/com/destroystokyo/paper/PaperWorldConfig.java b/main/java/com/destroystokyo/paper/PaperWorldConfig.java
-index 897bb49..bc6f909 100644
+index 897bb49b..bc6f9092 100644
 --- a/main/java/com/destroystokyo/paper/PaperWorldConfig.java
 +++ b/main/java/com/destroystokyo/paper/PaperWorldConfig.java
 @@ -599,4 +599,14 @@ public class PaperWorldConfig {
@@ -32,7 +32,7 @@ index 897bb49..bc6f909 100644
  }
 diff --git a/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java b/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java
 new file mode 100644
-index 0000000..7ab6a8e
+index 00000000..7ab6a8e8
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java
 @@ -0,0 +1,908 @@
@@ -945,7 +945,7 @@ index 0000000..7ab6a8e
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/BlockRedstoneWire.java b/main/java/net/minecraft/server/BlockRedstoneWire.java
-index 9d90da9..3306752 100644
+index 9d90da98..33067529 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneWire.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneWire.java
 @@ -1,5 +1,6 @@
@@ -1114,7 +1114,7 @@ index 9d90da9..3306752 100644
                  this.b(world, blockposition, iblockdata, 0);
                  world.setAir(blockposition);
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 2444843..fbe16eb 100644
+index 2444843e..fbe16ebc 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -586,6 +586,7 @@ public abstract class World implements IBlockAccess {

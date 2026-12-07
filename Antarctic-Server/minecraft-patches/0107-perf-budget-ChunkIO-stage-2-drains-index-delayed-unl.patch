@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 10:06:00 +0700
-Subject: [PATCH 107/270] perf: budget ChunkIO stage-2 drains, index delayed
+Subject: [PATCH 107/280] perf: budget ChunkIO stage-2 drains, index delayed
  unloads and PlayerChunkMap lists
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index f34a10a..e5723d0 100644
+index f34a10a0..e5723d0d 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -14,6 +14,7 @@ import com.destroystokyo.paper.config.toml.modules.misc.Privacy;
@@ -28,7 +28,7 @@ index f34a10a..e5723d0 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkLoading.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkLoading.java
 new file mode 100644
-index 0000000..8ec5496
+index 00000000..8ec5496d
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkLoading.java
 @@ -0,0 +1,34 @@
@@ -67,7 +67,7 @@ index 0000000..8ec5496
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index 7a7afb6..68109eb 100644
+index 7a7afb6a..68109ebb 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -29,6 +29,7 @@ public class ChunkProviderServer implements IChunkProvider {
@@ -140,7 +140,7 @@ index 7a7afb6..68109eb 100644
  
          // Update neighbor counts
 diff --git a/main/java/net/minecraft/server/PlayerChunk.java b/main/java/net/minecraft/server/PlayerChunk.java
-index b65e617..460f0da 100644
+index b65e6177..460f0da0 100644
 --- a/main/java/net/minecraft/server/PlayerChunk.java
 +++ b/main/java/net/minecraft/server/PlayerChunk.java
 @@ -25,6 +25,11 @@ public class PlayerChunk {
@@ -165,7 +165,7 @@ index b65e617..460f0da 100644
      }
      // Paper end
 diff --git a/main/java/net/minecraft/server/PlayerChunkMap.java b/main/java/net/minecraft/server/PlayerChunkMap.java
-index 00d8586..7e17e91 100644
+index 00d85865..7e17e911 100644
 --- a/main/java/net/minecraft/server/PlayerChunkMap.java
 +++ b/main/java/net/minecraft/server/PlayerChunkMap.java
 @@ -44,9 +44,9 @@ public class PlayerChunkMap {
@@ -435,7 +435,7 @@ index 00d8586..7e17e91 100644
      private static class ChunkCoordComparator implements java.util.Comparator<ChunkCoordIntPair> {
          private int x;
 diff --git a/main/java/org/bukkit/craftbukkit/chunkio/ChunkIOExecutor.java b/main/java/org/bukkit/craftbukkit/chunkio/ChunkIOExecutor.java
-index f50d55c..eb9a5c9 100644
+index f50d55c8..eb9a5c97 100644
 --- a/main/java/org/bukkit/craftbukkit/chunkio/ChunkIOExecutor.java
 +++ b/main/java/org/bukkit/craftbukkit/chunkio/ChunkIOExecutor.java
 @@ -28,13 +28,20 @@ public class ChunkIOExecutor {
@@ -463,7 +463,7 @@ index f50d55c..eb9a5c9 100644
      // Paper start
      public static boolean hasQueuedChunkLoad(World world, int x, int z) {
 diff --git a/main/java/org/bukkit/craftbukkit/util/AsynchronousExecutor.java b/main/java/org/bukkit/craftbukkit/util/AsynchronousExecutor.java
-index cf1258c..b59ac9b 100644
+index cf1258c5..b59ac9bb 100644
 --- a/main/java/org/bukkit/craftbukkit/util/AsynchronousExecutor.java
 +++ b/main/java/org/bukkit/craftbukkit/util/AsynchronousExecutor.java
 @@ -348,6 +348,40 @@ public final class AsynchronousExecutor<P, T, C, E extends Throwable> {
@@ -509,7 +509,7 @@ index cf1258c..b59ac9b 100644
      }
 diff --git a/test/java/net/minecraft/server/ChunkLoadingScalingTest.java b/test/java/net/minecraft/server/ChunkLoadingScalingTest.java
 new file mode 100644
-index 0000000..30e68a4
+index 00000000..30e68a41
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ChunkLoadingScalingTest.java
 @@ -0,0 +1,324 @@

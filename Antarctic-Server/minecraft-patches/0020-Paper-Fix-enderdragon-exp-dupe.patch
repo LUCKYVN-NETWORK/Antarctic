@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Softik Lord <dimap9986@gmail.com>
 Date: Mon, 18 Jul 2022 12:38:45 +0500
-Subject: [PATCH 020/270] Paper-Fix-enderdragon-exp-dupe
+Subject: [PATCH 020/280] Paper-Fix-enderdragon-exp-dupe
 
 - Backport Dionysus server/0112-Paper-Fix-enderdragon-exp-dupe.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
 
 diff --git a/main/java/net/minecraft/server/EntityEnderDragon.java b/main/java/net/minecraft/server/EntityEnderDragon.java
-index c925de9..7f96930 100644
+index c925de97..7f96930b 100644
 --- a/main/java/net/minecraft/server/EntityEnderDragon.java
 +++ b/main/java/net/minecraft/server/EntityEnderDragon.java
 @@ -29,7 +29,7 @@ public class EntityEnderDragon extends EntityInsentient implements IComplex, IMo

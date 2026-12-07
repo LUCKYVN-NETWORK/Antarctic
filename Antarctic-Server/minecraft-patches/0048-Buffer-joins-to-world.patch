@@ -1,14 +1,14 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Mon, 8 Feb 2021 22:13:01 -0600
-Subject: [PATCH 048/270] Buffer joins to world
+Subject: [PATCH 048/280] Buffer joins to world
 
 - Backport Dionysus server/0021-Buffer-joins-to-world.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
 - Buffer player joins per tick via settings.max-joins-per-tick to mitigate join floods
 
 diff --git a/main/java/com/destroystokyo/paper/PaperConfig.java b/main/java/com/destroystokyo/paper/PaperConfig.java
-index d8b0a86..7ea7dd0 100644
+index d8b0a868..7ea7dd0c 100644
 --- a/main/java/com/destroystokyo/paper/PaperConfig.java
 +++ b/main/java/com/destroystokyo/paper/PaperConfig.java
 @@ -270,6 +270,12 @@ public class PaperConfig {
@@ -25,7 +25,7 @@ index d8b0a86..7ea7dd0 100644
      private static void removeInvalidStatistics() {
          if (version < 12) {
 diff --git a/main/java/net/minecraft/server/LoginListener.java b/main/java/net/minecraft/server/LoginListener.java
-index be43d92..a3820ce 100644
+index be43d929..a3820ceb 100644
 --- a/main/java/net/minecraft/server/LoginListener.java
 +++ b/main/java/net/minecraft/server/LoginListener.java
 @@ -39,7 +39,7 @@ public class LoginListener implements PacketLoginInListener, ITickable {
@@ -38,7 +38,7 @@ index be43d92..a3820ce 100644
      private GameProfile i; private void setGameProfile(GameProfile profile) { i = profile; } private GameProfile getGameProfile() { return i; } // Paper - OBFHELPER
      private final String j;
 diff --git a/main/java/net/minecraft/server/NetworkManager.java b/main/java/net/minecraft/server/NetworkManager.java
-index 96c4d4b..ed02568 100644
+index 96c4d4b4..ed02568a 100644
 --- a/main/java/net/minecraft/server/NetworkManager.java
 +++ b/main/java/net/minecraft/server/NetworkManager.java
 @@ -267,10 +267,27 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {

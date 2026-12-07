@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 12:11:55 +0700
-Subject: [PATCH 165/270] perf: make PooledBlockPosition thread-local and
+Subject: [PATCH 165/280] perf: make PooledBlockPosition thread-local and
  optimize Entity.checkBlockCollisions
 
 
 diff --git a/main/java/net/minecraft/server/BlockDataAbstract.java b/main/java/net/minecraft/server/BlockDataAbstract.java
-index 562ca56..f460c2e 100644
+index 562ca562..f460c2ec 100644
 --- a/main/java/net/minecraft/server/BlockDataAbstract.java
 +++ b/main/java/net/minecraft/server/BlockDataAbstract.java
 @@ -34,8 +34,25 @@ public abstract class BlockDataAbstract implements IBlockData {
@@ -53,7 +53,7 @@ index 562ca56..f460c2e 100644
  
      public BlockDataAbstract() {}
 diff --git a/main/java/net/minecraft/server/BlockPosition.java b/main/java/net/minecraft/server/BlockPosition.java
-index 4849fcb..d04236b 100644
+index 4849fcbc..d04236b0 100644
 --- a/main/java/net/minecraft/server/BlockPosition.java
 +++ b/main/java/net/minecraft/server/BlockPosition.java
 @@ -284,7 +284,9 @@ public class BlockPosition extends BaseBlockPosition {
@@ -113,7 +113,7 @@ index 4849fcb..d04236b 100644
          }
  
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 555a88d..339a332 100644
+index 555a88de..339a332f 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -1004,37 +1004,107 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -248,7 +248,7 @@ index 555a88d..339a332 100644
  
      protected void a(IBlockData iblockdata) {}
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 33ae2b3..14f9c78 100644
+index 33ae2b3f..14f9c787 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -344,6 +344,10 @@ public abstract class World implements IBlockAccess {
@@ -264,7 +264,7 @@ index 33ae2b3..14f9c78 100644
      }
 diff --git a/test/java/net/minecraft/server/EntityBlockCollisionAndPoolPerfTest.java b/test/java/net/minecraft/server/EntityBlockCollisionAndPoolPerfTest.java
 new file mode 100644
-index 0000000..f23b6aa
+index 00000000..f23b6aad
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityBlockCollisionAndPoolPerfTest.java
 @@ -0,0 +1,231 @@

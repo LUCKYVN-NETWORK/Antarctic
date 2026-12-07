@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Mon, 20 Dec 2021 19:16:11 -0600
-Subject: [PATCH 051/270] Use more fastutil data structures
+Subject: [PATCH 051/280] Use more fastutil data structures
 
 - Backport Dionysus server/0034-Use-more-fastutil-data-structures.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
@@ -14,7 +14,7 @@ Subject: [PATCH 051/270] Use more fastutil data structures
 - Remove legacy Trove CaseInsensitiveMap and CaseInsensitiveHashingStrategy
 
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index ad54859..2b7e7d7 100644
+index ad548590..2b7e7d7e 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -1,4 +1,7 @@
@@ -48,7 +48,7 @@ index ad54859..2b7e7d7 100644
                      Chunk chunk = (Chunk) this.chunks.get(olong);
  
 diff --git a/main/java/net/minecraft/server/HandshakeListener.java b/main/java/net/minecraft/server/HandshakeListener.java
-index c583ab7..13cf0a5 100644
+index c583ab7d..13cf0a5e 100644
 --- a/main/java/net/minecraft/server/HandshakeListener.java
 +++ b/main/java/net/minecraft/server/HandshakeListener.java
 @@ -1,15 +1,19 @@
@@ -98,7 +98,7 @@ index c583ab7..13cf0a5 100644
                  }
              } catch (Throwable t) {
 diff --git a/main/java/net/minecraft/server/MethodProfiler.java b/main/java/net/minecraft/server/MethodProfiler.java
-index 480e2ca..e0276b1 100644
+index 480e2ca9..e0276b11 100644
 --- a/main/java/net/minecraft/server/MethodProfiler.java
 +++ b/main/java/net/minecraft/server/MethodProfiler.java
 @@ -1,13 +1,18 @@
@@ -222,7 +222,7 @@ index 480e2ca..e0276b1 100644
  
              if ((float) k > f) {
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index c35aa97..cd9df63 100644
+index c35aa975..cd9df636 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -72,8 +72,20 @@ public abstract class PlayerList {
@@ -249,7 +249,7 @@ index c35aa97..cd9df63 100644
  
      public PlayerList(MinecraftServer minecraftserver) {
 diff --git a/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java b/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java
-index 2ab4a1c..9d063df 100644
+index 2ab4a1cf..9d063df7 100644
 --- a/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java
 +++ b/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java
 @@ -308,19 +308,22 @@ class CraftMetaItem implements ItemMeta, Repairable {
@@ -284,7 +284,7 @@ index 2ab4a1c..9d063df 100644
              nbttaglist = new NBTTagList();
  
 diff --git a/main/java/org/spigotmc/CaseInsensitiveHashingStrategy.java b/main/java/org/spigotmc/CaseInsensitiveHashingStrategy.java
-index aafdd36..e69de29 100644
+index aafdd368..e69de29b 100644
 --- a/main/java/org/spigotmc/CaseInsensitiveHashingStrategy.java
 +++ b/main/java/org/spigotmc/CaseInsensitiveHashingStrategy.java
 @@ -1,18 +0,0 @@
@@ -308,7 +308,7 @@ index aafdd36..e69de29 100644
 -}
 diff --git a/main/java/org/spigotmc/CaseInsensitiveMap.java b/main/java/org/spigotmc/CaseInsensitiveMap.java
 deleted file mode 100644
-index 1934fd5..0000000
+index 1934fd50..00000000
 --- a/main/java/org/spigotmc/CaseInsensitiveMap.java
 +++ /dev/null
 @@ -1,15 +0,0 @@
@@ -328,7 +328,7 @@ index 1934fd5..0000000
 -    }
 -}
 diff --git a/main/java/org/spigotmc/SpigotConfig.java b/main/java/org/spigotmc/SpigotConfig.java
-index 2cdd9aa..335cf02 100644
+index 2cdd9aaf..335cf025 100644
 --- a/main/java/org/spigotmc/SpigotConfig.java
 +++ b/main/java/org/spigotmc/SpigotConfig.java
 @@ -1,6 +1,7 @@

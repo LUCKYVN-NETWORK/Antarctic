@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 20:17:46 +0700
-Subject: [PATCH 188/270] fix: enforce ZLIB truncated EOF, close guard, and
+Subject: [PATCH 188/280] fix: enforce ZLIB truncated EOF, close guard, and
  IntCache decay limit
 
 
 diff --git a/main/java/net/minecraft/server/IntCache.java b/main/java/net/minecraft/server/IntCache.java
-index 140f34f..ed68f8b 100644
+index 140f34f7..ed68f8be 100644
 --- a/main/java/net/minecraft/server/IntCache.java
 +++ b/main/java/net/minecraft/server/IntCache.java
 @@ -18,8 +18,14 @@ public class IntCache {
@@ -63,7 +63,7 @@ index 140f34f..ed68f8b 100644
          pool.largeCursor = 0;
      }
 diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
-index d7caac9..f25f216 100644
+index d7caac91..f25f216f 100644
 --- a/main/java/net/minecraft/server/RegionFile.java
 +++ b/main/java/net/minecraft/server/RegionFile.java
 @@ -586,9 +586,12 @@ public class RegionFile {
@@ -134,7 +134,7 @@ index d7caac9..f25f216 100644
      // Antarctic end
 diff --git a/test/java/net/minecraft/server/RegionZlibAndIntCacheParityTest.java b/test/java/net/minecraft/server/RegionZlibAndIntCacheParityTest.java
 new file mode 100644
-index 0000000..bd2da5b
+index 00000000..bd2da5bd
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RegionZlibAndIntCacheParityTest.java
 @@ -0,0 +1,130 @@

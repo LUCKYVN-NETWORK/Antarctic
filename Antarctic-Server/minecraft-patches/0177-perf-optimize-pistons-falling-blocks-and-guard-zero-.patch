@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 16:16:46 +0700
-Subject: [PATCH 177/270] perf: optimize pistons, falling blocks and guard
+Subject: [PATCH 177/280] perf: optimize pistons, falling blocks and guard
  zero-listener physics events
 
 
 diff --git a/main/java/net/minecraft/server/BlockFalling.java b/main/java/net/minecraft/server/BlockFalling.java
-index 1086e31..a444e99 100644
+index 1086e311..a444e999 100644
 --- a/main/java/net/minecraft/server/BlockFalling.java
 +++ b/main/java/net/minecraft/server/BlockFalling.java
 @@ -31,12 +31,13 @@ public class BlockFalling extends Block {
@@ -49,7 +49,7 @@ index 1086e31..a444e99 100644
              }
  
 diff --git a/main/java/net/minecraft/server/BlockPiston.java b/main/java/net/minecraft/server/BlockPiston.java
-index 0f90172..0cb87f1 100644
+index 0f90172f..0cb87f14 100644
 --- a/main/java/net/minecraft/server/BlockPiston.java
 +++ b/main/java/net/minecraft/server/BlockPiston.java
 @@ -116,7 +116,7 @@ public class BlockPiston extends BlockDirectional {
@@ -184,7 +184,7 @@ index 0f90172..0cb87f1 100644
              // CraftBukkit end
  
 diff --git a/main/java/net/minecraft/server/EntityFallingBlock.java b/main/java/net/minecraft/server/EntityFallingBlock.java
-index eeaa625..04463d5 100644
+index eeaa625d..04463d57 100644
 --- a/main/java/net/minecraft/server/EntityFallingBlock.java
 +++ b/main/java/net/minecraft/server/EntityFallingBlock.java
 @@ -71,10 +71,18 @@ public class EntityFallingBlock extends Entity {
@@ -268,7 +268,7 @@ index eeaa625..04463d5 100644
                                  this.world.setTypeAndData(blockposition, this.block, 3);
 diff --git a/main/java/net/minecraft/server/PistonExtendsChecker.java b/main/java/net/minecraft/server/PistonExtendsChecker.java
 new file mode 100644
-index 0000000..0976fbf
+index 00000000..0976fbfe
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PistonExtendsChecker.java
 @@ -0,0 +1,184 @@
@@ -458,7 +458,7 @@ index 0000000..0976fbf
 +}
 diff --git a/main/java/net/minecraft/server/TileEntityPiston.java b/main/java/net/minecraft/server/TileEntityPiston.java
 new file mode 100644
-index 0000000..e422766
+index 00000000..e422766b
 --- /dev/null
 +++ b/main/java/net/minecraft/server/TileEntityPiston.java
 @@ -0,0 +1,337 @@
@@ -800,7 +800,7 @@ index 0000000..e422766
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 7ee130e..7185583 100644
+index 7ee130e3..71855831 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -3965,6 +3965,9 @@ public abstract class World implements IBlockAccess {
@@ -814,7 +814,7 @@ index 7ee130e..7185583 100644
          this.getServer().getPluginManager().callEvent(event);
  
 diff --git a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
-index 42fe61d..6bf5e59 100644
+index 42fe61d1..6bf5e59f 100644
 --- a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 +++ b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 @@ -761,6 +761,13 @@ public class CraftEventFactory {
@@ -844,7 +844,7 @@ index 42fe61d..6bf5e59 100644
          blockState.setRawData((byte) block.getBlock().toLegacyData(block));
 diff --git a/test/java/net/minecraft/server/PistonAndGravityPerfTest.java b/test/java/net/minecraft/server/PistonAndGravityPerfTest.java
 new file mode 100644
-index 0000000..917f78b
+index 00000000..917f78b2
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PistonAndGravityPerfTest.java
 @@ -0,0 +1,361 @@

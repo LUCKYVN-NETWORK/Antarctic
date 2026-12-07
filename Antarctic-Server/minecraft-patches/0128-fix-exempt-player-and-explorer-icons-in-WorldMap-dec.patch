@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:36:04 +0700
-Subject: [PATCH 128/270] fix: exempt player and explorer icons in WorldMap
+Subject: [PATCH 128/280] fix: exempt player and explorer icons in WorldMap
  decoration limit
 
 
 diff --git a/main/java/net/minecraft/server/WorldMap.java b/main/java/net/minecraft/server/WorldMap.java
-index d348d39..a018d0b 100644
+index d348d39f..a018d0bd 100644
 --- a/main/java/net/minecraft/server/WorldMap.java
 +++ b/main/java/net/minecraft/server/WorldMap.java
 @@ -283,7 +283,9 @@ public class WorldMap extends PersistentBase {
@@ -59,7 +59,7 @@ index d348d39..a018d0b 100644
          return count;
 diff --git a/test/java/net/minecraft/server/WorldMapDecorationLimitTest.java b/test/java/net/minecraft/server/WorldMapDecorationLimitTest.java
 new file mode 100644
-index 0000000..908a3a1
+index 00000000..908a3a11
 --- /dev/null
 +++ b/test/java/net/minecraft/server/WorldMapDecorationLimitTest.java
 @@ -0,0 +1,56 @@

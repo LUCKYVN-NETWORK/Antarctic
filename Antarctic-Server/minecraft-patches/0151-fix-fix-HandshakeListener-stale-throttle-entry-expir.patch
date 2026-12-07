@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 02:00:07 +0700
-Subject: [PATCH 151/270] fix: fix HandshakeListener stale throttle entry
+Subject: [PATCH 151/280] fix: fix HandshakeListener stale throttle entry
  expiry condition
 
 
 diff --git a/main/java/net/minecraft/server/HandshakeListener.java b/main/java/net/minecraft/server/HandshakeListener.java
-index 13cf0a5..8cf6572 100644
+index 13cf0a5e..8cf65721 100644
 --- a/main/java/net/minecraft/server/HandshakeListener.java
 +++ b/main/java/net/minecraft/server/HandshakeListener.java
 @@ -13,7 +13,10 @@ public class HandshakeListener implements PacketHandshakingInListener {
@@ -59,7 +59,7 @@ index 13cf0a5..8cf6572 100644
  }
 diff --git a/test/java/net/minecraft/server/HandshakeListenerThrottleExpiryTest.java b/test/java/net/minecraft/server/HandshakeListenerThrottleExpiryTest.java
 new file mode 100644
-index 0000000..7887809
+index 00000000..78878090
 --- /dev/null
 +++ b/test/java/net/minecraft/server/HandshakeListenerThrottleExpiryTest.java
 @@ -0,0 +1,43 @@

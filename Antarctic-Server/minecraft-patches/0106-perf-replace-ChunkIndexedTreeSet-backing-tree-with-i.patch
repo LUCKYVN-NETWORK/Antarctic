@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 09:57:43 +0700
-Subject: [PATCH 106/270] perf: replace ChunkIndexedTreeSet backing tree with
+Subject: [PATCH 106/280] perf: replace ChunkIndexedTreeSet backing tree with
  intrusive heap and array buckets
 
 
 diff --git a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
-index a54def1..3b6505e 100644
+index a54def18..3b6505e3 100644
 --- a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 +++ b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 @@ -6,27 +6,20 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -325,7 +325,7 @@ index a54def1..3b6505e 100644
  }
 diff --git a/main/java/net/minecraft/server/NextTickListEntry.java b/main/java/net/minecraft/server/NextTickListEntry.java
 new file mode 100644
-index 0000000..527df9b
+index 00000000..527df9b7
 --- /dev/null
 +++ b/main/java/net/minecraft/server/NextTickListEntry.java
 @@ -0,0 +1,98 @@
@@ -428,7 +428,7 @@ index 0000000..527df9b
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index deccb7a..fffb8eb 100644
+index deccb7a7..fffb8eb7 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -63,6 +63,8 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -517,7 +517,7 @@ index deccb7a..fffb8eb 100644
                          iterator.remove();
                          this.currentTickBatch.removeOne(nextticklistentry);
 diff --git a/test/java/net/minecraft/server/ScheduledTickIndexParityTest.java b/test/java/net/minecraft/server/ScheduledTickIndexParityTest.java
-index 6b0e70a..b6437d2 100644
+index 6b0e70a2..b6437d25 100644
 --- a/test/java/net/minecraft/server/ScheduledTickIndexParityTest.java
 +++ b/test/java/net/minecraft/server/ScheduledTickIndexParityTest.java
 @@ -135,6 +135,32 @@ public class ScheduledTickIndexParityTest {

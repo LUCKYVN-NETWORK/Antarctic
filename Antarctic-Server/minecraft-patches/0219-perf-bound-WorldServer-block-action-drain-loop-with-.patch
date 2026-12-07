@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 12:30:28 +0700
-Subject: [PATCH 219/270] perf: bound WorldServer block-action drain loop with
+Subject: [PATCH 219/280] perf: bound WorldServer block-action drain loop with
  next-tick deferral
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 4a0e655..1e4b4b4 100644
+index 4a0e655a..1e4b4b4e 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -28,6 +28,7 @@ import com.destroystokyo.paper.config.toml.modules.optimizations.Suffocation;
@@ -28,7 +28,7 @@ index 4a0e655..1e4b4b4 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
 new file mode 100644
-index 0000000..7bc3788
+index 00000000..7bc37882
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
 @@ -0,0 +1,50 @@
@@ -83,7 +83,7 @@ index 0000000..7bc3788
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index fa5f097..fe73452 100644
+index fa5f0973..fe734526 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -61,6 +61,8 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -266,7 +266,7 @@ index fa5f097..fe73452 100644
      private boolean a(BlockActionData blockactiondata) {
 diff --git a/test/java/net/minecraft/server/BlockActionGuardTest.java b/test/java/net/minecraft/server/BlockActionGuardTest.java
 new file mode 100644
-index 0000000..f98af1c
+index 00000000..f98af1c8
 --- /dev/null
 +++ b/test/java/net/minecraft/server/BlockActionGuardTest.java
 @@ -0,0 +1,280 @@

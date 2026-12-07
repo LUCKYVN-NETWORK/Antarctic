@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 16:43:37 +0700
-Subject: [PATCH 180/270] perf: optimize Explosion raycasting, block density
+Subject: [PATCH 180/280] perf: optimize Explosion raycasting, block density
  ray hits, and PacketPlayOutExplosion
 
 
 diff --git a/main/java/net/minecraft/server/BlockPosition.java b/main/java/net/minecraft/server/BlockPosition.java
-index d04236b..f2baa72 100644
+index d04236b0..f2baa722 100644
 --- a/main/java/net/minecraft/server/BlockPosition.java
 +++ b/main/java/net/minecraft/server/BlockPosition.java
 @@ -174,7 +174,11 @@ public class BlockPosition extends BaseBlockPosition {
@@ -23,7 +23,7 @@ index d04236b..f2baa72 100644
  
      public static BlockPosition fromLong(long i) {
 diff --git a/main/java/net/minecraft/server/Explosion.java b/main/java/net/minecraft/server/Explosion.java
-index eaeb5e9..c09af7f 100644
+index eaeb5e9d..c09af7fc 100644
 --- a/main/java/net/minecraft/server/Explosion.java
 +++ b/main/java/net/minecraft/server/Explosion.java
 @@ -2,8 +2,8 @@ package net.minecraft.server;
@@ -214,7 +214,7 @@ index eaeb5e9..c09af7f 100644
  
 diff --git a/main/java/net/minecraft/server/PacketPlayOutExplosion.java b/main/java/net/minecraft/server/PacketPlayOutExplosion.java
 new file mode 100644
-index 0000000..78ebdef
+index 00000000..78ebdef3
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PacketPlayOutExplosion.java
 @@ -0,0 +1,96 @@
@@ -315,7 +315,7 @@ index 0000000..78ebdef
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 623c40f..7c4e4d4 100644
+index 623c40fd..7c4e4d43 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -3365,7 +3365,7 @@ public abstract class World implements IBlockAccess {
@@ -578,7 +578,7 @@ index 623c40f..7c4e4d4 100644
          blockposition = blockposition.shift(enumdirection);
          if (this.getType(blockposition).getBlock() == Blocks.FIRE) {
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 4a553a9..fa5f097 100644
+index 4a553a90..fa5f0973 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -1368,13 +1368,12 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -601,7 +601,7 @@ index 4a553a9..fa5f097 100644
  
 diff --git a/test/java/net/minecraft/server/ExplosionAndRayDensityPerfTest.java b/test/java/net/minecraft/server/ExplosionAndRayDensityPerfTest.java
 new file mode 100644
-index 0000000..975ad4b
+index 00000000..975ad4b7
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ExplosionAndRayDensityPerfTest.java
 @@ -0,0 +1,411 @@

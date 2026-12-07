@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Thu, 26 Nov 2026 14:47:54 +0700
-Subject: [PATCH 204/270] fix: expose modcount on enumprotocol trackingbimap
+Subject: [PATCH 204/280] fix: expose modcount on enumprotocol trackingbimap
  for protocollib
 
 ProtocolLib's MapContainer reflects an int modCount (HashBiMap contract) on each EnumProtocol packet map and failed onLoad without it.
 
 diff --git a/main/java/net/minecraft/server/EnumProtocol.java b/main/java/net/minecraft/server/EnumProtocol.java
-index f60f1c0..b65f009 100644
+index f60f1c04..b65f009a 100644
 --- a/main/java/net/minecraft/server/EnumProtocol.java
 +++ b/main/java/net/minecraft/server/EnumProtocol.java
 @@ -236,6 +236,9 @@ public enum EnumProtocol {
@@ -37,7 +37,7 @@ index f60f1c0..b65f009 100644
          }
  
 diff --git a/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java b/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
-index 95def5a..1d47a0f 100644
+index 95def5a1..1d47a0f3 100644
 --- a/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
 +++ b/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
 @@ -98,6 +98,84 @@ public class ProtocolAndChunkMapInvalidationTest {

@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 10:59:36 +0700
-Subject: [PATCH 161/270] perf: hoist Perlin and Simplex noise loops preserving
+Subject: [PATCH 161/280] perf: hoist Perlin and Simplex noise loops preserving
  vanilla quirks
 
 
 diff --git a/main/java/net/minecraft/server/NoiseGenerator3.java b/main/java/net/minecraft/server/NoiseGenerator3.java
 new file mode 100644
-index 0000000..b702d4f
+index 00000000..b702d4fb
 --- /dev/null
 +++ b/main/java/net/minecraft/server/NoiseGenerator3.java
 @@ -0,0 +1,54 @@
@@ -67,7 +67,7 @@ index 0000000..b702d4f
 +}
 diff --git a/main/java/net/minecraft/server/NoiseGenerator3Handler.java b/main/java/net/minecraft/server/NoiseGenerator3Handler.java
 new file mode 100644
-index 0000000..71b69cb
+index 00000000..71b69cbe
 --- /dev/null
 +++ b/main/java/net/minecraft/server/NoiseGenerator3Handler.java
 @@ -0,0 +1,201 @@
@@ -274,7 +274,7 @@ index 0000000..71b69cb
 +}
 diff --git a/main/java/net/minecraft/server/NoiseGeneratorOctaves.java b/main/java/net/minecraft/server/NoiseGeneratorOctaves.java
 new file mode 100644
-index 0000000..e1d3120
+index 00000000..e1d3120b
 --- /dev/null
 +++ b/main/java/net/minecraft/server/NoiseGeneratorOctaves.java
 @@ -0,0 +1,52 @@
@@ -332,7 +332,7 @@ index 0000000..e1d3120
 +}
 diff --git a/main/java/net/minecraft/server/NoiseGeneratorPerlin.java b/main/java/net/minecraft/server/NoiseGeneratorPerlin.java
 new file mode 100644
-index 0000000..571bfce
+index 00000000..571bfce9
 --- /dev/null
 +++ b/main/java/net/minecraft/server/NoiseGeneratorPerlin.java
 @@ -0,0 +1,197 @@
@@ -535,7 +535,7 @@ index 0000000..571bfce
 +}
 diff --git a/test/java/net/minecraft/server/NoiseGeneratorPerfTest.java b/test/java/net/minecraft/server/NoiseGeneratorPerfTest.java
 new file mode 100644
-index 0000000..41f8d0d
+index 00000000..41f8d0d8
 --- /dev/null
 +++ b/test/java/net/minecraft/server/NoiseGeneratorPerfTest.java
 @@ -0,0 +1,354 @@

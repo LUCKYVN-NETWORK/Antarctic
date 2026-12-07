@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 11:41:31 +0700
-Subject: [PATCH 214/270] fix: guard SetCreativeSlot BlockEntityTag chunk load
+Subject: [PATCH 214/280] fix: guard SetCreativeSlot BlockEntityTag chunk load
  and CloseWindow windowId
 
 
 diff --git a/main/java/net/minecraft/server/PacketPlayInCloseWindow.java b/main/java/net/minecraft/server/PacketPlayInCloseWindow.java
-index 4dfb6c0..098b1fb 100644
+index 4dfb6c02..098b1fba 100644
 --- a/main/java/net/minecraft/server/PacketPlayInCloseWindow.java
 +++ b/main/java/net/minecraft/server/PacketPlayInCloseWindow.java
 @@ -14,6 +14,10 @@ public class PacketPlayInCloseWindow implements Packet<PacketListenerPlayIn> {
@@ -21,7 +21,7 @@ index 4dfb6c0..098b1fb 100644
          packetlistenerplayin.a(this);
      }
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index 4262808..b46d04b 100644
+index 4262808b..b46d04b0 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -1921,6 +1921,10 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -75,7 +75,7 @@ index 4262808..b46d04b 100644
              }
 diff --git a/test/java/net/minecraft/server/CreativeAndCloseWindowGuardTest.java b/test/java/net/minecraft/server/CreativeAndCloseWindowGuardTest.java
 new file mode 100644
-index 0000000..80056a1
+index 00000000..80056a10
 --- /dev/null
 +++ b/test/java/net/minecraft/server/CreativeAndCloseWindowGuardTest.java
 @@ -0,0 +1,261 @@

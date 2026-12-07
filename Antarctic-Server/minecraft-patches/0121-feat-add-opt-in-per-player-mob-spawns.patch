@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 14:12:48 +0700
-Subject: [PATCH 121/270] feat: add opt-in per-player mob spawns
+Subject: [PATCH 121/280] feat: add opt-in per-player mob spawns
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
-index e3436d9..cd5b3a8 100644
+index e3436d96..cd5b3a88 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 @@ -44,6 +44,18 @@ public class MobSpawning implements IConfigModule {
@@ -39,7 +39,7 @@ index e3436d9..cd5b3a8 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/EntityPlayer.java b/main/java/net/minecraft/server/EntityPlayer.java
-index 15e2dae..c2c0fe1 100644
+index 15e2dae0..c2c0fe1a 100644
 --- a/main/java/net/minecraft/server/EntityPlayer.java
 +++ b/main/java/net/minecraft/server/EntityPlayer.java
 @@ -83,6 +83,22 @@ public class EntityPlayer extends EntityHuman implements ICrafting {
@@ -66,7 +66,7 @@ index 15e2dae..c2c0fe1 100644
      // CraftBukkit start
      public String displayName;
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index 7346e0a..109281a 100644
+index 7346e0ad..109281a1 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -1,8 +1,10 @@
@@ -269,7 +269,7 @@ index 7346e0a..109281a 100644
                                                                      // Antarctic end
 diff --git a/test/java/net/minecraft/server/PerPlayerMobSpawnsTest.java b/test/java/net/minecraft/server/PerPlayerMobSpawnsTest.java
 new file mode 100644
-index 0000000..1639989
+index 00000000..16399890
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PerPlayerMobSpawnsTest.java
 @@ -0,0 +1,397 @@

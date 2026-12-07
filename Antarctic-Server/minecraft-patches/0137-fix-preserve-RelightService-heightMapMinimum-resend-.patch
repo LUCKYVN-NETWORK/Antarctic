@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:03:14 +0700
-Subject: [PATCH 137/270] fix: preserve RelightService heightMapMinimum, resend
+Subject: [PATCH 137/280] fix: preserve RelightService heightMapMinimum, resend
  and shutdown
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index a608f4a..dc6da26 100644
+index a608f4ae..dc6da263 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -758,6 +758,10 @@ public class Chunk {
@@ -21,7 +21,7 @@ index a608f4a..dc6da26 100644
  
      public void a(Entity entity) {
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index 68109eb..3026741 100644
+index 68109ebb..3026741d 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -438,7 +438,16 @@ public class ChunkProviderServer implements IChunkProvider {
@@ -43,7 +43,7 @@ index 68109eb..3026741 100644
          chunk.removeEntities();
          if (save) {
 diff --git a/main/java/net/minecraft/server/ChunkRegionLoader.java b/main/java/net/minecraft/server/ChunkRegionLoader.java
-index 1f6955b..8dc06d2 100644
+index 1f6955bc..8dc06d25 100644
 --- a/main/java/net/minecraft/server/ChunkRegionLoader.java
 +++ b/main/java/net/minecraft/server/ChunkRegionLoader.java
 @@ -310,6 +310,9 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
@@ -57,7 +57,7 @@ index 1f6955b..8dc06d2 100644
              RelightService service = ((WorldServer) world).getRelightServiceIfPresent();
              return service != null && service.isPending(chunk.chunkKey);
 diff --git a/main/java/net/minecraft/server/PlayerChunk.java b/main/java/net/minecraft/server/PlayerChunk.java
-index 460f0da..ab8da8f 100644
+index 460f0da0..ab8da8fb 100644
 --- a/main/java/net/minecraft/server/PlayerChunk.java
 +++ b/main/java/net/minecraft/server/PlayerChunk.java
 @@ -210,6 +210,12 @@ public class PlayerChunk {
@@ -74,7 +74,7 @@ index 460f0da..ab8da8f 100644
          if (this.done && this.chunk != null) {
              if (this.dirtyCount != 0) {
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
-index b15d7ed..2e45a99 100644
+index b15d7eda..2e45a999 100644
 --- a/main/java/net/minecraft/server/RelightService.java
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -59,6 +59,7 @@ public final class RelightService {
@@ -203,7 +203,7 @@ index b15d7ed..2e45a99 100644
          }
 diff --git a/test/java/net/minecraft/server/RelightServiceLifecycleTest.java b/test/java/net/minecraft/server/RelightServiceLifecycleTest.java
 new file mode 100644
-index 0000000..60c63bd
+index 00000000..60c63bd4
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RelightServiceLifecycleTest.java
 @@ -0,0 +1,77 @@

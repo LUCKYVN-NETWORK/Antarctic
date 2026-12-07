@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 20:44:20 +0700
-Subject: [PATCH 190/270] fix: keep TickableTileEntityList flags, Chunk.n
+Subject: [PATCH 190/280] fix: keep TickableTileEntityList flags, Chunk.n
  relight, and RecipesFurnace version coherent
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 02ea052..1cd81ad 100644
+index 02ea0526..1cd81ad9 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1871,6 +1871,33 @@ public class Chunk {
@@ -122,7 +122,7 @@ index 02ea052..1cd81ad 100644
                  }
                  // Antarctic end
 diff --git a/main/java/net/minecraft/server/RecipesFurnace.java b/main/java/net/minecraft/server/RecipesFurnace.java
-index bd9841c..b903363 100644
+index bd9841c5..b903363f 100644
 --- a/main/java/net/minecraft/server/RecipesFurnace.java
 +++ b/main/java/net/minecraft/server/RecipesFurnace.java
 @@ -58,8 +58,9 @@ public class RecipesFurnace {
@@ -137,7 +137,7 @@ index bd9841c..b903363 100644
              }
              return prev;
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index afa3745..feca496 100644
+index afa3745b..feca496e 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -159,29 +159,142 @@ public abstract class World implements IBlockAccess {
@@ -310,7 +310,7 @@ index afa3745..feca496 100644
                  TileEntity te = this.get(i);
 diff --git a/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java b/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java
 new file mode 100644
-index 0000000..ea6d57f
+index 00000000..ea6d57ff
 --- /dev/null
 +++ b/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java
 @@ -0,0 +1,164 @@

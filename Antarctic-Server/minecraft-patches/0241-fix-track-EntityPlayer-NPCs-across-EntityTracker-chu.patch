@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 18:15:24 +0700
-Subject: [PATCH 241/270] fix: track EntityPlayer NPCs across EntityTracker
+Subject: [PATCH 241/280] fix: track EntityPlayer NPCs across EntityTracker
  chunk queries
 
 
 diff --git a/main/java/net/minecraft/server/EntityTracker.java b/main/java/net/minecraft/server/EntityTracker.java
-index 2d390f9..c013f7d 100644
+index 2d390f96..c013f7d3 100644
 --- a/main/java/net/minecraft/server/EntityTracker.java
 +++ b/main/java/net/minecraft/server/EntityTracker.java
 @@ -15,6 +15,7 @@ public class EntityTracker {
@@ -68,7 +68,7 @@ index 2d390f9..c013f7d 100644
              for (int i = 0, len = leashList.size(); i < len; ++i) {
                  Entity entity1 = leashList.get(i);
 diff --git a/test/java/net/minecraft/server/EntityTrackerPerfTest.java b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
-index a6f4c9d..d1adc50 100644
+index a6f4c9d8..d1adc500 100644
 --- a/test/java/net/minecraft/server/EntityTrackerPerfTest.java
 +++ b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
 @@ -2,7 +2,9 @@ package net.minecraft.server;

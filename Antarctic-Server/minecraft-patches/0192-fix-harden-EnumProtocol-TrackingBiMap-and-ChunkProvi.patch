@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 21:05:58 +0700
-Subject: [PATCH 192/270] fix: harden EnumProtocol TrackingBiMap and
+Subject: [PATCH 192/280] fix: harden EnumProtocol TrackingBiMap and
  ChunkProviderServer lastChunkByPos invalidation
 
 
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index d949bb6..fe51d59 100644
+index d949bb63..fe51d590 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -82,6 +82,299 @@ public class ChunkProviderServer implements IChunkProvider {
@@ -310,7 +310,7 @@ index d949bb6..fe51d59 100644
      // Paper end
      public final WorldServer world;
 diff --git a/main/java/net/minecraft/server/EnumProtocol.java b/main/java/net/minecraft/server/EnumProtocol.java
-index 8d4486f..f60f1c0 100644
+index 8d4486fd..f60f1c04 100644
 --- a/main/java/net/minecraft/server/EnumProtocol.java
 +++ b/main/java/net/minecraft/server/EnumProtocol.java
 @@ -156,11 +156,12 @@ public enum EnumProtocol {
@@ -625,7 +625,7 @@ index 8d4486f..f60f1c0 100644
              @Override
 diff --git a/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java b/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
 new file mode 100644
-index 0000000..95def5a
+index 00000000..95def5a1
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
 @@ -0,0 +1,157 @@

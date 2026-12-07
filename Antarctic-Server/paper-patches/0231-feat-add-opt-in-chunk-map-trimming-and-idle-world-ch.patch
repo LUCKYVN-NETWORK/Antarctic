@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 10:45:23 +0700
-Subject: [PATCH 231/270] feat: add opt-in chunk map trimming and idle-world
+Subject: [PATCH 231/280] feat: add opt-in chunk map trimming and idle-world
  chunk sustenance
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 0890b1b..2b7c4f6 100644
+index 0890b1b5..2b7c4f6e 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -26,6 +26,7 @@ import com.destroystokyo.paper.config.toml.modules.misc.VanillaUsernameCheck;
@@ -28,7 +28,7 @@ index 0890b1b..2b7c4f6 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
 new file mode 100644
-index 0000000..6daa12c
+index 00000000..6daa12c5
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
 @@ -0,0 +1,56 @@
@@ -89,7 +89,7 @@ index 0000000..6daa12c
 +    }
 +}
 diff --git a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
-index ec3e0d1..7acdfaf 100644
+index ec3e0d11..7acdfaff 100644
 --- a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
 +++ b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
 @@ -200,4 +200,13 @@ public final class PendingLightRegistry {
@@ -107,7 +107,7 @@ index ec3e0d1..7acdfaf 100644
 +    }
  }
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index c1c62b9..c5d1d42 100644
+index c1c62b99..c5d1d425 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -40,7 +40,8 @@ public class ChunkProviderServer implements IChunkProvider {
@@ -179,7 +179,7 @@ index c1c62b9..c5d1d42 100644
              chunk.scheduledForUnload = null;
              this.delayedUnloads.remove(chunk.chunkKey);
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 323064d..dc4a772 100644
+index 323064de..dc4a7725 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -1661,6 +1661,21 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -205,7 +205,7 @@ index 323064d..dc4a772 100644
          return this.dataManager.h();
      }
 diff --git a/main/java/org/bukkit/craftbukkit/CraftWorld.java b/main/java/org/bukkit/craftbukkit/CraftWorld.java
-index 7ac78ff..61a9bbd 100644
+index 7ac78fff..61a9bbd1 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftWorld.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftWorld.java
 @@ -1643,7 +1643,12 @@ public class CraftWorld implements World {
@@ -241,7 +241,7 @@ index 7ac78ff..61a9bbd 100644
              // Already unloading?
              if (cps.unloadQueue.contains(ChunkCoordIntPair.a(chunk.locX, chunk.locZ))) {
 diff --git a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
-index 484b094..9cd99da 100644
+index 484b0948..9cd99da8 100644
 --- a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
 +++ b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
 @@ -375,6 +375,105 @@ public class ChunkSustenanceAndLifecycleIntegrityTest {

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 20:05:42 +0700
-Subject: [PATCH 186/270] fix: guard BlockFlowing BFS reentrancy and anvil
+Subject: [PATCH 186/280] fix: guard BlockFlowing BFS reentrancy and anvil
  shatter null position
 
 
 diff --git a/main/java/net/minecraft/server/BlockFlowing.java b/main/java/net/minecraft/server/BlockFlowing.java
-index 3a76925..b5145c9 100644
+index 3a769255..b5145c98 100644
 --- a/main/java/net/minecraft/server/BlockFlowing.java
 +++ b/main/java/net/minecraft/server/BlockFlowing.java
 @@ -115,6 +115,9 @@ public class BlockFlowing extends BlockFluids {
@@ -51,7 +51,7 @@ index 3a76925..b5145c9 100644
      }
  
 diff --git a/main/java/net/minecraft/server/EntityFallingBlock.java b/main/java/net/minecraft/server/EntityFallingBlock.java
-index 04463d5..8fe4062 100644
+index 04463d57..8fe4062f 100644
 --- a/main/java/net/minecraft/server/EntityFallingBlock.java
 +++ b/main/java/net/minecraft/server/EntityFallingBlock.java
 @@ -147,10 +147,10 @@ public class EntityFallingBlock extends Entity {
@@ -70,7 +70,7 @@ index 04463d5..8fe4062 100644
                                  if (!CraftEventFactory.callEntityChangeBlockEventAllowed(this, blockposition, this.block.getBlock(), this.block.getBlock().toLegacyData(this.block))) {
 diff --git a/test/java/net/minecraft/server/FluidReentrancyAndAnvilShatterTest.java b/test/java/net/minecraft/server/FluidReentrancyAndAnvilShatterTest.java
 new file mode 100644
-index 0000000..6353071
+index 00000000..63530719
 --- /dev/null
 +++ b/test/java/net/minecraft/server/FluidReentrancyAndAnvilShatterTest.java
 @@ -0,0 +1,207 @@

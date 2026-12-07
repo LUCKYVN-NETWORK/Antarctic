@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:41:59 +0700
-Subject: [PATCH 147/270] perf: bypass ItemMeta allocation for CraftItemStack
+Subject: [PATCH 147/280] perf: bypass ItemMeta allocation for CraftItemStack
  enchant queries
 
 
 diff --git a/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java b/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java
-index be90db9..77c5238 100644
+index be90db97..77c5238e 100644
 --- a/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java
 +++ b/main/java/org/bukkit/craftbukkit/inventory/CraftItemStack.java
 @@ -212,12 +212,49 @@ public final class CraftItemStack extends ItemStack {
@@ -112,7 +112,7 @@ index be90db9..77c5238 100644
              return CraftItemFactory.instance().getItemMeta(getType(item));
          }
 diff --git a/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java b/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java
-index 9d063df..4c88860 100644
+index 9d063df7..4c888609 100644
 --- a/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java
 +++ b/main/java/org/bukkit/craftbukkit/inventory/CraftMetaItem.java
 @@ -1061,7 +1061,7 @@ class CraftMetaItem implements ItemMeta, Repairable {
@@ -126,7 +126,7 @@ index 9d063df..4c88860 100644
          public EnchantmentMap clone() {
 diff --git a/test/java/org/bukkit/craftbukkit/inventory/CraftItemStackEnchantFastPathTest.java b/test/java/org/bukkit/craftbukkit/inventory/CraftItemStackEnchantFastPathTest.java
 new file mode 100644
-index 0000000..f775fcc
+index 00000000..f775fccb
 --- /dev/null
 +++ b/test/java/org/bukkit/craftbukkit/inventory/CraftItemStackEnchantFastPathTest.java
 @@ -0,0 +1,164 @@

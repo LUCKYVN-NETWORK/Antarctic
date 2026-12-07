@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 10:19:36 +0700
-Subject: [PATCH 156/270] perf: optimize Anvil chunk load/save, pool Inflater
+Subject: [PATCH 156/280] perf: optimize Anvil chunk load/save, pool Inflater
  and fix stream leak
 
 
 diff --git a/main/java/net/minecraft/server/ChunkRegionLoader.java b/main/java/net/minecraft/server/ChunkRegionLoader.java
-index 8dc06d2..bde566c 100644
+index 8dc06d25..bde566cf 100644
 --- a/main/java/net/minecraft/server/ChunkRegionLoader.java
 +++ b/main/java/net/minecraft/server/ChunkRegionLoader.java
 @@ -491,18 +491,14 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
@@ -33,7 +33,7 @@ index 8dc06d2..bde566c 100644
          }
  
 diff --git a/main/java/net/minecraft/server/ChunkSection.java b/main/java/net/minecraft/server/ChunkSection.java
-index f174abe..53341f8 100644
+index f174abe1..53341f8c 100644
 --- a/main/java/net/minecraft/server/ChunkSection.java
 +++ b/main/java/net/minecraft/server/ChunkSection.java
 @@ -27,6 +27,26 @@ public class ChunkSection {
@@ -64,7 +64,7 @@ index f174abe..53341f8 100644
      public ChunkSection(int y, boolean flag, char[] blockIds) {
          this(y, flag, blockIds, null);
 diff --git a/main/java/net/minecraft/server/DataBits.java b/main/java/net/minecraft/server/DataBits.java
-index 401dc7c..ee1a069 100644
+index 401dc7cd..ee1a069a 100644
 --- a/main/java/net/minecraft/server/DataBits.java
 +++ b/main/java/net/minecraft/server/DataBits.java
 @@ -21,16 +21,16 @@ public class DataBits {
@@ -102,7 +102,7 @@ index 401dc7c..ee1a069 100644
          if (k == l) {
              return (int) (this.a[k] >>> i1 & this.c);
 diff --git a/main/java/net/minecraft/server/DataPaletteBlock.java b/main/java/net/minecraft/server/DataPaletteBlock.java
-index e551808..2416569 100644
+index e5518083..24165696 100644
 --- a/main/java/net/minecraft/server/DataPaletteBlock.java
 +++ b/main/java/net/minecraft/server/DataPaletteBlock.java
 @@ -220,57 +220,307 @@ public class DataPaletteBlock implements DataPaletteExpandable {
@@ -441,7 +441,7 @@ index e551808..2416569 100644
      public int a() {
          return 1 + this.c.a() + PacketDataSerializer.a(this.b.b()) + this.b.a().length * 8;
 diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
-index 56a0f56..d7caac9 100644
+index 56a0f566..d7caac91 100644
 --- a/main/java/net/minecraft/server/RegionFile.java
 +++ b/main/java/net/minecraft/server/RegionFile.java
 @@ -213,7 +213,7 @@ public class RegionFile {
@@ -582,7 +582,7 @@ index 56a0f56..d7caac9 100644
      private static final java.util.zip.Deflater deflater = new java.util.zip.Deflater();
      private static int lastDeflaterLevel = java.util.zip.Deflater.DEFAULT_COMPRESSION; // Antarctic - honor Deflate.compressionLevel
 diff --git a/main/java/net/minecraft/server/RegionFileCache.java b/main/java/net/minecraft/server/RegionFileCache.java
-index 232b2f3..3a17a20 100644
+index 232b2f3a..3a17a204 100644
 --- a/main/java/net/minecraft/server/RegionFileCache.java
 +++ b/main/java/net/minecraft/server/RegionFileCache.java
 @@ -295,13 +295,13 @@ public class RegionFileCache {
@@ -606,7 +606,7 @@ index 232b2f3..3a17a20 100644
          }
 diff --git a/test/java/net/minecraft/server/AnvilChunkLoadSavePerfTest.java b/test/java/net/minecraft/server/AnvilChunkLoadSavePerfTest.java
 new file mode 100644
-index 0000000..f0e6d8d
+index 00000000..f0e6d8da
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AnvilChunkLoadSavePerfTest.java
 @@ -0,0 +1,412 @@

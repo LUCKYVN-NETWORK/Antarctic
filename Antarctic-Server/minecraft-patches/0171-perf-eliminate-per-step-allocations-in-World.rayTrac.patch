@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 12:59:57 +0700
-Subject: [PATCH 171/270] perf: eliminate per-step allocations in
+Subject: [PATCH 171/280] perf: eliminate per-step allocations in
  World.rayTrace
 
 
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 2b9f617..31cec06 100644
+index 2b9f617d..31cec06e 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1054,35 +1054,70 @@ public abstract class World implements IBlockAccess {
@@ -215,7 +215,7 @@ index 2b9f617..31cec06 100644
              }
 diff --git a/test/java/net/minecraft/server/WorldRayTracePerfTest.java b/test/java/net/minecraft/server/WorldRayTracePerfTest.java
 new file mode 100644
-index 0000000..7f34f7a
+index 00000000..7f34f7a2
 --- /dev/null
 +++ b/test/java/net/minecraft/server/WorldRayTracePerfTest.java
 @@ -0,0 +1,360 @@

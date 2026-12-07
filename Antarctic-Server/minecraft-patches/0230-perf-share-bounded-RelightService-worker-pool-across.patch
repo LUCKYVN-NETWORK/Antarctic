@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 10:39:35 +0700
-Subject: [PATCH 230/270] perf: share bounded RelightService worker pool across
+Subject: [PATCH 230/280] perf: share bounded RelightService worker pool across
  worlds
 
 
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index 28abd5d..d238c7f 100644
+index 28abd5d2..d238c7fc 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -524,6 +524,7 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
@@ -18,7 +18,7 @@ index 28abd5d..d238c7f 100644
              /* CraftBukkit start - Handled in saveChunks
              for (j = 0; j < i; ++j) {
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
-index 2e45a99..7ad604d 100644
+index 2e45a999..7ad604de 100644
 --- a/main/java/net/minecraft/server/RelightService.java
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -13,8 +13,9 @@ import java.util.List;
@@ -165,7 +165,7 @@ index 2e45a99..7ad604d 100644
  
      // ----------------------------------------------------------------------------- internal state records
 diff --git a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
-index 86ad599..484b094 100644
+index 86ad599a..484b0948 100644
 --- a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
 +++ b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
 @@ -276,6 +276,45 @@ public class ChunkSustenanceAndLifecycleIntegrityTest {

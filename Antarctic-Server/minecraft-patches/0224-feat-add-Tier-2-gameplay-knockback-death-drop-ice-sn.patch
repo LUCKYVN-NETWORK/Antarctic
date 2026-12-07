@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 13:30:54 +0700
-Subject: [PATCH 224/270] feat: add Tier 2 gameplay knockback, death drop,
+Subject: [PATCH 224/280] feat: add Tier 2 gameplay knockback, death drop,
  ice-snow chance, and tripwire dupe configs
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 4ecb284..c9ff10f 100644
+index 4ecb2849..c9ff10f8 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -10,9 +10,13 @@ import com.destroystokyo.paper.config.toml.modules.fixes.MapDecorations;
@@ -34,7 +34,7 @@ index 4ecb284..c9ff10f 100644
      private static File configFile = new File("antarctic.toml");
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/DeathItemDropKnockback.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/DeathItemDropKnockback.java
 new file mode 100644
-index 0000000..6ed8c00
+index 00000000..6ed8c000
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/DeathItemDropKnockback.java
 @@ -0,0 +1,27 @@
@@ -67,7 +67,7 @@ index 0000000..6ed8c00
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Knockback.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Knockback.java
 new file mode 100644
-index 0000000..fd3aead
+index 00000000..fd3aead5
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Knockback.java
 @@ -0,0 +1,36 @@
@@ -109,7 +109,7 @@ index 0000000..fd3aead
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Tripwire.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Tripwire.java
 new file mode 100644
-index 0000000..6a9be8a
+index 00000000..6a9be8ac
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Tripwire.java
 @@ -0,0 +1,24 @@
@@ -139,7 +139,7 @@ index 0000000..6a9be8a
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/World.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/World.java
 new file mode 100644
-index 0000000..3272ada
+index 00000000..3272ada5
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/World.java
 @@ -0,0 +1,24 @@
@@ -168,7 +168,7 @@ index 0000000..3272ada
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/BlockTripwireHook.java b/main/java/net/minecraft/server/BlockTripwireHook.java
-index a59b734..def033d 100644
+index a59b734a..def033d0 100644
 --- a/main/java/net/minecraft/server/BlockTripwireHook.java
 +++ b/main/java/net/minecraft/server/BlockTripwireHook.java
 @@ -157,9 +157,12 @@ public class BlockTripwireHook extends Block {
@@ -198,7 +198,7 @@ index a59b734..def033d 100644
              if (flag1) {
                  this.a(world, blockposition, enumdirection);
 diff --git a/main/java/net/minecraft/server/EntityEgg.java b/main/java/net/minecraft/server/EntityEgg.java
-index 08131af..68b821e 100644
+index 08131afc..68b821e8 100644
 --- a/main/java/net/minecraft/server/EntityEgg.java
 +++ b/main/java/net/minecraft/server/EntityEgg.java
 @@ -27,7 +27,10 @@ public class EntityEgg extends EntityProjectile {
@@ -214,7 +214,7 @@ index 08131af..68b821e 100644
  
          if (!this.world.isClientSide) {
 diff --git a/main/java/net/minecraft/server/EntityHuman.java b/main/java/net/minecraft/server/EntityHuman.java
-index 2f01ed4..06086a4 100644
+index 2f01ed41..06086a41 100644
 --- a/main/java/net/minecraft/server/EntityHuman.java
 +++ b/main/java/net/minecraft/server/EntityHuman.java
 @@ -515,11 +515,17 @@ public abstract class EntityHuman extends EntityLiving {
@@ -241,7 +241,7 @@ index 2f01ed4..06086a4 100644
                  f = 0.3F;
                  entityitem.motX = (double) (-MathHelper.sin(this.yaw * 0.017453292F) * MathHelper.cos(this.pitch * 0.017453292F) * f);
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 7d24d18..43000c5 100644
+index 7d24d187..43000c51 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -1001,7 +1001,10 @@ public abstract class EntityLiving extends Entity {
@@ -258,7 +258,7 @@ index 7d24d18..43000c5 100644
                      }
 diff --git a/main/java/net/minecraft/server/EntitySnowball.java b/main/java/net/minecraft/server/EntitySnowball.java
 new file mode 100644
-index 0000000..a76c6fa
+index 00000000..a76c6fa7
 --- /dev/null
 +++ b/main/java/net/minecraft/server/EntitySnowball.java
 @@ -0,0 +1,41 @@
@@ -304,7 +304,7 @@ index 0000000..a76c6fa
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 577ccad..a36315c 100644
+index 577ccadf..a36315c0 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -535,7 +535,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -333,7 +333,7 @@ index 577ccad..a36315c 100644
              this.antarcticScheduledTickChunkCounts = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
 diff --git a/test/java/net/minecraft/server/Tier2GameplayConfigTest.java b/test/java/net/minecraft/server/Tier2GameplayConfigTest.java
 new file mode 100644
-index 0000000..5445f4d
+index 00000000..5445f4dd
 --- /dev/null
 +++ b/test/java/net/minecraft/server/Tier2GameplayConfigTest.java
 @@ -0,0 +1,279 @@

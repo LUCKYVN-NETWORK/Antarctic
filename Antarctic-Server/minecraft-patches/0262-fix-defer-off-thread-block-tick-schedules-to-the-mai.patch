@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 6 Dec 2026 22:15:51 +0700
-Subject: [PATCH 262/270] fix: defer off-thread block tick schedules to the
+Subject: [PATCH 262/280] fix: defer off-thread block tick schedules to the
  main thread
 
 A plugin that changes blocks asynchronously reaches WorldServer.a/b(pos,
@@ -17,7 +17,7 @@ entry off the main thread instead of the shared one. Main-thread calls
 only pay one thread compare.
 
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 1734636..2cdbde2 100644
+index 1734636b..2cdbde29 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -626,6 +626,9 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -115,7 +115,7 @@ index 1734636..2cdbde2 100644
          this.antarcticTickProbePos.c(blockposition.getX(), blockposition.getY(), blockposition.getZ());
          this.antarcticTickProbe.setProbeBlock(block);
 diff --git a/test/java/net/minecraft/server/ScheduledTickSafetyTest.java b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
-index b3b5200..42a2164 100644
+index b3b52000..42a21644 100644
 --- a/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
 +++ b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
 @@ -22,6 +22,7 @@ import java.util.HashMap;

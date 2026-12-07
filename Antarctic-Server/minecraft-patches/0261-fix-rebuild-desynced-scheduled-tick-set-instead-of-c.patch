@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 6 Dec 2026 22:13:19 +0700
-Subject: [PATCH 261/270] fix: rebuild desynced scheduled tick set instead of
+Subject: [PATCH 261/280] fix: rebuild desynced scheduled tick set instead of
  crashing
 
 An off-thread add/poll on the scheduled tick set can leave its dedup hash
@@ -15,7 +15,7 @@ mismatch rebuild the index from the heap (O(n log n), only on repair),
 log a WARN, and stop the poll loop if the heap empties.
 
 diff --git a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
-index 4a1d0eb..c5a746a 100644
+index 4a1d0eb2..c5a746a7 100644
 --- a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 +++ b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 @@ -69,6 +69,35 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
@@ -55,7 +55,7 @@ index 4a1d0eb..c5a746a 100644
      public boolean add(E element) {
          if (!this.hash.add(element)) {
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 0dd7bb9..1734636 100644
+index 0dd7bb9e..1734636b 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -1023,6 +1023,11 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -97,7 +97,7 @@ index 0dd7bb9..1734636 100644
      public List<NextTickListEntry> a(Chunk chunk, boolean flag) {
          // Antarctic start - avoid allocating ChunkCoordIntPair and StructureBoundingBox on every chunk save
 diff --git a/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java b/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
-index f5912d4..a6e44c1 100644
+index f5912d4a..a6e44c11 100644
 --- a/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
 +++ b/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
 @@ -6,6 +6,8 @@ import static org.junit.Assert.assertNull;
@@ -210,7 +210,7 @@ index f5912d4..a6e44c1 100644
  }
 diff --git a/test/java/net/minecraft/server/ScheduledTickSafetyTest.java b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
 new file mode 100644
-index 0000000..b3b5200
+index 00000000..b3b52000
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ScheduledTickSafetyTest.java
 @@ -0,0 +1,299 @@

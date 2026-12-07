@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 20:57:28 +0700
-Subject: [PATCH 191/270] fix: match JDK UTF-8 unpaired surrogate encoding and
+Subject: [PATCH 191/280] fix: match JDK UTF-8 unpaired surrogate encoding and
  EntityPlayer tracker mount sync
 
 
 diff --git a/main/java/net/minecraft/server/EntityTrackerEntry.java b/main/java/net/minecraft/server/EntityTrackerEntry.java
-index e8f9b74..809bfa7 100644
+index e8f9b749..809bfa73 100644
 --- a/main/java/net/minecraft/server/EntityTrackerEntry.java
 +++ b/main/java/net/minecraft/server/EntityTrackerEntry.java
 @@ -449,7 +449,7 @@ public class EntityTrackerEntry {
@@ -28,7 +28,7 @@ index e8f9b74..809bfa7 100644
                          }
                          entityplayer.playerConnection.sendPacket(new PacketPlayOutEntityHeadRotation(livingTracker, (byte) initialHeadYaw));
 diff --git a/main/java/net/minecraft/server/PacketDataSerializer.java b/main/java/net/minecraft/server/PacketDataSerializer.java
-index ce44055..266fba4 100644
+index ce44055c..266fba45 100644
 --- a/main/java/net/minecraft/server/PacketDataSerializer.java
 +++ b/main/java/net/minecraft/server/PacketDataSerializer.java
 @@ -349,33 +349,39 @@ public class PacketDataSerializer extends ByteBuf {
@@ -131,7 +131,7 @@ index ce44055..266fba4 100644
          // Antarctic end
 diff --git a/test/java/net/minecraft/server/Utf8SurrogateAndPlayerMountParityTest.java b/test/java/net/minecraft/server/Utf8SurrogateAndPlayerMountParityTest.java
 new file mode 100644
-index 0000000..106aec1
+index 00000000..106aec12
 --- /dev/null
 +++ b/test/java/net/minecraft/server/Utf8SurrogateAndPlayerMountParityTest.java
 @@ -0,0 +1,139 @@

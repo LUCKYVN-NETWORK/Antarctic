@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 18:16:34 +0700
-Subject: [PATCH 079/270] Optimize sun burn tick checks for sun-sensitive mobs
+Subject: [PATCH 079/280] Optimize sun burn tick checks for sun-sensitive mobs
 
 - Cache eye and skeleton block positions to eliminate redundant BlockPosition heap allocations during sun burn ticks
 
@@ -10,7 +10,7 @@ Subject: [PATCH 079/270] Optimize sun burn tick checks for sun-sensitive mobs
 - Add toml configuration toggle optimize-sun-burn-tick in optimizations.sun-burn (defaults to true)
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index a3a5888..614315d 100644
+index a3a5888b..614315df 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -14,6 +14,7 @@ import com.destroystokyo.paper.config.toml.modules.optimizations.ArmourStands;
@@ -32,7 +32,7 @@ index a3a5888..614315d 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/SunBurn.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/SunBurn.java
 new file mode 100644
-index 0000000..6d257ec
+index 00000000..6d257eca
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/SunBurn.java
 @@ -0,0 +1,21 @@
@@ -58,7 +58,7 @@ index 0000000..6d257ec
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 74bbba0..6f34b8e 100644
+index 74bbba01..6f34b8e4 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -1276,6 +1276,12 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -75,7 +75,7 @@ index 74bbba0..6f34b8e 100644
          // CraftBukkit start
          if (world == null) {
 diff --git a/main/java/net/minecraft/server/EntitySkeletonAbstract.java b/main/java/net/minecraft/server/EntitySkeletonAbstract.java
-index 8f4b63c..ccfce70 100644
+index 8f4b63c8..ccfce708 100644
 --- a/main/java/net/minecraft/server/EntitySkeletonAbstract.java
 +++ b/main/java/net/minecraft/server/EntitySkeletonAbstract.java
 @@ -59,12 +59,42 @@ public abstract class EntitySkeletonAbstract extends EntityMonster implements IR
@@ -124,7 +124,7 @@ index 8f4b63c..ccfce70 100644
                  ItemStack itemstack = this.getEquipment(EnumItemSlot.HEAD);
  
 diff --git a/main/java/net/minecraft/server/EntityZombie.java b/main/java/net/minecraft/server/EntityZombie.java
-index 6111ca0..90695b5 100644
+index 6111ca0b..90695b5b 100644
 --- a/main/java/net/minecraft/server/EntityZombie.java
 +++ b/main/java/net/minecraft/server/EntityZombie.java
 @@ -119,11 +119,38 @@ public class EntityZombie extends EntityMonster {
@@ -170,7 +170,7 @@ index 6111ca0..90695b5 100644
  
 diff --git a/test/java/net/minecraft/server/SunBurnTickTest.java b/test/java/net/minecraft/server/SunBurnTickTest.java
 new file mode 100644
-index 0000000..6a77bb3
+index 00000000..6a77bb39
 --- /dev/null
 +++ b/test/java/net/minecraft/server/SunBurnTickTest.java
 @@ -0,0 +1,44 @@

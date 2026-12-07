@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 7 Dec 2026 12:01:59 +0700
-Subject: [PATCH 276/276] fix: honor maxPlayerAutoSavePerTick instead of
+Subject: [PATCH 276/280] fix: honor maxPlayerAutoSavePerTick instead of
  stopping after one player
 
 
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index 56f804e..001aa8b 100644
+index 56f804e8..001aa8b8 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -1345,6 +1345,7 @@ public abstract class PlayerList {
@@ -28,7 +28,7 @@ index 56f804e..001aa8b 100644
          } finally {
 diff --git a/test/java/net/minecraft/server/PlayerAutoSaveCapTest.java b/test/java/net/minecraft/server/PlayerAutoSaveCapTest.java
 new file mode 100644
-index 0000000..f1a475c
+index 00000000..f1a475c5
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PlayerAutoSaveCapTest.java
 @@ -0,0 +1,163 @@

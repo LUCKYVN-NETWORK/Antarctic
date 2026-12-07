@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:58:27 +0700
-Subject: [PATCH 150/270] perf: cache FastVoxelCache shapes and optimize
+Subject: [PATCH 150/280] perf: cache FastVoxelCache shapes and optimize
  World.getCubes paths
 
 
 diff --git a/main/java/me/stella/antarctic/spatial/FastVoxelCache.java b/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
-index 871b734..1c21f73 100644
+index 871b7348..1c21f732 100644
 --- a/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
 +++ b/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
 @@ -57,9 +57,23 @@ public final class FastVoxelCache {
@@ -36,7 +36,7 @@ index 871b734..1c21f73 100644
          }
 diff --git a/main/java/net/minecraft/server/BlockDataAbstract.java b/main/java/net/minecraft/server/BlockDataAbstract.java
 new file mode 100644
-index 0000000..562ca56
+index 00000000..562ca562
 --- /dev/null
 +++ b/main/java/net/minecraft/server/BlockDataAbstract.java
 @@ -0,0 +1,84 @@
@@ -125,7 +125,7 @@ index 0000000..562ca56
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index edad4bf..555a88d 100644
+index edad4bf9..555a88de 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -583,7 +583,7 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -165,7 +165,7 @@ index edad4bf..555a88d 100644
                          d0 = 0.0D;
                      } else if (d0 > 0.0D) {
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 3220da7..ae977c8 100644
+index 3220da7d..ae977c80 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1418,94 +1418,95 @@ public abstract class World implements IBlockAccess {
@@ -333,7 +333,7 @@ index 3220da7..ae977c8 100644
      public List<AxisAlignedBB> getCubes(@Nullable Entity entity, AxisAlignedBB axisalignedbb) {
 diff --git a/test/java/net/minecraft/server/FastVoxelAndGetCubesPerfTest.java b/test/java/net/minecraft/server/FastVoxelAndGetCubesPerfTest.java
 new file mode 100644
-index 0000000..35d7761
+index 00000000..35d77611
 --- /dev/null
 +++ b/test/java/net/minecraft/server/FastVoxelAndGetCubesPerfTest.java
 @@ -0,0 +1,119 @@

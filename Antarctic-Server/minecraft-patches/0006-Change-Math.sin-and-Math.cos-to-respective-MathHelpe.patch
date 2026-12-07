@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Fri, 5 Feb 2021 00:18:18 -0600
-Subject: [PATCH 006/270] Change Math.sin and Math.cos to respective MathHelper
+Subject: [PATCH 006/280] Change Math.sin and Math.cos to respective MathHelper
 
 - Backported from Dionysus 0017 by nopjmp (original notices retained; see licenses/Dionysus-MIT.md)
 
 diff --git a/main/java/net/minecraft/server/BiomeMesa.java b/main/java/net/minecraft/server/BiomeMesa.java
-index 67f8ad8..c5472b5 100644
+index 67f8ad8e..c5472b50 100644
 --- a/main/java/net/minecraft/server/BiomeMesa.java
 +++ b/main/java/net/minecraft/server/BiomeMesa.java
 @@ -89,7 +89,7 @@ public class BiomeMesa extends BiomeBase {
@@ -19,7 +19,7 @@ index 67f8ad8..c5472b5 100644
          boolean flag1 = false;
          int l1 = 0;
 diff --git a/main/java/net/minecraft/server/EntityEnderSignal.java b/main/java/net/minecraft/server/EntityEnderSignal.java
-index c8c7544..2f2f054 100644
+index c8c75445..2f2f054c 100644
 --- a/main/java/net/minecraft/server/EntityEnderSignal.java
 +++ b/main/java/net/minecraft/server/EntityEnderSignal.java
 @@ -86,8 +86,8 @@ public class EntityEnderSignal extends Entity {
@@ -34,7 +34,7 @@ index c8c7544..2f2f054 100644
                  this.motY += (1.0D - this.motY) * 0.014999999664723873D;
              } else {
 diff --git a/main/java/net/minecraft/server/EntityMinecartAbstract.java b/main/java/net/minecraft/server/EntityMinecartAbstract.java
-index 1f40254..8d917b9 100644
+index 1f402548..8d917b9e 100644
 --- a/main/java/net/minecraft/server/EntityMinecartAbstract.java
 +++ b/main/java/net/minecraft/server/EntityMinecartAbstract.java
 @@ -487,8 +487,8 @@ public abstract class EntityMinecartAbstract extends Entity implements INamableT
@@ -49,7 +49,7 @@ index 1f40254..8d917b9 100644
                  if (d9 < 0.01D) {
                      this.motX += d7 * 0.1D;
 diff --git a/main/java/net/minecraft/server/EntityTNTPrimed.java b/main/java/net/minecraft/server/EntityTNTPrimed.java
-index 5081185..9871b44 100644
+index 50811852..9871b444 100644
 --- a/main/java/net/minecraft/server/EntityTNTPrimed.java
 +++ b/main/java/net/minecraft/server/EntityTNTPrimed.java
 @@ -25,9 +25,9 @@ public class EntityTNTPrimed extends Entity {
@@ -65,7 +65,7 @@ index 5081185..9871b44 100644
          this.lastX = d0;
          this.lastY = d1;
 diff --git a/main/java/net/minecraft/server/WorldGenStronghold.java b/main/java/net/minecraft/server/WorldGenStronghold.java
-index a3b958e..595ecb9 100644
+index a3b958e0..595ecb90 100644
 --- a/main/java/net/minecraft/server/WorldGenStronghold.java
 +++ b/main/java/net/minecraft/server/WorldGenStronghold.java
 @@ -130,8 +130,8 @@ public class WorldGenStronghold extends StructureGenerator {
@@ -80,7 +80,7 @@ index a3b958e..595ecb9 100644
  
                  if (blockposition != null) {
 diff --git a/main/java/net/minecraft/server/WorldProvider.java b/main/java/net/minecraft/server/WorldProvider.java
-index 35d8d1a..64ce23c 100644
+index 35d8d1a6..64ce23c6 100644
 --- a/main/java/net/minecraft/server/WorldProvider.java
 +++ b/main/java/net/minecraft/server/WorldProvider.java
 @@ -76,7 +76,7 @@ public abstract class WorldProvider {

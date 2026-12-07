@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Tue, 9 Feb 2021 17:43:42 -0600
-Subject: [PATCH 046/270] Paper Backport: Faster redstone torch rapid clock
+Subject: [PATCH 046/280] Paper Backport: Faster redstone torch rapid clock
  removal
 
 - Backport Dionysus server/0023-Paper-Backport-Faster-redstone-torch-rapid-clock-rem.patch
@@ -10,7 +10,7 @@ Subject: [PATCH 046/270] Paper Backport: Faster redstone torch rapid clock
 - Use ArrayDeque.poll to trim expired updates without costly array reallocations
 
 diff --git a/main/java/net/minecraft/server/BlockRedstoneTorch.java b/main/java/net/minecraft/server/BlockRedstoneTorch.java
-index 429f26e..66543c1 100644
+index 429f26ed..66543c1f 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneTorch.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneTorch.java
 @@ -2,6 +2,8 @@ package net.minecraft.server;
@@ -79,7 +79,7 @@ index 429f26e..66543c1 100644
          }
          // Paper end
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 3234115..2444843 100644
+index 32341152..2444843e 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -153,6 +153,7 @@ public abstract class World implements IBlockAccess {

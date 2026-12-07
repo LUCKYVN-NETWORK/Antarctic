@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 18:20:06 +0700
-Subject: [PATCH 083/270] Skip entity move if movement is zero
+Subject: [PATCH 083/280] Skip entity move if movement is zero
 
 - Short-circuit expensive voxel cube collisions when entity movement delta is zero
 
@@ -10,7 +10,7 @@ Subject: [PATCH 083/270] Skip entity move if movement is zero
 - Preserve block collisions and portal triggers prior to zero-movement return
 
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 6f34b8e..8a9305e 100644
+index 6f34b8e4..8a9305ed 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -116,6 +116,7 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -49,7 +49,7 @@ index 6f34b8e..8a9305e 100644
                  b = axisalignedbb.b,
 diff --git a/test/java/net/minecraft/server/ZeroMovementTest.java b/test/java/net/minecraft/server/ZeroMovementTest.java
 new file mode 100644
-index 0000000..80a8541
+index 00000000..80a85411
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ZeroMovementTest.java
 @@ -0,0 +1,31 @@

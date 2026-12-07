@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 12:30:19 +0700
-Subject: [PATCH 068/270] Use platform floor in MathHelper.floor
+Subject: [PATCH 068/280] Use platform floor in MathHelper.floor
 
 - Backport Leaf MC 0007 (use platform math functions) to MathHelper
 - Import MathHelper from the mapped 1.12.2 reference sources into the patched source tree
@@ -11,7 +11,7 @@ Subject: [PATCH 068/270] Use platform floor in MathHelper.floor
 
 diff --git a/main/java/net/minecraft/server/MathHelper.java b/main/java/net/minecraft/server/MathHelper.java
 new file mode 100644
-index 0000000..8906f2a
+index 00000000..8906f2a1
 --- /dev/null
 +++ b/main/java/net/minecraft/server/MathHelper.java
 @@ -0,0 +1,344 @@
@@ -361,7 +361,7 @@ index 0000000..8906f2a
 +}
 diff --git a/test/java/net/minecraft/server/MathHelperFloorTest.java b/test/java/net/minecraft/server/MathHelperFloorTest.java
 new file mode 100644
-index 0000000..7f0c0ba
+index 00000000..7f0c0ba0
 --- /dev/null
 +++ b/test/java/net/minecraft/server/MathHelperFloorTest.java
 @@ -0,0 +1,75 @@

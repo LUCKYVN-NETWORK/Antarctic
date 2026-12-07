@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:17:14 +0700
-Subject: [PATCH 123/270] fix: make EnchantmentManager re-entrant and remove
+Subject: [PATCH 123/280] fix: make EnchantmentManager re-entrant and remove
  static modifiers
 
 
 diff --git a/main/java/net/minecraft/server/EnchantmentManager.java b/main/java/net/minecraft/server/EnchantmentManager.java
-index c74d00b..948e97b 100644
+index c74d00b1..948e97b2 100644
 --- a/main/java/net/minecraft/server/EnchantmentManager.java
 +++ b/main/java/net/minecraft/server/EnchantmentManager.java
 @@ -12,24 +12,18 @@ import java.util.Map.Entry;
@@ -258,7 +258,7 @@ index c74d00b..948e97b 100644
  }
 diff --git a/test/java/net/minecraft/server/EnchantmentManagerReentrancyTest.java b/test/java/net/minecraft/server/EnchantmentManagerReentrancyTest.java
 new file mode 100644
-index 0000000..d960a18
+index 00000000..d960a185
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EnchantmentManagerReentrancyTest.java
 @@ -0,0 +1,144 @@

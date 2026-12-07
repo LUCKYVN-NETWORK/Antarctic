@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 12:39:07 +0700
-Subject: [PATCH 169/270] perf: back PathfinderGoalSelector with flat array Set
+Subject: [PATCH 169/280] perf: back PathfinderGoalSelector with flat array Set
  to eliminate iterator allocations
 
 
 diff --git a/main/java/net/minecraft/server/PathfinderGoalSelector.java b/main/java/net/minecraft/server/PathfinderGoalSelector.java
-index b180fe4..cfc624d 100644
+index b180fe44..cfc624d7 100644
 --- a/main/java/net/minecraft/server/PathfinderGoalSelector.java
 +++ b/main/java/net/minecraft/server/PathfinderGoalSelector.java
 @@ -1,6 +1,7 @@
@@ -224,7 +224,7 @@ index b180fe4..cfc624d 100644
          public final PathfinderGoal a;
 diff --git a/test/java/net/minecraft/server/PathfinderGoalSelectorPerfTest.java b/test/java/net/minecraft/server/PathfinderGoalSelectorPerfTest.java
 new file mode 100644
-index 0000000..2eb6bbd
+index 00000000..2eb6bbd4
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PathfinderGoalSelectorPerfTest.java
 @@ -0,0 +1,270 @@

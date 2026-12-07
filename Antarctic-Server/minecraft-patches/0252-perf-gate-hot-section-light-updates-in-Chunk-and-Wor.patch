@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Thu, 3 Dec 2026 23:33:16 +0700
-Subject: [PATCH 252/270] perf: gate hot-section light updates in Chunk and
+Subject: [PATCH 252/280] perf: gate hot-section light updates in Chunk and
  World with sync heightmap
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 0c61f9c..229465f 100644
+index 0c61f9c7..229465f5 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -76,6 +76,7 @@ public class Chunk {
@@ -126,7 +126,7 @@ index 0c61f9c..229465f 100644
                  final boolean emptySection = section == Chunk.a;
                  final boolean xzBorder = k == 0 || k == 15 || l == 0 || l == 15;
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index d23e4f2..977b4a5 100644
+index d23e4f2b..977b4a54 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -410,6 +410,32 @@ public abstract class World implements IBlockAccess {
@@ -190,7 +190,7 @@ index d23e4f2..977b4a5 100644
                  /*
 diff --git a/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java b/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
 new file mode 100644
-index 0000000..f7b86dc
+index 00000000..f7b86dc2
 --- /dev/null
 +++ b/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
 @@ -0,0 +1,215 @@

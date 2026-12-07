@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:40:05 +0700
-Subject: [PATCH 130/270] fix: make PlayerList name lookup null-safe,
+Subject: [PATCH 130/280] fix: make PlayerList name lookup null-safe,
  locale-free and zero-alloc
 
 
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index 18361e4..ec1987a 100644
+index 18361e46..ec1987a7 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -73,19 +73,34 @@ public abstract class PlayerList {
@@ -55,7 +55,7 @@ index 18361e4..ec1987a 100644
      public PlayerList(MinecraftServer minecraftserver) {
 diff --git a/test/java/net/minecraft/server/PlayerListLookupStrategyTest.java b/test/java/net/minecraft/server/PlayerListLookupStrategyTest.java
 new file mode 100644
-index 0000000..f3b5dea
+index 00000000..f3b5dea8
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PlayerListLookupStrategyTest.java
 @@ -0,0 +1,43 @@

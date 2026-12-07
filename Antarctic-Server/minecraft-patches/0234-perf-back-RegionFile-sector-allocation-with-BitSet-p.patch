@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 10:52:03 +0700
-Subject: [PATCH 234/270] perf: back RegionFile sector allocation with BitSet
+Subject: [PATCH 234/280] perf: back RegionFile sector allocation with BitSet
  preserving List view
 
 
 diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
-index f25f216..9674e12 100644
+index f25f216f..9674e129 100644
 --- a/main/java/net/minecraft/server/RegionFile.java
 +++ b/main/java/net/minecraft/server/RegionFile.java
 @@ -14,7 +14,10 @@ import java.io.IOException;
@@ -182,7 +182,7 @@ index f25f216..9674e12 100644
  
                      this.g += 4096 * k1;
 diff --git a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
-index c37130f..cc8c7b5 100644
+index c37130ff..cc8c7b54 100644
 --- a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
 +++ b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
 @@ -246,9 +246,13 @@ public class ChunkMemoryAndNibbleParityIntegrityTest {

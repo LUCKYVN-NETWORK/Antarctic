@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 17 Nov 2026 15:18:54 +0700
-Subject: [PATCH 089/270] Index scheduled block ticks by chunk and current-tick
+Subject: [PATCH 089/280] Index scheduled block ticks by chunk and current-tick
  membership
 
 WorldServer.a(Chunk, boolean) walked every pending scheduled tick (and the current batch) for each chunk save, and a(BlockPosition, Block) did a linear List.contains over the current tick batch (up to 65,536 entries) on every repeater/comparator neighbor update.
@@ -19,7 +19,7 @@ Credit: per-chunk scheduled tick indexing follows the approach of modern Paper (
 
 diff --git a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 new file mode 100644
-index 0000000..a54def1
+index 00000000..a54def18
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 @@ -0,0 +1,179 @@
@@ -204,7 +204,7 @@ index 0000000..a54def1
 +}
 diff --git a/main/java/me/stella/antarctic/collection/MultiplicitySet.java b/main/java/me/stella/antarctic/collection/MultiplicitySet.java
 new file mode 100644
-index 0000000..57d7034
+index 00000000..57d70343
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/collection/MultiplicitySet.java
 @@ -0,0 +1,44 @@
@@ -253,7 +253,7 @@ index 0000000..57d7034
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 9ccd047..7ce608b 100644
+index 9ccd0478..7ce608b9 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -26,7 +26,6 @@ import java.util.logging.Level;
@@ -392,7 +392,7 @@ index 9ccd047..7ce608b 100644
      /* CraftBukkit start - We prevent spawning in general, so this butchering is not needed
 diff --git a/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java b/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
 new file mode 100644
-index 0000000..f5912d4
+index 00000000..f5912d4a
 --- /dev/null
 +++ b/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
 @@ -0,0 +1,196 @@
@@ -594,7 +594,7 @@ index 0000000..f5912d4
 +}
 diff --git a/test/java/me/stella/antarctic/collection/MultiplicitySetTest.java b/test/java/me/stella/antarctic/collection/MultiplicitySetTest.java
 new file mode 100644
-index 0000000..9e3f2ed
+index 00000000..9e3f2ed6
 --- /dev/null
 +++ b/test/java/me/stella/antarctic/collection/MultiplicitySetTest.java
 @@ -0,0 +1,39 @@
@@ -639,7 +639,7 @@ index 0000000..9e3f2ed
 +}
 diff --git a/test/java/net/minecraft/server/ScheduledTickIndexParityTest.java b/test/java/net/minecraft/server/ScheduledTickIndexParityTest.java
 new file mode 100644
-index 0000000..6b0e70a
+index 00000000..6b0e70a2
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ScheduledTickIndexParityTest.java
 @@ -0,0 +1,231 @@
@@ -876,7 +876,7 @@ index 0000000..6b0e70a
 +}
 diff --git a/test/java/net/minecraft/server/ScheduledTickIndexPerfTest.java b/test/java/net/minecraft/server/ScheduledTickIndexPerfTest.java
 new file mode 100644
-index 0000000..b6966bb
+index 00000000..b6966bbd
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ScheduledTickIndexPerfTest.java
 @@ -0,0 +1,163 @@

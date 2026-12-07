@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 13:54:12 +0700
-Subject: [PATCH 118/270] perf: cache entity factories and pre-reject spawn
+Subject: [PATCH 118/280] perf: cache entity factories and pre-reject spawn
  failures
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index dbb37ce..89eded4 100644
+index dbb37ce5..89eded46 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -15,6 +15,7 @@ import com.destroystokyo.paper.config.toml.modules.misc.Rebrand;
@@ -28,7 +28,7 @@ index dbb37ce..89eded4 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 new file mode 100644
-index 0000000..215db1a
+index 00000000..215db1ac
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 @@ -0,0 +1,76 @@
@@ -109,7 +109,7 @@ index 0000000..215db1a
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 6d3f535..dd2f2d2 100644
+index 6d3f5350..dd2f2d2d 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1197,6 +1197,22 @@ public class Chunk {
@@ -136,7 +136,7 @@ index 6d3f535..dd2f2d2 100644
          return new Random(this.world.getSeed() + (long) (this.locX * this.locX * 4987142) + (long) (this.locX * 5947611) + (long) (this.locZ * this.locZ) * 4392871L + (long) (this.locZ * 389711) ^ i);
      }
 diff --git a/main/java/net/minecraft/server/EntityMonster.java b/main/java/net/minecraft/server/EntityMonster.java
-index 8782bce..670451c 100644
+index 8782bce5..670451cb 100644
 --- a/main/java/net/minecraft/server/EntityMonster.java
 +++ b/main/java/net/minecraft/server/EntityMonster.java
 @@ -4,6 +4,8 @@ import org.bukkit.event.entity.EntityCombustByEntityEvent; // CraftBukkit
@@ -162,7 +162,7 @@ index 8782bce..670451c 100644
  
          if (this.world.getBrightness(EnumSkyBlock.SKY, blockposition) > this.random.nextInt(32)) {
 diff --git a/main/java/net/minecraft/server/EntitySlime.java b/main/java/net/minecraft/server/EntitySlime.java
-index 3d3a9ca..7147b57 100644
+index 3d3a9ca0..7147b578 100644
 --- a/main/java/net/minecraft/server/EntitySlime.java
 +++ b/main/java/net/minecraft/server/EntitySlime.java
 @@ -251,7 +251,7 @@ public class EntitySlime extends EntityInsentient implements IMonster {
@@ -175,7 +175,7 @@ index 3d3a9ca..7147b57 100644
                      return super.P();
                  }
 diff --git a/main/java/net/minecraft/server/EntityTypes.java b/main/java/net/minecraft/server/EntityTypes.java
-index 2359b31..e6130d0 100644
+index 2359b31f..e6130d0a 100644
 --- a/main/java/net/minecraft/server/EntityTypes.java
 +++ b/main/java/net/minecraft/server/EntityTypes.java
 @@ -3,10 +3,14 @@ package net.minecraft.server;
@@ -327,7 +327,7 @@ index 2359b31..e6130d0 100644
          a("blaze", 16167425, 16775294);
          a("cave_spider", 803406, 11013646);
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index 26704f3..4a04b21 100644
+index 26704f3f..4a04b217 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -1,12 +1,16 @@
@@ -634,7 +634,7 @@ index 26704f3..4a04b21 100644
                                  ServerInternalException.reportInternalException(exception); // Paper
 diff --git a/test/java/net/minecraft/server/SpawnerCreaturePrecheckTest.java b/test/java/net/minecraft/server/SpawnerCreaturePrecheckTest.java
 new file mode 100644
-index 0000000..8b52543
+index 00000000..8b525434
 --- /dev/null
 +++ b/test/java/net/minecraft/server/SpawnerCreaturePrecheckTest.java
 @@ -0,0 +1,370 @@

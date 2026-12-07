@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 20:22:01 +0700
-Subject: [PATCH 189/270] fix: preserve EntityPlayer empty-section callback and
+Subject: [PATCH 189/280] fix: preserve EntityPlayer empty-section callback and
  pushable chunk bounds
 
 
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 4946b6d..4542d3f 100644
+index 4946b6d1..4542d3fe 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -1128,10 +1128,12 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -25,7 +25,7 @@ index 4946b6d..4542d3f 100644
                          iblockdata = air;
                      }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index e3f115d..afa3745 100644
+index e3f115d5..afa3745b 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -3605,7 +3605,7 @@ public abstract class World implements IBlockAccess {
@@ -74,7 +74,7 @@ index e3f115d..afa3745 100644
                      chunk.collectPushableEntities(self, axisalignedbb, selfTeam, selfPush, this.isClientSide, out);
 diff --git a/test/java/net/minecraft/server/CollisionBoundsAndEnterBlockParityTest.java b/test/java/net/minecraft/server/CollisionBoundsAndEnterBlockParityTest.java
 new file mode 100644
-index 0000000..69d11a4
+index 00000000..69d11a4a
 --- /dev/null
 +++ b/test/java/net/minecraft/server/CollisionBoundsAndEnterBlockParityTest.java
 @@ -0,0 +1,205 @@

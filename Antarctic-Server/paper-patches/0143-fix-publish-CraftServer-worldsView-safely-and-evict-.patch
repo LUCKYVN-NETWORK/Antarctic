@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:22:24 +0700
-Subject: [PATCH 143/270] fix: publish CraftServer worldsView safely and evict
+Subject: [PATCH 143/280] fix: publish CraftServer worldsView safely and evict
  duplicate UUIDs
 
 
 diff --git a/main/java/org/bukkit/craftbukkit/CraftServer.java b/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 99c1861..736d698 100644
+index 99c18615..736d6989 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -155,7 +155,7 @@ public final class CraftServer implements Server {
@@ -44,7 +44,7 @@ index 99c1861..736d698 100644
      @Override
 diff --git a/test/java/org/bukkit/craftbukkit/CraftServerWorldsSafetyTest.java b/test/java/org/bukkit/craftbukkit/CraftServerWorldsSafetyTest.java
 new file mode 100644
-index 0000000..cd08089
+index 00000000..cd080899
 --- /dev/null
 +++ b/test/java/org/bukkit/craftbukkit/CraftServerWorldsSafetyTest.java
 @@ -0,0 +1,68 @@

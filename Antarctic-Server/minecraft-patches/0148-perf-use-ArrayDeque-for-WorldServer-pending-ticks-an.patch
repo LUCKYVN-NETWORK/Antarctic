@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:48:57 +0700
-Subject: [PATCH 148/270] perf: use ArrayDeque for WorldServer pending ticks
+Subject: [PATCH 148/280] perf: use ArrayDeque for WorldServer pending ticks
  and probe first
 
 
 diff --git a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
-index 3b6505e..2ec153c 100644
+index 3b6505e3..2ec153c4 100644
 --- a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 +++ b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 @@ -3,6 +3,7 @@ package me.stella.antarctic.collection;
@@ -66,7 +66,7 @@ index 3b6505e..2ec153c 100644
                  int cx = (int) key;
                  int cz = (int) (key >>> 32);
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 516ce85..72d48ed 100644
+index 516ce852..72d48ed3 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -61,7 +61,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -154,7 +154,7 @@ index 516ce85..72d48ed 100644
  
 diff --git a/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java b/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
 new file mode 100644
-index 0000000..5734a5b
+index 00000000..5734a5b6
 --- /dev/null
 +++ b/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
 @@ -0,0 +1,171 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:11:36 +0700
-Subject: [PATCH 139/270] fix: correct EntityMonster light roll off-by-one
+Subject: [PATCH 139/280] fix: correct EntityMonster light roll off-by-one
  against MCP-940
 
 
 diff --git a/main/java/net/minecraft/server/EntityMonster.java b/main/java/net/minecraft/server/EntityMonster.java
-index 670451c..3004735 100644
+index 670451cb..30047357 100644
 --- a/main/java/net/minecraft/server/EntityMonster.java
 +++ b/main/java/net/minecraft/server/EntityMonster.java
 @@ -132,9 +132,9 @@ public abstract class EntityMonster extends EntityCreature implements IMonster {
@@ -22,7 +22,7 @@ index 670451c..3004735 100644
              return passes; // Paper
          }
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index 109281a..0417796 100644
+index 109281a1..0417796a 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -220,14 +220,14 @@ public final class SpawnerCreature {
@@ -45,7 +45,7 @@ index 109281a..0417796 100644
          if (world.X()) {
 diff --git a/test/java/net/minecraft/server/EntityMonsterLightRollParityTest.java b/test/java/net/minecraft/server/EntityMonsterLightRollParityTest.java
 new file mode 100644
-index 0000000..ee8f23b
+index 00000000..ee8f23b6
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityMonsterLightRollParityTest.java
 @@ -0,0 +1,88 @@

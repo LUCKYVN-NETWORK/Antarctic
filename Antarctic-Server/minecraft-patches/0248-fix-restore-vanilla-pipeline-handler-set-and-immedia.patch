@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 20:52:59 +0700
-Subject: [PATCH 248/270] fix: restore vanilla pipeline handler set and
+Subject: [PATCH 248/280] fix: restore vanilla pipeline handler set and
  immediate flush semantics
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 4f2423f..fedc25d 100644
+index 4f2423f6..fedc25da 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -25,7 +25,6 @@ import com.destroystokyo.paper.config.toml.modules.misc.Rebrand;
@@ -28,7 +28,7 @@ index 4f2423f..fedc25d 100644
              new MergeChecks(), new ChunkOverloadDupe(), new Collisions(), new Player(), new SpawnerSettings(), new Knockback(), new DeathItemDropKnockback(), new World(), new Tripwire(),
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java b/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java
 deleted file mode 100644
-index 6d1054f..0000000
+index 6d1054ff..00000000
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java
 +++ /dev/null
 @@ -1,36 +0,0 @@
@@ -69,7 +69,7 @@ index 6d1054f..0000000
 -    }
 -}
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index def184a..d238c7f 100644
+index def184af..d238c7fc 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -886,11 +886,6 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
@@ -97,7 +97,7 @@ index def184a..d238c7f 100644
          this.methodProfiler.c("connection");
          MinecraftTimings.connectionTimer.startTiming(); // Spigot
 diff --git a/main/java/net/minecraft/server/NetworkManager.java b/main/java/net/minecraft/server/NetworkManager.java
-index dd91473..59afa2a 100644
+index dd91473c..59afa2a9 100644
 --- a/main/java/net/minecraft/server/NetworkManager.java
 +++ b/main/java/net/minecraft/server/NetworkManager.java
 @@ -80,8 +80,6 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {
@@ -196,7 +196,7 @@ index dd91473..59afa2a 100644
          }
 diff --git a/main/java/net/minecraft/server/PacketDecoder.java b/main/java/net/minecraft/server/PacketDecoder.java
 deleted file mode 100644
-index f78ca3c..0000000
+index f78ca3c3..00000000
 --- a/main/java/net/minecraft/server/PacketDecoder.java
 +++ /dev/null
 @@ -1,46 +0,0 @@
@@ -247,7 +247,7 @@ index f78ca3c..0000000
 -    }
 -}
 diff --git a/main/java/net/minecraft/server/PacketSplitter.java b/main/java/net/minecraft/server/PacketSplitter.java
-index a7ea705..60b2d80 100644
+index a7ea7059..60b2d80d 100644
 --- a/main/java/net/minecraft/server/PacketSplitter.java
 +++ b/main/java/net/minecraft/server/PacketSplitter.java
 @@ -28,9 +28,6 @@ public class PacketSplitter extends ByteToMessageDecoder {
@@ -261,7 +261,7 @@ index a7ea705..60b2d80 100644
                      list.add(bytebuf.readRetainedSlice(length));
                      return;
 diff --git a/main/java/net/minecraft/server/ServerConnection.java b/main/java/net/minecraft/server/ServerConnection.java
-index f1300b2..c4016e3 100644
+index f1300b2d..c4016e3e 100644
 --- a/main/java/net/minecraft/server/ServerConnection.java
 +++ b/main/java/net/minecraft/server/ServerConnection.java
 @@ -12,13 +12,9 @@ import io.netty.channel.EventLoopGroup;
@@ -354,7 +354,7 @@ index f1300b2..c4016e3 100644
  }
 diff --git a/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java b/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java
 deleted file mode 100644
-index 7678f07..0000000
+index 7678f07b..00000000
 --- a/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java
 +++ /dev/null
 @@ -1,208 +0,0 @@

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 17:35:12 +0700
-Subject: [PATCH 073/270] Cache MinecraftKey hashCode and string representation
+Subject: [PATCH 073/280] Cache MinecraftKey hashCode and string representation
 
 - Backport Leaf MC 0312 (Cache MinecraftKey hash code and toString)
 - Import MinecraftKey from mapped 1.12.2 reference sources into patched tree
@@ -10,7 +10,7 @@ Subject: [PATCH 073/270] Cache MinecraftKey hashCode and string representation
 
 diff --git a/main/java/net/minecraft/server/MinecraftKey.java b/main/java/net/minecraft/server/MinecraftKey.java
 new file mode 100644
-index 0000000..294f756
+index 00000000..294f7567
 --- /dev/null
 +++ b/main/java/net/minecraft/server/MinecraftKey.java
 @@ -0,0 +1,118 @@
@@ -134,7 +134,7 @@ index 0000000..294f756
 +}
 diff --git a/test/java/net/minecraft/server/MinecraftKeyTest.java b/test/java/net/minecraft/server/MinecraftKeyTest.java
 new file mode 100644
-index 0000000..b079534
+index 00000000..b0795340
 --- /dev/null
 +++ b/test/java/net/minecraft/server/MinecraftKeyTest.java
 @@ -0,0 +1,29 @@

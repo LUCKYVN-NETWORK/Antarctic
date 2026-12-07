@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 18:18:55 +0700
-Subject: [PATCH 082/270] Configurable only player pushable
+Subject: [PATCH 082/280] Configurable only player pushable
 
 - Allow skipping non-player mob-to-mob pushing and cramming scans
 
@@ -10,7 +10,7 @@ Subject: [PATCH 082/270] Configurable only player pushable
 - Add gameplay.collisions.only-player-pushable toggle (default false for vanilla parity)
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index b897ed8..ba93e90 100644
+index b897ed80..ba93e903 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -6,6 +6,7 @@ import com.destroystokyo.paper.config.toml.annotations.HotReloadUnsupported;
@@ -32,7 +32,7 @@ index b897ed8..ba93e90 100644
      private static File configFile = new File("antarctic.toml");
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Collisions.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Collisions.java
 new file mode 100644
-index 0000000..6e8f4c8
+index 00000000..6e8f4c80
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Collisions.java
 @@ -0,0 +1,21 @@
@@ -58,7 +58,7 @@ index 0000000..6e8f4c8
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/EntityArmorStand.java b/main/java/net/minecraft/server/EntityArmorStand.java
-index de83e8f..e30dddd 100644
+index de83e8f2..e30dddd0 100644
 --- a/main/java/net/minecraft/server/EntityArmorStand.java
 +++ b/main/java/net/minecraft/server/EntityArmorStand.java
 @@ -312,6 +312,11 @@ public class EntityArmorStand extends EntityLiving {
@@ -74,7 +74,7 @@ index de83e8f..e30dddd 100644
  
          for (int i = 0; i < list.size(); ++i) {
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index e150150..2f304bf 100644
+index e1501505..2f304bf3 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -2240,6 +2240,11 @@ public abstract class EntityLiving extends Entity {
@@ -103,7 +103,7 @@ index e150150..2f304bf 100644
  
 diff --git a/test/java/net/minecraft/server/OnlyPlayerPushableTest.java b/test/java/net/minecraft/server/OnlyPlayerPushableTest.java
 new file mode 100644
-index 0000000..500b4f3
+index 00000000..500b4f31
 --- /dev/null
 +++ b/test/java/net/minecraft/server/OnlyPlayerPushableTest.java
 @@ -0,0 +1,13 @@

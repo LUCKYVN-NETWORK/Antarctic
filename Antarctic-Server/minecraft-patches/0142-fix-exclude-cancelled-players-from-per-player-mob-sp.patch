@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:19:27 +0700
-Subject: [PATCH 142/270] fix: exclude cancelled players from per-player mob
+Subject: [PATCH 142/280] fix: exclude cancelled players from per-player mob
  spawn caps
 
 
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index 0417796..61c1aa2 100644
+index 0417796a..61c1aa25 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -439,11 +439,6 @@ public final class SpawnerCreature {

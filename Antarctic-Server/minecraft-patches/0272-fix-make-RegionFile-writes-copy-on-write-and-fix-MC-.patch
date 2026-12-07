@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 7 Dec 2026 11:35:29 +0700
-Subject: [PATCH 272/272] fix: make RegionFile writes copy-on-write and fix
+Subject: [PATCH 272/280] fix: make RegionFile writes copy-on-write and fix
  MC-92916 header wipe
 
 
 diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
-index 9674e12..d780167 100644
+index 9674e129..d7801678 100644
 --- a/main/java/net/minecraft/server/RegionFile.java
 +++ b/main/java/net/minecraft/server/RegionFile.java
 @@ -25,6 +25,7 @@ import javax.annotation.Nullable;
@@ -440,7 +440,7 @@ index 9674e12..d780167 100644
  
      synchronized NBTTagCompound getOversizedData(int x, int z) throws IOException {
 diff --git a/main/java/net/minecraft/server/RegionFileCache.java b/main/java/net/minecraft/server/RegionFileCache.java
-index 2e89479..5d94382 100644
+index 2e89479d..5d943823 100644
 --- a/main/java/net/minecraft/server/RegionFileCache.java
 +++ b/main/java/net/minecraft/server/RegionFileCache.java
 @@ -162,6 +162,7 @@ public class RegionFileCache {
@@ -462,7 +462,7 @@ index 2e89479..5d94382 100644
              e.printStackTrace();
 diff --git a/test/java/net/minecraft/server/RegionFileIntegrityAndCowTest.java b/test/java/net/minecraft/server/RegionFileIntegrityAndCowTest.java
 new file mode 100644
-index 0000000..47a949f
+index 00000000..47a949f7
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RegionFileIntegrityAndCowTest.java
 @@ -0,0 +1,403 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 25 Nov 2026 14:20:42 +0700
-Subject: [PATCH 198/270] perf: track section observer counts to skip interior
+Subject: [PATCH 198/280] perf: track section observer counts to skip interior
  observer scans
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 1cd81ad..461a199 100644
+index 1cd81ad9..461a199c 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -623,6 +623,26 @@ public class Chunk {
@@ -37,7 +37,7 @@ index 1cd81ad..461a199 100644
      // Paper end
          if (this.world.N() == WorldType.DEBUG_ALL_BLOCK_STATES) {
 diff --git a/main/java/net/minecraft/server/ChunkSection.java b/main/java/net/minecraft/server/ChunkSection.java
-index 6a3c9ac..92ec2d1 100644
+index 6a3c9ac7..92ec2d17 100644
 --- a/main/java/net/minecraft/server/ChunkSection.java
 +++ b/main/java/net/minecraft/server/ChunkSection.java
 @@ -8,6 +8,7 @@ public class ChunkSection {
@@ -157,7 +157,7 @@ index 6a3c9ac..92ec2d1 100644
                  }
              }
 diff --git a/main/java/net/minecraft/server/DataPaletteBlock.java b/main/java/net/minecraft/server/DataPaletteBlock.java
-index 954c744..386889a 100644
+index 954c744b..386889a5 100644
 --- a/main/java/net/minecraft/server/DataPaletteBlock.java
 +++ b/main/java/net/minecraft/server/DataPaletteBlock.java
 @@ -431,6 +431,7 @@ public class DataPaletteBlock implements DataPaletteExpandable {
@@ -218,7 +218,7 @@ index 954c744..386889a 100644
      }
      // Antarctic end
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index feca496..d547e47 100644
+index feca496e..d547e470 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -896,6 +896,11 @@ public abstract class World implements IBlockAccess {

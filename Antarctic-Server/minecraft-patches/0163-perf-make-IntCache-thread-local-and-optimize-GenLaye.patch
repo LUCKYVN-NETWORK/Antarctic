@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 11:16:01 +0700
-Subject: [PATCH 163/270] perf: make IntCache thread-local and optimize
+Subject: [PATCH 163/280] perf: make IntCache thread-local and optimize
  GenLayer and RegistryID
 
 
 diff --git a/main/java/net/minecraft/server/GenLayer.java b/main/java/net/minecraft/server/GenLayer.java
 new file mode 100644
-index 0000000..84b49fd
+index 00000000..84b49fd7
 --- /dev/null
 +++ b/main/java/net/minecraft/server/GenLayer.java
 @@ -0,0 +1,174 @@
@@ -187,7 +187,7 @@ index 0000000..84b49fd
 +}
 diff --git a/main/java/net/minecraft/server/GenLayerZoom.java b/main/java/net/minecraft/server/GenLayerZoom.java
 new file mode 100644
-index 0000000..20a9c1f
+index 00000000..20a9c1f9
 --- /dev/null
 +++ b/main/java/net/minecraft/server/GenLayerZoom.java
 @@ -0,0 +1,59 @@
@@ -252,7 +252,7 @@ index 0000000..20a9c1f
 +}
 diff --git a/main/java/net/minecraft/server/GenLayerZoomFuzzy.java b/main/java/net/minecraft/server/GenLayerZoomFuzzy.java
 new file mode 100644
-index 0000000..61a3f6a
+index 00000000..61a3f6af
 --- /dev/null
 +++ b/main/java/net/minecraft/server/GenLayerZoomFuzzy.java
 @@ -0,0 +1,12 @@
@@ -269,7 +269,7 @@ index 0000000..61a3f6a
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/IntCache.java b/main/java/net/minecraft/server/IntCache.java
-index c725f71..140f34f 100644
+index c725f716..140f34f7 100644
 --- a/main/java/net/minecraft/server/IntCache.java
 +++ b/main/java/net/minecraft/server/IntCache.java
 @@ -1,63 +1,71 @@
@@ -389,7 +389,7 @@ index c725f71..140f34f 100644
  }
 diff --git a/main/java/net/minecraft/server/RegistryID.java b/main/java/net/minecraft/server/RegistryID.java
 new file mode 100644
-index 0000000..a5fae50
+index 00000000..a5fae50f
 --- /dev/null
 +++ b/main/java/net/minecraft/server/RegistryID.java
 @@ -0,0 +1,164 @@
@@ -559,7 +559,7 @@ index 0000000..a5fae50
 +}
 diff --git a/test/java/net/minecraft/server/IntCacheGenLayerRegistryPerfTest.java b/test/java/net/minecraft/server/IntCacheGenLayerRegistryPerfTest.java
 new file mode 100644
-index 0000000..294ea82
+index 00000000..294ea824
 --- /dev/null
 +++ b/test/java/net/minecraft/server/IntCacheGenLayerRegistryPerfTest.java
 @@ -0,0 +1,276 @@

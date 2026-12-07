@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 14:51:42 +0700
-Subject: [PATCH 070/270] Skip BlockPhysicsEvent work when no listeners are
+Subject: [PATCH 070/280] Skip BlockPhysicsEvent work when no listeners are
  registered
 
 - Hoist a BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length != 0 check into World neighborChanged so the event, its CraftBlock snapshot and the dispatch are skipped entirely when no plugin listens (backport of Leaf MC 0256; BlockPhysicsEvent can fire 50k+/sec during redstone, liquid and sand activity)
@@ -9,7 +9,7 @@ Subject: [PATCH 070/270] Skip BlockPhysicsEvent work when no listeners are
 - Add EventShortCircuitTest pinning the HandlerList and SimplePluginManager semantics the hoist relies on: fresh lists report zero listeners, zero-listener dispatch never cancels, and register/unregister flips the check live with no staleness
 
 diff --git a/main/java/net/minecraft/server/BlockPlant.java b/main/java/net/minecraft/server/BlockPlant.java
-index 16c8156..6f30323 100644
+index 16c81562..6f303230 100644
 --- a/main/java/net/minecraft/server/BlockPlant.java
 +++ b/main/java/net/minecraft/server/BlockPlant.java
 @@ -41,7 +41,8 @@ public class BlockPlant extends Block {
@@ -23,7 +23,7 @@ index 16c8156..6f30323 100644
              }
              // CraftBukkit end
 diff --git a/main/java/net/minecraft/server/BlockTallPlant.java b/main/java/net/minecraft/server/BlockTallPlant.java
-index e3ebf6f..4517717 100644
+index e3ebf6fc..4517717d 100644
 --- a/main/java/net/minecraft/server/BlockTallPlant.java
 +++ b/main/java/net/minecraft/server/BlockTallPlant.java
 @@ -49,7 +49,8 @@ public class BlockTallPlant extends BlockPlant implements IBlockFragilePlantElem
@@ -37,7 +37,7 @@ index e3ebf6f..4517717 100644
              }
              // CraftBukkit end
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index fbe16eb..589bb8a 100644
+index fbe16ebc..589bb8ad 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -594,7 +594,7 @@ public abstract class World implements IBlockAccess {
@@ -50,7 +50,7 @@ index fbe16eb..589bb8a 100644
                      this.getServer().getPluginManager().callEvent(event);
  
 diff --git a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
-index f1a3ca9..835f143 100644
+index f1a3ca95..835f143e 100644
 --- a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 +++ b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 @@ -1148,6 +1148,10 @@ public class CraftEventFactory {
@@ -66,7 +66,7 @@ index f1a3ca9..835f143 100644
          world.getServer().getPluginManager().callEvent(event);
 diff --git a/test/java/org/bukkit/event/EventShortCircuitTest.java b/test/java/org/bukkit/event/EventShortCircuitTest.java
 new file mode 100644
-index 0000000..7413846
+index 00000000..74138462
 --- /dev/null
 +++ b/test/java/org/bukkit/event/EventShortCircuitTest.java
 @@ -0,0 +1,174 @@

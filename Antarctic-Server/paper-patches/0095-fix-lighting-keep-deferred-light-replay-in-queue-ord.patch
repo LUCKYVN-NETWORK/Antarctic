@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 18 Nov 2026 13:10:06 +0700
-Subject: [PATCH 095/270] fix(lighting): keep deferred light replay in queue
+Subject: [PATCH 095/280] fix(lighting): keep deferred light replay in queue
  order after a chunk reloads
 
 A chunk that unloaded while queued kept its old slot in the ready queue. When it reloaded and was queued again, the stale slot made it replay before chunks queued in between, breaking the oldest-queued-first order. Each slot now carries a never-reused sequence number and is skipped once the chunk is cleared.
@@ -9,7 +9,7 @@ A chunk that unloaded while queued kept its old slot in the ready queue. When it
 Replay order is documented as grouped per chunk (entries keep recording order within a chunk, chunks replay in readiness order), not global recording order. Tests pin that contract and compare 300 random operation sequences against a plain reference model.
 
 diff --git a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
-index 451bdc1..19e00e7 100644
+index 451bdc11..19e00e7e 100644
 --- a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
 +++ b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
 @@ -1,9 +1,9 @@
@@ -150,7 +150,7 @@ index 451bdc1..19e00e7 100644
          return this.total;
      }
 diff --git a/test/java/me/stella/antarctic/collection/PendingLightRegistryTest.java b/test/java/me/stella/antarctic/collection/PendingLightRegistryTest.java
-index 9db4aa6..a20f0d1 100644
+index 9db4aa65..a20f0d19 100644
 --- a/test/java/me/stella/antarctic/collection/PendingLightRegistryTest.java
 +++ b/test/java/me/stella/antarctic/collection/PendingLightRegistryTest.java
 @@ -136,6 +136,59 @@ public class PendingLightRegistryTest {

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 10:28:15 +0700
-Subject: [PATCH 157/270] perf: optimize Chunk initial lighting, recheckGaps
+Subject: [PATCH 157/280] perf: optimize Chunk initial lighting, recheckGaps
  and entity slice maps
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 848d93c..b3a4e94 100644
+index 848d93cd..b3a4e94b 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -28,6 +28,7 @@ public class Chunk {
@@ -379,7 +379,7 @@ index 848d93c..b3a4e94 100644
          }
  
 diff --git a/main/java/net/minecraft/server/ChunkSection.java b/main/java/net/minecraft/server/ChunkSection.java
-index 53341f8..6a3c9ac 100644
+index 53341f8c..6a3c9ac7 100644
 --- a/main/java/net/minecraft/server/ChunkSection.java
 +++ b/main/java/net/minecraft/server/ChunkSection.java
 @@ -7,6 +7,7 @@ public class ChunkSection {
@@ -496,7 +496,7 @@ index 53341f8..6a3c9ac 100644
                  }
              }
 diff --git a/main/java/net/minecraft/server/DataPaletteBlock.java b/main/java/net/minecraft/server/DataPaletteBlock.java
-index 2416569..954c744 100644
+index 24165696..954c744b 100644
 --- a/main/java/net/minecraft/server/DataPaletteBlock.java
 +++ b/main/java/net/minecraft/server/DataPaletteBlock.java
 @@ -430,6 +430,7 @@ public class DataPaletteBlock implements DataPaletteExpandable {
@@ -556,7 +556,7 @@ index 2416569..954c744 100644
      }
      // Antarctic end
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index ae977c8..33ae2b3 100644
+index ae977c80..33ae2b3f 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -94,6 +94,7 @@ public abstract class World implements IBlockAccess {
@@ -619,7 +619,7 @@ index ae977c8..33ae2b3 100644
      private boolean a(@Nullable Entity entity, AxisAlignedBB axisalignedbb, boolean flag, @Nullable List<AxisAlignedBB> list) {
 diff --git a/test/java/net/minecraft/server/ChunkInitLightingAndGapsPerfTest.java b/test/java/net/minecraft/server/ChunkInitLightingAndGapsPerfTest.java
 new file mode 100644
-index 0000000..5793a7c
+index 00000000..5793a7c2
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ChunkInitLightingAndGapsPerfTest.java
 @@ -0,0 +1,282 @@

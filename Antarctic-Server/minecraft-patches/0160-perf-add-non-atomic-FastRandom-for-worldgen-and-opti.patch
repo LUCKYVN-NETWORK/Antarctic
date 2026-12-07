@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 10:52:22 +0700
-Subject: [PATCH 160/270] perf: add non-atomic FastRandom for worldgen and
+Subject: [PATCH 160/280] perf: add non-atomic FastRandom for worldgen and
  optimize cave carvers
 
 
 diff --git a/main/java/me/stella/antarctic/math/FastRandom.java b/main/java/me/stella/antarctic/math/FastRandom.java
 new file mode 100644
-index 0000000..6974109
+index 00000000..69741090
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/math/FastRandom.java
 @@ -0,0 +1,103 @@
@@ -115,7 +115,7 @@ index 0000000..6974109
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/ChunkProviderGenerate.java b/main/java/net/minecraft/server/ChunkProviderGenerate.java
-index 0cbf3c7..901b032 100644
+index 0cbf3c77..901b0323 100644
 --- a/main/java/net/minecraft/server/ChunkProviderGenerate.java
 +++ b/main/java/net/minecraft/server/ChunkProviderGenerate.java
 @@ -52,7 +52,7 @@ public class ChunkProviderGenerate implements ChunkGenerator {
@@ -129,7 +129,7 @@ index 0cbf3c7..901b032 100644
          this.l = new NoiseGeneratorOctaves(this.i, 8);
 diff --git a/main/java/net/minecraft/server/WorldGenBase.java b/main/java/net/minecraft/server/WorldGenBase.java
 new file mode 100644
-index 0000000..586c152
+index 00000000..586c152a
 --- /dev/null
 +++ b/main/java/net/minecraft/server/WorldGenBase.java
 @@ -0,0 +1,44 @@
@@ -179,7 +179,7 @@ index 0000000..586c152
 +}
 diff --git a/main/java/net/minecraft/server/WorldGenCanyon.java b/main/java/net/minecraft/server/WorldGenCanyon.java
 new file mode 100644
-index 0000000..8a28192
+index 00000000..8a28192f
 --- /dev/null
 +++ b/main/java/net/minecraft/server/WorldGenCanyon.java
 @@ -0,0 +1,234 @@
@@ -419,7 +419,7 @@ index 0000000..8a28192
 +}
 diff --git a/main/java/net/minecraft/server/WorldGenCaves.java b/main/java/net/minecraft/server/WorldGenCaves.java
 new file mode 100644
-index 0000000..47aabc4
+index 00000000..47aabc4e
 --- /dev/null
 +++ b/main/java/net/minecraft/server/WorldGenCaves.java
 @@ -0,0 +1,268 @@
@@ -693,7 +693,7 @@ index 0000000..47aabc4
 +}
 diff --git a/test/java/net/minecraft/server/FastRandomAndCarverPerfTest.java b/test/java/net/minecraft/server/FastRandomAndCarverPerfTest.java
 new file mode 100644
-index 0000000..ec66315
+index 00000000..ec66315c
 --- /dev/null
 +++ b/test/java/net/minecraft/server/FastRandomAndCarverPerfTest.java
 @@ -0,0 +1,285 @@

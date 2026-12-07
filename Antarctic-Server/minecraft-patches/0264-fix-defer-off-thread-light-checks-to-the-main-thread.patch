@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 6 Dec 2026 22:25:41 +0700
-Subject: [PATCH 264/270] fix: defer off-thread light checks to the main thread
+Subject: [PATCH 264/280] fix: defer off-thread light checks to the main thread
 
 World.c(EnumSkyBlock, BlockPosition) runs its BFS through the shared J
 queue and feeds the deferred and hot light registries, all main-thread
@@ -16,7 +16,7 @@ check had run on the main thread. Main-thread checks only pay one
 thread compare.
 
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 4380ed1..59687c8 100644
+index 4380ed14..59687c87 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -4385,6 +4385,15 @@ public abstract class World implements IBlockAccess {
@@ -37,7 +37,7 @@ index 4380ed1..59687c8 100644
          if (chunk == null || !chunk.areNeighborsLoaded(1) /*!this.areChunksLoaded(blockposition, 17, false)*/) {
 diff --git a/test/java/net/minecraft/server/AsyncLightConfinementTest.java b/test/java/net/minecraft/server/AsyncLightConfinementTest.java
 new file mode 100644
-index 0000000..da38b27
+index 00000000..da38b278
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AsyncLightConfinementTest.java
 @@ -0,0 +1,205 @@

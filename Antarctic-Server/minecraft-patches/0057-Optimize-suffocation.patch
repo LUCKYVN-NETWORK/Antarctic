@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: AlexProgrammerDE <40795980+AlexProgrammerDE@users.noreply.github.com>
 Date: Sat, 18 Jun 2022 10:11:13 +0200
-Subject: [PATCH 057/270] Optimize suffocation
+Subject: [PATCH 057/280] Optimize suffocation
 
 - Backport Dionysus server/0051-Optimize-suffocation.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
@@ -11,7 +11,7 @@ Subject: [PATCH 057/270] Optimize suffocation
 - EntityLiving: throttle inBlock collision checks when entity is within invulnerability window
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
-index 9c5f8bd..6eacb9b 100644
+index 9c5f8bd4..6eacb9ba 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -198,4 +198,11 @@ public class AntarcticConfig {
@@ -27,7 +27,7 @@ index 9c5f8bd..6eacb9b 100644
 +
  }
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 5909b8c..4be93f6 100644
+index 5909b8c5..4be93f63 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -209,7 +209,7 @@ public abstract class EntityLiving extends Entity {

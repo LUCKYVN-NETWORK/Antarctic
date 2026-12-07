@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 10:23:10 +0700
-Subject: [PATCH 228/270] fix: preserve base NMS fields and ChunkSection
+Subject: [PATCH 228/280] fix: preserve base NMS fields and ChunkSection
  subclass contract
 
 
 diff --git a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
-index 2ec153c..4a1d0eb 100644
+index 2ec153c4..4a1d0eb2 100644
 --- a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 +++ b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
 @@ -160,6 +160,39 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
@@ -50,7 +50,7 @@ index 2ec153c..4a1d0eb 100644
       * Collects every element whose block X is in {@code [minX, maxX)} and block Z is in {@code [minZ, maxZ)}, in
       * {@code compareTo} order, optionally removing them.
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index df3496e..4635938 100644
+index df3496e5..4635938e 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -28,7 +28,8 @@ import org.bukkit.event.world.ChunkUnloadEvent;
@@ -109,7 +109,7 @@ index df3496e..4635938 100644
  
      public List<BiomeBase.BiomeMeta> a(EnumCreatureType enumcreaturetype, BlockPosition blockposition) {
 diff --git a/main/java/net/minecraft/server/ChunkSection.java b/main/java/net/minecraft/server/ChunkSection.java
-index 92ec2d1..85e79bc 100644
+index 92ec2d17..85e79bcd 100644
 --- a/main/java/net/minecraft/server/ChunkSection.java
 +++ b/main/java/net/minecraft/server/ChunkSection.java
 @@ -9,6 +9,7 @@ public class ChunkSection {
@@ -155,7 +155,7 @@ index 92ec2d1..85e79bc 100644
      // Antarctic end
  
 diff --git a/main/java/net/minecraft/server/EntityInsentient.java b/main/java/net/minecraft/server/EntityInsentient.java
-index a2bba19..2ab29c4 100644
+index a2bba19c..2ab29c4a 100644
 --- a/main/java/net/minecraft/server/EntityInsentient.java
 +++ b/main/java/net/minecraft/server/EntityInsentient.java
 @@ -49,6 +49,8 @@ public abstract class EntityInsentient extends EntityLiving {
@@ -328,7 +328,7 @@ index a2bba19..2ab29c4 100644
          return new EntityAIBodyControl(this);
      }
 diff --git a/main/java/net/minecraft/server/FileIOThread.java b/main/java/net/minecraft/server/FileIOThread.java
-index 9f3aab2..1650400 100644
+index 9f3aab24..16504000 100644
 --- a/main/java/net/minecraft/server/FileIOThread.java
 +++ b/main/java/net/minecraft/server/FileIOThread.java
 @@ -10,6 +10,8 @@ public class FileIOThread implements Runnable {
@@ -357,7 +357,7 @@ index 9f3aab2..1650400 100644
              } else {
                  this.requeued.add(iasyncchunksaver);
 diff --git a/main/java/net/minecraft/server/PathfinderGoalSelector.java b/main/java/net/minecraft/server/PathfinderGoalSelector.java
-index cfc624d..568c487 100644
+index cfc624d7..568c487c 100644
 --- a/main/java/net/minecraft/server/PathfinderGoalSelector.java
 +++ b/main/java/net/minecraft/server/PathfinderGoalSelector.java
 @@ -11,8 +11,10 @@ import org.apache.logging.log4j.Logger;
@@ -442,7 +442,7 @@ index cfc624d..568c487 100644
          if (len == 0) {
              return true;
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index ccd55ab..5d2b98a 100644
+index ccd55ab7..5d2b98a6 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -27,6 +27,115 @@ public final class SpawnerCreature {
@@ -562,7 +562,7 @@ index ccd55ab..5d2b98a 100644
      private final ArrayList<EntityPlayer> localCapPlayers = new ArrayList<EntityPlayer>(64);
      private final IntArrayList localCapPlayerChunkX = new IntArrayList(64);
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index cd462a9..323064d 100644
+index cd462a95..323064de 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -50,7 +50,8 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -1072,7 +1072,7 @@ index cd462a9..323064d 100644
      }
  }
 diff --git a/main/java/org/bukkit/craftbukkit/util/HashTreeSet.java b/main/java/org/bukkit/craftbukkit/util/HashTreeSet.java
-index cd864c4..e7aa314 100644
+index cd864c40..e7aa314d 100644
 --- a/main/java/org/bukkit/craftbukkit/util/HashTreeSet.java
 +++ b/main/java/org/bukkit/craftbukkit/util/HashTreeSet.java
 @@ -8,11 +8,18 @@ import java.util.TreeSet;
@@ -1097,7 +1097,7 @@ index cd864c4..e7aa314 100644
  
      @Override
 diff --git a/test/java/net/minecraft/server/BlockActionGuardTest.java b/test/java/net/minecraft/server/BlockActionGuardTest.java
-index f98af1c..a6ef50a 100644
+index f98af1c8..a6ef50a9 100644
 --- a/test/java/net/minecraft/server/BlockActionGuardTest.java
 +++ b/test/java/net/minecraft/server/BlockActionGuardTest.java
 @@ -134,7 +134,7 @@ public class BlockActionGuardTest {
@@ -1120,7 +1120,7 @@ index f98af1c..a6ef50a 100644
          vField.setAccessible(true);
 diff --git a/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java b/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
 new file mode 100644
-index 0000000..20a106f
+index 00000000..20a106ff
 --- /dev/null
 +++ b/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
 @@ -0,0 +1,295 @@
@@ -1420,7 +1420,7 @@ index 0000000..20a106f
 +    }
 +}
 diff --git a/test/java/net/minecraft/server/RedstoneGuardTest.java b/test/java/net/minecraft/server/RedstoneGuardTest.java
-index 0e633a4..e93d73f 100644
+index 0e633a43..e93d73fb 100644
 --- a/test/java/net/minecraft/server/RedstoneGuardTest.java
 +++ b/test/java/net/minecraft/server/RedstoneGuardTest.java
 @@ -225,13 +225,13 @@ public class RedstoneGuardTest {
@@ -1440,7 +1440,7 @@ index 0e633a4..e93d73f 100644
          wField.set(world, new java.util.ArrayDeque<NextTickListEntry>());
  
 diff --git a/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java b/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
-index b43150d..97164aa 100644
+index b43150df..97164aaa 100644
 --- a/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
 +++ b/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
 @@ -30,15 +30,15 @@ public class WorldServerPendingTickPerfTest {

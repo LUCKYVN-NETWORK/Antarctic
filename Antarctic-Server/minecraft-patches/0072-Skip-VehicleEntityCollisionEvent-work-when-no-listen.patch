@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 14:53:24 +0700
-Subject: [PATCH 072/270] Skip VehicleEntityCollisionEvent work when no
+Subject: [PATCH 072/280] Skip VehicleEntityCollisionEvent work when no
  listeners are registered
 
 - Hoist a VehicleEntityCollisionEvent.getHandlerList().getRegisteredListeners().length != 0 check around both collision event firing sites in EntityBoat collide so the event, its entity snapshots and the dispatch are skipped entirely when no plugin listens (backport of Leaf MC 0311)
@@ -9,7 +9,7 @@ Subject: [PATCH 072/270] Skip VehicleEntityCollisionEvent work when no
 - Dense minecart or boat traffic no longer allocates collision events per entity pair per tick when no vehicle listeners are registered
 
 diff --git a/main/java/net/minecraft/server/EntityBoat.java b/main/java/net/minecraft/server/EntityBoat.java
-index 164e21f..7e7a889 100644
+index 164e21fe..7e7a8892 100644
 --- a/main/java/net/minecraft/server/EntityBoat.java
 +++ b/main/java/net/minecraft/server/EntityBoat.java
 @@ -159,22 +159,26 @@ public class EntityBoat extends Entity {
@@ -48,7 +48,7 @@ index 164e21f..7e7a889 100644
              // CraftBukkit end
              super.collide(entity);
 diff --git a/main/java/net/minecraft/server/EntityMinecartAbstract.java b/main/java/net/minecraft/server/EntityMinecartAbstract.java
-index 1f40254..8ac1232 100644
+index 1f402548..8ac12329 100644
 --- a/main/java/net/minecraft/server/EntityMinecartAbstract.java
 +++ b/main/java/net/minecraft/server/EntityMinecartAbstract.java
 @@ -346,21 +346,25 @@ public abstract class EntityMinecartAbstract extends Entity implements INamableT

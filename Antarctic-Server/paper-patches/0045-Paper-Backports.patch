@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Fri, 24 Dec 2021 16:29:14 -0600
-Subject: [PATCH 045/270] Paper Backports
+Subject: [PATCH 045/280] Paper Backports
 
 - Backport Dionysus server/0022-Paper-Backports.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
@@ -15,7 +15,7 @@ Subject: [PATCH 045/270] Paper Backports
 - Main: cap jdk.nio.maxCachedBufferSize to 256KB to avoid direct buffer leaks
 
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 82c3a84..5909b8c 100644
+index 82c3a84e..5909b8c5 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -1564,6 +1564,7 @@ public abstract class EntityLiving extends Entity {
@@ -28,7 +28,7 @@ index 82c3a84..5909b8c 100644
              return this.getEquipment(EnumItemSlot.MAINHAND);
 diff --git a/main/java/net/minecraft/server/EnumDirection.java b/main/java/net/minecraft/server/EnumDirection.java
 new file mode 100644
-index 0000000..0abe44a
+index 00000000..0abe44a5
 --- /dev/null
 +++ b/main/java/net/minecraft/server/EnumDirection.java
 @@ -0,0 +1,303 @@
@@ -336,7 +336,7 @@ index 0000000..0abe44a
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index 3b982f9..b79003e 100644
+index 3b982f99..b79003e1 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -484,6 +484,7 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
@@ -378,7 +378,7 @@ index 3b982f9..b79003e 100644
  
          int i;
 diff --git a/main/java/net/minecraft/server/NBTTagCompound.java b/main/java/net/minecraft/server/NBTTagCompound.java
-index 82c2537..035a171 100644
+index 82c2537b..035a1714 100644
 --- a/main/java/net/minecraft/server/NBTTagCompound.java
 +++ b/main/java/net/minecraft/server/NBTTagCompound.java
 @@ -1,7 +1,5 @@
@@ -469,7 +469,7 @@ index 82c2537..035a171 100644
  
      public boolean equals(Object object) {
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index 40daaaf..7836962 100644
+index 40daaaf9..78369621 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -1074,10 +1074,13 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -490,7 +490,7 @@ index 40daaaf..7836962 100644
      }
  
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 84779ad..3234115 100644
+index 84779ad9..32341152 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -2115,20 +2115,19 @@ public abstract class World implements IBlockAccess {
@@ -519,7 +519,7 @@ index 84779ad..3234115 100644
                  tileentity = this.F(blockposition);
              }
 diff --git a/main/java/org/bukkit/craftbukkit/CraftServer.java b/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 432a863..8a58018 100644
+index 432a863f..8a58018a 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -808,6 +808,35 @@ public final class CraftServer implements Server {
@@ -559,7 +559,7 @@ index 432a863..8a58018 100644
      public void reloadData() {
          console.reload();
 diff --git a/main/java/org/bukkit/craftbukkit/Main.java b/main/java/org/bukkit/craftbukkit/Main.java
-index 9df1b73..efee7d9 100644
+index 9df1b732..efee7d90 100644
 --- a/main/java/org/bukkit/craftbukkit/Main.java
 +++ b/main/java/org/bukkit/craftbukkit/Main.java
 @@ -22,6 +22,7 @@ public class Main {

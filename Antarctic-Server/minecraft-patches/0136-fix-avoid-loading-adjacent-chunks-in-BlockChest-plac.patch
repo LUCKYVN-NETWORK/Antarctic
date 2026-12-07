@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:56:26 +0700
-Subject: [PATCH 136/270] fix: avoid loading adjacent chunks in BlockChest
+Subject: [PATCH 136/280] fix: avoid loading adjacent chunks in BlockChest
  placement checks
 
 
 diff --git a/main/java/net/minecraft/server/BlockChest.java b/main/java/net/minecraft/server/BlockChest.java
-index 98e651f..ab2a332 100644
+index 98e651fb..ab2a3329 100644
 --- a/main/java/net/minecraft/server/BlockChest.java
 +++ b/main/java/net/minecraft/server/BlockChest.java
 @@ -36,19 +36,23 @@ public class BlockChest extends BlockTileEntity {
@@ -95,7 +95,7 @@ index 98e651f..ab2a332 100644
                  EnumDirection enumdirection2;
 diff --git a/test/java/net/minecraft/server/BlockChestNoChunkLoadTest.java b/test/java/net/minecraft/server/BlockChestNoChunkLoadTest.java
 new file mode 100644
-index 0000000..0351189
+index 00000000..0351189a
 --- /dev/null
 +++ b/test/java/net/minecraft/server/BlockChestNoChunkLoadTest.java
 @@ -0,0 +1,75 @@

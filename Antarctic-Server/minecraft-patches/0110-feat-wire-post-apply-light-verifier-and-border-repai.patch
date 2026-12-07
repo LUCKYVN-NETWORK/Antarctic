@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 10:16:36 +0700
-Subject: [PATCH 110/270] feat: wire post-apply light verifier and border
+Subject: [PATCH 110/280] feat: wire post-apply light verifier and border
  repair via PendingLightRegistry
 
 
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
-index a19b221..29514f5 100644
+index a19b221c..29514f52 100644
 --- a/main/java/net/minecraft/server/RelightService.java
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -18,6 +18,7 @@ import java.util.concurrent.ThreadFactory;
@@ -144,7 +144,7 @@ index a19b221..29514f5 100644
  
      // ----------------------------------------------------------------------------- internal state records
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 5c0b8a1..516ce85 100644
+index 5c0b8a16..516ce852 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -769,6 +769,10 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -160,7 +160,7 @@ index 5c0b8a1..516ce85 100644
              this.relightService.shutdown();
 diff --git a/test/java/net/minecraft/server/RelightVerifierTest.java b/test/java/net/minecraft/server/RelightVerifierTest.java
 new file mode 100644
-index 0000000..567b954
+index 00000000..567b9544
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RelightVerifierTest.java
 @@ -0,0 +1,131 @@

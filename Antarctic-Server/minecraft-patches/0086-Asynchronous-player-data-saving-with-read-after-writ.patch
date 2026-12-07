@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 21:34:17 +0700
-Subject: [PATCH 086/270] Asynchronous player data saving with read-after-write
+Subject: [PATCH 086/280] Asynchronous player data saving with read-after-write
  barrier
 
 - Port asynchronous player data saving from Leaf
@@ -12,7 +12,7 @@ Subject: [PATCH 086/270] Asynchronous player data saving with read-after-write
 - Gate behind async-playerdata-saving toml toggle disabled by default
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index c2b769f..b5d018d 100644
+index c2b769f0..b5d018d9 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -3,6 +3,7 @@ package com.destroystokyo.paper.config.toml;
@@ -34,7 +34,7 @@ index c2b769f..b5d018d 100644
              new MapDecorations(), new Books());
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/AsyncPlayerDataSaving.java b/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/AsyncPlayerDataSaving.java
 new file mode 100644
-index 0000000..f1c6ad4
+index 00000000..f1c6ad4a
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/AsyncPlayerDataSaving.java
 @@ -0,0 +1,23 @@
@@ -62,7 +62,7 @@ index 0000000..f1c6ad4
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index b1efd69..18361e4 100644
+index b1efd69b..18361e46 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -1316,6 +1316,9 @@ public abstract class PlayerList {
@@ -84,7 +84,7 @@ index b1efd69..18361e4 100644
      // Paper end
  
 diff --git a/main/java/net/minecraft/server/WorldNBTStorage.java b/main/java/net/minecraft/server/WorldNBTStorage.java
-index 4bb6f60..f3f8e79 100644
+index 4bb6f600..f3f8e791 100644
 --- a/main/java/net/minecraft/server/WorldNBTStorage.java
 +++ b/main/java/net/minecraft/server/WorldNBTStorage.java
 @@ -11,6 +11,12 @@ import java.io.OutputStream;
@@ -264,7 +264,7 @@ index 4bb6f60..f3f8e79 100644
              if (file1.exists()) {
 diff --git a/test/java/net/minecraft/server/AsyncPlayerDataSavingTest.java b/test/java/net/minecraft/server/AsyncPlayerDataSavingTest.java
 new file mode 100644
-index 0000000..1e752e0
+index 00000000..1e752e00
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AsyncPlayerDataSavingTest.java
 @@ -0,0 +1,119 @@

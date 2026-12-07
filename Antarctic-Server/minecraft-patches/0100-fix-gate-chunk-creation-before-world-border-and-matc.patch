@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 09:25:33 +0700
-Subject: [PATCH 100/270] fix: gate chunk creation before world border and
+Subject: [PATCH 100/280] fix: gate chunk creation before world border and
  match vanilla chunk AABB
 
 
 diff --git a/main/java/net/minecraft/server/PlayerChunk.java b/main/java/net/minecraft/server/PlayerChunk.java
-index 3523777..b65e617 100644
+index 35237779..b65e6177 100644
 --- a/main/java/net/minecraft/server/PlayerChunk.java
 +++ b/main/java/net/minecraft/server/PlayerChunk.java
 @@ -64,7 +64,6 @@ public class PlayerChunk {
@@ -26,7 +26,7 @@ index 3523777..b65e617 100644
      }
  
 diff --git a/main/java/net/minecraft/server/PlayerChunkMap.java b/main/java/net/minecraft/server/PlayerChunkMap.java
-index 99652ae..00d8586 100644
+index 99652ae3..00d85865 100644
 --- a/main/java/net/minecraft/server/PlayerChunkMap.java
 +++ b/main/java/net/minecraft/server/PlayerChunkMap.java
 @@ -302,7 +302,9 @@ public class PlayerChunkMap {
@@ -113,7 +113,7 @@ index 99652ae..00d8586 100644
  
      private void e() {
 diff --git a/main/java/net/minecraft/server/WorldBorder.java b/main/java/net/minecraft/server/WorldBorder.java
-index f404894..9499b95 100644
+index f404894d..9499b950 100644
 --- a/main/java/net/minecraft/server/WorldBorder.java
 +++ b/main/java/net/minecraft/server/WorldBorder.java
 @@ -34,17 +34,16 @@ public class WorldBorder {
@@ -176,7 +176,7 @@ index f404894..9499b95 100644
      protected List<IWorldBorderListener> k() {
 diff --git a/test/java/net/minecraft/server/WorldBorderChunkBoundsTest.java b/test/java/net/minecraft/server/WorldBorderChunkBoundsTest.java
 new file mode 100644
-index 0000000..4e12d3a
+index 00000000..4e12d3a4
 --- /dev/null
 +++ b/test/java/net/minecraft/server/WorldBorderChunkBoundsTest.java
 @@ -0,0 +1,187 @@

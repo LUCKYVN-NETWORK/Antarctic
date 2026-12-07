@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 09:51:31 +0700
-Subject: [PATCH 206/270] perf: precheck MobSpawnerAbstract spawns and guard
+Subject: [PATCH 206/280] perf: precheck MobSpawnerAbstract spawns and guard
  zero-listener events
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
-index cd5b3a8..21c803e 100644
+index cd5b3a88..21c803e8 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 @@ -44,6 +44,12 @@ public class MobSpawning implements IConfigModule {
@@ -35,7 +35,7 @@ index cd5b3a8..21c803e 100644
              throw new IllegalArgumentException(
                  "optimizations.mob-spawning.per-player-mob-count-radius-chunks must be >= 0, got: " + perPlayerMobCountRadiusChunks
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 4542d3f..8c6657f 100644
+index 4542d3fe..8c6657f6 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -2392,6 +2392,10 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -50,7 +50,7 @@ index 4542d3f..8c6657f 100644
          event.getEntity().getServer().getPluginManager().callEvent(event);
          if (event.isCancelled()) {
 diff --git a/main/java/net/minecraft/server/MobSpawnerAbstract.java b/main/java/net/minecraft/server/MobSpawnerAbstract.java
-index 5a1d461..71fb158 100644
+index 5a1d461f..71fb1589 100644
 --- a/main/java/net/minecraft/server/MobSpawnerAbstract.java
 +++ b/main/java/net/minecraft/server/MobSpawnerAbstract.java
 @@ -27,6 +27,7 @@ public abstract class MobSpawnerAbstract {
@@ -135,7 +135,7 @@ index 5a1d461..71fb158 100644
  
 diff --git a/test/java/net/minecraft/server/MobSpawnerPrecheckParityTest.java b/test/java/net/minecraft/server/MobSpawnerPrecheckParityTest.java
 new file mode 100644
-index 0000000..6237317
+index 00000000..62373176
 --- /dev/null
 +++ b/test/java/net/minecraft/server/MobSpawnerPrecheckParityTest.java
 @@ -0,0 +1,278 @@

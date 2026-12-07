@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 11:24:37 +0700
-Subject: [PATCH 212/270] fix: guard UseItem NoCom chunk load and add
+Subject: [PATCH 212/280] fix: guard UseItem NoCom chunk load and add
  max-use-item-distance config
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index e274eb0..0873d23 100644
+index e274eb05..0873d230 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -11,6 +11,7 @@ import com.destroystokyo.paper.config.toml.modules.fixes.VanillaBugFix;
@@ -28,7 +28,7 @@ index e274eb0..0873d23 100644
      private static File configFile = new File("antarctic.toml");
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Player.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Player.java
 new file mode 100644
-index 0000000..7648a4c
+index 00000000..7648a4c5
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/Player.java
 @@ -0,0 +1,21 @@
@@ -54,7 +54,7 @@ index 0000000..7648a4c
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index 0cd42ca..3eae194 100644
+index 0cd42cae..3eae194c 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -1126,8 +1126,18 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -80,7 +80,7 @@ index 0cd42ca..3eae194 100644
      public void a(PacketPlayInBlockPlace packetplayinblockplace) {
 diff --git a/test/java/net/minecraft/server/UseItemNoComGuardTest.java b/test/java/net/minecraft/server/UseItemNoComGuardTest.java
 new file mode 100644
-index 0000000..682c708
+index 00000000..682c7080
 --- /dev/null
 +++ b/test/java/net/minecraft/server/UseItemNoComGuardTest.java
 @@ -0,0 +1,323 @@

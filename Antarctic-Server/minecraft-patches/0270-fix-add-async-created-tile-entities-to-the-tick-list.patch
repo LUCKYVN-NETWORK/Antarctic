@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 6 Dec 2026 22:54:17 +0700
-Subject: [PATCH 270/270] fix: add async-created tile entities to the tick list
+Subject: [PATCH 270/280] fix: add async-created tile entities to the tick list
  on the main thread
 
 World.a(TileEntity) appends to tileEntityListTick, an ArrayList the main
@@ -18,7 +18,7 @@ its tile entity at once, as before; only the tick list waits for the
 main thread. Main-thread calls only pay one thread compare.
 
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index f296929..5e19eb4 100644
+index f2969298..5e19eb4b 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -2903,6 +2903,14 @@ public abstract class World implements IBlockAccess {
@@ -47,7 +47,7 @@ index f296929..5e19eb4 100644
  
 diff --git a/test/java/net/minecraft/server/AsyncTileEntityTickListTest.java b/test/java/net/minecraft/server/AsyncTileEntityTickListTest.java
 new file mode 100644
-index 0000000..417e36a
+index 00000000..417e36a5
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AsyncTileEntityTickListTest.java
 @@ -0,0 +1,212 @@

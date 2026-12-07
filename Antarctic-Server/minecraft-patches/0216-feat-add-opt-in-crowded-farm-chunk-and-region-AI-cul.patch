@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 12:05:13 +0700
-Subject: [PATCH 216/270] feat: add opt-in crowded farm chunk and region AI
+Subject: [PATCH 216/280] feat: add opt-in crowded farm chunk and region AI
  culling with hysteresis
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index d7de231..7f6bfc0 100644
+index d7de2311..7f6bfc0f 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -18,6 +18,7 @@ import com.destroystokyo.paper.config.toml.modules.network.Deflate;
@@ -28,7 +28,7 @@ index d7de231..7f6bfc0 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/FarmAiCulling.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/FarmAiCulling.java
 new file mode 100644
-index 0000000..091efb4
+index 00000000..091efb47
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/FarmAiCulling.java
 @@ -0,0 +1,56 @@
@@ -89,7 +89,7 @@ index 0000000..091efb4
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 7bdffcc..4e3d9b2 100644
+index 7bdffcc6..4e3d9b21 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -919,6 +919,12 @@ public class Chunk {
@@ -193,7 +193,7 @@ index 7bdffcc..4e3d9b2 100644
          int i = blockposition.getX() & 15;
          int j = blockposition.getY();
 diff --git a/main/java/net/minecraft/server/EntityInsentient.java b/main/java/net/minecraft/server/EntityInsentient.java
-index 4829696..a2bba19 100644
+index 4829696d..a2bba19c 100644
 --- a/main/java/net/minecraft/server/EntityInsentient.java
 +++ b/main/java/net/minecraft/server/EntityInsentient.java
 @@ -675,6 +675,47 @@ public abstract class EntityInsentient extends EntityLiving {
@@ -260,7 +260,7 @@ index 4829696..a2bba19 100644
          this.world.methodProfiler.b();
 diff --git a/test/java/net/minecraft/server/FarmAiCullingTest.java b/test/java/net/minecraft/server/FarmAiCullingTest.java
 new file mode 100644
-index 0000000..c73ebdc
+index 00000000..c73ebdc9
 --- /dev/null
 +++ b/test/java/net/minecraft/server/FarmAiCullingTest.java
 @@ -0,0 +1,277 @@

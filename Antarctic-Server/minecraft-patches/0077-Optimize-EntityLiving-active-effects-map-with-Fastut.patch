@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 17:38:35 +0700
-Subject: [PATCH 077/270] Optimize EntityLiving active effects map with
+Subject: [PATCH 077/280] Optimize EntityLiving active effects map with
  Fastutil
 
 - Backport Leaf MC 0148 (Replace Entity active effects map with optimized collection)
@@ -10,7 +10,7 @@ Subject: [PATCH 077/270] Optimize EntityLiving active effects map with
 - Streamline tickPotionEffects to iterate values directly, eliminating secondary map lookups during potion ticking
 
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 3355bef..e150150 100644
+index 3355bef1..e1501505 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -46,7 +46,9 @@ public abstract class EntityLiving extends Entity {

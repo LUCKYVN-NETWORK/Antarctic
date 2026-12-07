@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 10:25:38 +0700
-Subject: [PATCH 113/270] feat: implement CraftWorld relightChunks and
+Subject: [PATCH 113/280] feat: implement CraftWorld relightChunks and
  isLightConsistent API
 
 
 diff --git a/main/java/org/bukkit/craftbukkit/CraftWorld.java b/main/java/org/bukkit/craftbukkit/CraftWorld.java
-index afb141c..7ac78ff 100644
+index afb141c6..7ac78fff 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftWorld.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftWorld.java
 @@ -284,6 +284,29 @@ public class CraftWorld implements World {
@@ -41,7 +41,7 @@ index afb141c..7ac78ff 100644
              return false;
 diff --git a/test/java/net/minecraft/server/CraftWorldRelightApiTest.java b/test/java/net/minecraft/server/CraftWorldRelightApiTest.java
 new file mode 100644
-index 0000000..efdf9f6
+index 00000000..efdf9f66
 --- /dev/null
 +++ b/test/java/net/minecraft/server/CraftWorldRelightApiTest.java
 @@ -0,0 +1,117 @@

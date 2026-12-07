@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 17:02:10 +0700
-Subject: [PATCH 182/270] perf: optimize PlayerConnection movement checks and
+Subject: [PATCH 182/280] perf: optimize PlayerConnection movement checks and
  chunk-cached World.c(AxisAlignedBB)
 
 
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index e5d7a6f..559a95e 100644
+index e5d7a6f9..559a95e7 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -389,7 +389,7 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -409,7 +409,7 @@ index e5d7a6f..559a95e 100644
  
                              this.B = d12 >= -0.03125D;
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 7c4e4d4..e3f115d 100644
+index 7c4e4d43..e3f115d5 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -2994,29 +2994,69 @@ public abstract class World implements IBlockAccess {
@@ -494,7 +494,7 @@ index 7c4e4d4..e3f115d 100644
      public boolean containsLiquid(AxisAlignedBB axisalignedbb) {
 diff --git a/test/java/net/minecraft/server/PlayerMoveAndCollisionPerfTest.java b/test/java/net/minecraft/server/PlayerMoveAndCollisionPerfTest.java
 new file mode 100644
-index 0000000..8518f6e
+index 00000000..8518f6e8
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PlayerMoveAndCollisionPerfTest.java
 @@ -0,0 +1,272 @@

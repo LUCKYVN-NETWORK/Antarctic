@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Dreeam <61569423+Dreeam-qwq@users.noreply.github.com>
 Date: Sun, 18 Oct 2026 02:31:59 +0700
-Subject: [PATCH 064/270] Add TOML configuration engine
+Subject: [PATCH 064/280] Add TOML configuration engine
 
 - Ported from Leaf Config v2 and the Leaf legacy converter (Winds-Studio/Leaf, GPL-3.0-only)
 - Add com.destroystokyo.paper.config.toml engine on Night-Config 3.8.0 with comment-preserving antarctic.toml
@@ -13,7 +13,7 @@ Subject: [PATCH 064/270] Add TOML configuration engine
 - Use builder().sync() instead of ofConcurrent(): Night-Config 3.8.0 debounces async saves to a background executor
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticCommand.java b/main/java/com/destroystokyo/paper/AntarcticCommand.java
-index e873b05..f332597 100644
+index e873b05c..f332597a 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticCommand.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticCommand.java
 @@ -1,5 +1,6 @@
@@ -35,7 +35,7 @@ index e873b05..f332597 100644
                  e.printStackTrace();
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 deleted file mode 100644
-index e33272f..0000000
+index e33272f6..00000000
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ /dev/null
 @@ -1,268 +0,0 @@
@@ -309,7 +309,7 @@ index e33272f..0000000
 -}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticLegacyConverter.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticLegacyConverter.java
 new file mode 100644
-index 0000000..e39f92e
+index 00000000..e39f92e8
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticLegacyConverter.java
 @@ -0,0 +1,80 @@
@@ -395,7 +395,7 @@ index 0000000..e39f92e
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 new file mode 100644
-index 0000000..a3a5888
+index 00000000..a3a5888b
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -0,0 +1,183 @@
@@ -584,7 +584,7 @@ index 0000000..a3a5888
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/EnumConfigCategory.java b/main/java/com/destroystokyo/paper/config/toml/EnumConfigCategory.java
 new file mode 100644
-index 0000000..95b0e1b
+index 00000000..95b0e1bd
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/EnumConfigCategory.java
 @@ -0,0 +1,25 @@
@@ -615,7 +615,7 @@ index 0000000..95b0e1b
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/IConfigModule.java b/main/java/com/destroystokyo/paper/config/toml/IConfigModule.java
 new file mode 100644
-index 0000000..cbd553d
+index 00000000..cbd553d6
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/IConfigModule.java
 @@ -0,0 +1,23 @@
@@ -644,7 +644,7 @@ index 0000000..cbd553d
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/annotations/ConfigInfo.java b/main/java/com/destroystokyo/paper/config/toml/annotations/ConfigInfo.java
 new file mode 100644
-index 0000000..03c8f8d
+index 00000000..03c8f8da
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/annotations/ConfigInfo.java
 @@ -0,0 +1,19 @@
@@ -669,7 +669,7 @@ index 0000000..03c8f8d
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/annotations/DoNotLoad.java b/main/java/com/destroystokyo/paper/config/toml/annotations/DoNotLoad.java
 new file mode 100644
-index 0000000..f4fa939
+index 00000000..f4fa9392
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/annotations/DoNotLoad.java
 @@ -0,0 +1,15 @@
@@ -690,7 +690,7 @@ index 0000000..f4fa939
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/annotations/Experimental.java b/main/java/com/destroystokyo/paper/config/toml/annotations/Experimental.java
 new file mode 100644
-index 0000000..62c4333
+index 00000000..62c4333d
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/annotations/Experimental.java
 @@ -0,0 +1,15 @@
@@ -711,7 +711,7 @@ index 0000000..62c4333
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/annotations/HotReloadUnsupported.java b/main/java/com/destroystokyo/paper/config/toml/annotations/HotReloadUnsupported.java
 new file mode 100644
-index 0000000..91f9920
+index 00000000..91f9920d
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/annotations/HotReloadUnsupported.java
 @@ -0,0 +1,15 @@
@@ -732,7 +732,7 @@ index 0000000..91f9920
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/fixes/Books.java b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/Books.java
 new file mode 100644
-index 0000000..562704c
+index 00000000..562704ca
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/Books.java
 @@ -0,0 +1,21 @@
@@ -759,7 +759,7 @@ index 0000000..562704c
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/fixes/MapDecorations.java b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/MapDecorations.java
 new file mode 100644
-index 0000000..c890f2c
+index 00000000..c890f2c2
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/MapDecorations.java
 @@ -0,0 +1,21 @@
@@ -786,7 +786,7 @@ index 0000000..c890f2c
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/ChunkOverloadDupe.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/ChunkOverloadDupe.java
 new file mode 100644
-index 0000000..b68062d
+index 00000000..b68062d6
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/ChunkOverloadDupe.java
 @@ -0,0 +1,34 @@
@@ -826,7 +826,7 @@ index 0000000..b68062d
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/MergeChecks.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/MergeChecks.java
 new file mode 100644
-index 0000000..9c2729b
+index 00000000..9c2729b8
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/MergeChecks.java
 @@ -0,0 +1,21 @@
@@ -853,7 +853,7 @@ index 0000000..9c2729b
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/misc/Privacy.java b/main/java/com/destroystokyo/paper/config/toml/modules/misc/Privacy.java
 new file mode 100644
-index 0000000..2c70a15
+index 00000000..2c70a154
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/misc/Privacy.java
 @@ -0,0 +1,21 @@
@@ -880,7 +880,7 @@ index 0000000..2c70a15
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/misc/Rebrand.java b/main/java/com/destroystokyo/paper/config/toml/modules/misc/Rebrand.java
 new file mode 100644
-index 0000000..56458cc
+index 00000000..56458ccb
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/misc/Rebrand.java
 @@ -0,0 +1,21 @@
@@ -907,7 +907,7 @@ index 0000000..56458cc
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/network/Deflate.java b/main/java/com/destroystokyo/paper/config/toml/modules/network/Deflate.java
 new file mode 100644
-index 0000000..2ea48fa
+index 00000000..2ea48faa
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/network/Deflate.java
 @@ -0,0 +1,33 @@
@@ -946,7 +946,7 @@ index 0000000..2ea48fa
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ArmourStands.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ArmourStands.java
 new file mode 100644
-index 0000000..a9a1fdc
+index 00000000..a9a1fdcd
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ArmourStands.java
 @@ -0,0 +1,21 @@
@@ -973,7 +973,7 @@ index 0000000..a9a1fdc
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Pathfinder.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Pathfinder.java
 new file mode 100644
-index 0000000..919a7ad
+index 00000000..919a7ad6
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Pathfinder.java
 @@ -0,0 +1,29 @@
@@ -1008,7 +1008,7 @@ index 0000000..919a7ad
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Projectiles.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Projectiles.java
 new file mode 100644
-index 0000000..62ff5a1
+index 00000000..62ff5a14
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Projectiles.java
 @@ -0,0 +1,24 @@
@@ -1038,7 +1038,7 @@ index 0000000..62ff5a1
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Suffocation.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Suffocation.java
 new file mode 100644
-index 0000000..2dbec93
+index 00000000..2dbec931
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Suffocation.java
 @@ -0,0 +1,21 @@
@@ -1065,7 +1065,7 @@ index 0000000..2dbec93
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/WorldBorder.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/WorldBorder.java
 new file mode 100644
-index 0000000..10cad4c
+index 00000000..10cad4c7
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/WorldBorder.java
 @@ -0,0 +1,21 @@
@@ -1091,7 +1091,7 @@ index 0000000..10cad4c
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/DedicatedServer.java b/main/java/net/minecraft/server/DedicatedServer.java
-index 598d954..f39a13a 100644
+index 598d9542..f39a13af 100644
 --- a/main/java/net/minecraft/server/DedicatedServer.java
 +++ b/main/java/net/minecraft/server/DedicatedServer.java
 @@ -201,7 +201,7 @@ public class DedicatedServer extends MinecraftServer implements IMinecraftServer
@@ -1104,7 +1104,7 @@ index 598d954..f39a13a 100644
              // Arctic end
              // Paper end
 diff --git a/main/java/net/minecraft/server/EntityArmorStand.java b/main/java/net/minecraft/server/EntityArmorStand.java
-index cfd50e1..de83e8f 100644
+index cfd50e11..de83e8f2 100644
 --- a/main/java/net/minecraft/server/EntityArmorStand.java
 +++ b/main/java/net/minecraft/server/EntityArmorStand.java
 @@ -784,7 +784,7 @@ public class EntityArmorStand extends EntityLiving {
@@ -1117,7 +1117,7 @@ index cfd50e1..de83e8f 100644
              super.move(moveType, x, y, z);
          }
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 4be93f6..3355bef 100644
+index 4be93f63..3355bef1 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -209,7 +209,7 @@ public abstract class EntityLiving extends Entity {
@@ -1130,7 +1130,7 @@ index 4be93f6..3355bef 100644
              } else if (flag && !this.world.getWorldBorder().a(this.getBoundingBox())) {
                  double d0 = this.world.getWorldBorder().a((Entity) this) + this.world.getWorldBorder().getDamageBuffer();
 diff --git a/main/java/net/minecraft/server/EntityProjectile.java b/main/java/net/minecraft/server/EntityProjectile.java
-index 1b8338e..cff7d12 100644
+index 1b8338e3..cff7d12d 100644
 --- a/main/java/net/minecraft/server/EntityProjectile.java
 +++ b/main/java/net/minecraft/server/EntityProjectile.java
 @@ -313,8 +313,8 @@ public abstract class EntityProjectile extends Entity implements IProjectile {
@@ -1145,7 +1145,7 @@ index 1b8338e..cff7d12 100644
                      }
                      return;
 diff --git a/main/java/net/minecraft/server/LoginListener.java b/main/java/net/minecraft/server/LoginListener.java
-index 8cab659..795ae75 100644
+index 8cab659e..795ae75f 100644
 --- a/main/java/net/minecraft/server/LoginListener.java
 +++ b/main/java/net/minecraft/server/LoginListener.java
 @@ -187,7 +187,7 @@ public class LoginListener implements PacketLoginInListener, ITickable {
@@ -1158,7 +1158,7 @@ index 8cab659..795ae75 100644
          }
          return this.i != null ? this.i + " (" + address + ")" : address;
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index 9ece4a6..6b9154a 100644
+index 9ece4a6c..6b9154a3 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -1,6 +1,6 @@
@@ -1179,7 +1179,7 @@ index 9ece4a6..6b9154a 100644
  
      public CrashReport b(CrashReport crashreport) {
 diff --git a/main/java/net/minecraft/server/NBTCompressedStreamTools.java b/main/java/net/minecraft/server/NBTCompressedStreamTools.java
-index 1229e0a..63d6d7e 100644
+index 1229e0a1..63d6d7e0 100644
 --- a/main/java/net/minecraft/server/NBTCompressedStreamTools.java
 +++ b/main/java/net/minecraft/server/NBTCompressedStreamTools.java
 @@ -1,6 +1,6 @@
@@ -1200,7 +1200,7 @@ index 1229e0a..63d6d7e 100644
          try {
              a(nbttagcompound, (DataOutput) dataoutputstream);
 diff --git a/main/java/net/minecraft/server/PacketCompressor.java b/main/java/net/minecraft/server/PacketCompressor.java
-index cad960a..2053ad9 100644
+index cad960a7..2053ad98 100644
 --- a/main/java/net/minecraft/server/PacketCompressor.java
 +++ b/main/java/net/minecraft/server/PacketCompressor.java
 @@ -1,6 +1,6 @@
@@ -1221,7 +1221,7 @@ index cad960a..2053ad9 100644
  
      protected void a(ChannelHandlerContext channelhandlercontext, ByteBuf bytebuf, ByteBuf bytebuf1) throws Exception {
 diff --git a/main/java/net/minecraft/server/PathfinderGoalSelector.java b/main/java/net/minecraft/server/PathfinderGoalSelector.java
-index a07ea37..b180fe4 100644
+index a07ea373..b180fe44 100644
 --- a/main/java/net/minecraft/server/PathfinderGoalSelector.java
 +++ b/main/java/net/minecraft/server/PathfinderGoalSelector.java
 @@ -14,7 +14,7 @@ public class PathfinderGoalSelector {
@@ -1234,7 +1234,7 @@ index a07ea37..b180fe4 100644
  
      public PathfinderGoalSelector(MethodProfiler methodprofiler) {
 diff --git a/main/java/net/minecraft/server/PlayerChunk.java b/main/java/net/minecraft/server/PlayerChunk.java
-index dfffda2..3523777 100644
+index dfffda25..35237779 100644
 --- a/main/java/net/minecraft/server/PlayerChunk.java
 +++ b/main/java/net/minecraft/server/PlayerChunk.java
 @@ -64,7 +64,7 @@ public class PlayerChunk {
@@ -1247,7 +1247,7 @@ index dfffda2..3523777 100644
                  this.i = this.playerChunkMap.getWorld().getTime();
              }
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index b790e98..cb4410a 100644
+index b790e98f..cb4410a9 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -359,7 +359,7 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -1278,7 +1278,7 @@ index b790e98..cb4410a 100644
          long byteTotal = 0;
          int maxBookPageSize = com.destroystokyo.paper.PaperConfig.maxBookPageSize;
 diff --git a/main/java/net/minecraft/server/PlayerInventory.java b/main/java/net/minecraft/server/PlayerInventory.java
-index 91fa588..50418f6 100644
+index 91fa588d..50418f66 100644
 --- a/main/java/net/minecraft/server/PlayerInventory.java
 +++ b/main/java/net/minecraft/server/PlayerInventory.java
 @@ -87,7 +87,7 @@ public class PlayerInventory implements IInventory {
@@ -1300,7 +1300,7 @@ index 91fa588..50418f6 100644
          }
          // Antarctic end
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index 42fdc6c..b1efd69 100644
+index 42fdc6cd..b1efd69b 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -253,7 +253,7 @@ public abstract class PlayerList {
@@ -1313,7 +1313,7 @@ index 42fdc6c..b1efd69 100644
          } else {
              PlayerList.f.info(entityplayer.getName() + "[" + s1 + "] logged in with entity id " + entityplayer.getId() + " at ([" + entityplayer.world.worldData.getName() + "]" + entityplayer.locX + ", " + entityplayer.locY + ", " + entityplayer.locZ + ")");
 diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
-index e18b868..320903a 100644
+index e18b8680..320903a9 100644
 --- a/main/java/net/minecraft/server/RegionFile.java
 +++ b/main/java/net/minecraft/server/RegionFile.java
 @@ -199,8 +199,8 @@ public class RegionFile {
@@ -1328,7 +1328,7 @@ index e18b868..320903a 100644
                      }
                      return;
 diff --git a/main/java/net/minecraft/server/ServerConnection.java b/main/java/net/minecraft/server/ServerConnection.java
-index ceb16b4..8ef701e 100644
+index ceb16b4b..8ef701e8 100644
 --- a/main/java/net/minecraft/server/ServerConnection.java
 +++ b/main/java/net/minecraft/server/ServerConnection.java
 @@ -166,7 +166,7 @@ public class ServerConnection {
@@ -1341,7 +1341,7 @@ index ceb16b4..8ef701e 100644
                              }
                              ServerConnection.e.warn("Failed to handle packet for {}", address, exception);
 diff --git a/main/java/net/minecraft/server/WorldMap.java b/main/java/net/minecraft/server/WorldMap.java
-index edbf9af..d348d39 100644
+index edbf9afb..d348d39f 100644
 --- a/main/java/net/minecraft/server/WorldMap.java
 +++ b/main/java/net/minecraft/server/WorldMap.java
 @@ -283,7 +283,7 @@ public class WorldMap extends PersistentBase {
@@ -1354,7 +1354,7 @@ index edbf9af..d348d39 100644
          }
          // Dionysus end
 diff --git a/main/java/org/bukkit/craftbukkit/CraftServer.java b/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 8a58018..aebe298 100644
+index 8a58018a..aebe2985 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -1903,7 +1903,13 @@ public final class CraftServer implements Server {
@@ -1373,7 +1373,7 @@ index 8a58018..aebe298 100644
  
          @Override
 diff --git a/main/java/org/bukkit/craftbukkit/Main.java b/main/java/org/bukkit/craftbukkit/Main.java
-index efee7d9..e76df95 100644
+index efee7d90..e76df95d 100644
 --- a/main/java/org/bukkit/craftbukkit/Main.java
 +++ b/main/java/org/bukkit/craftbukkit/Main.java
 @@ -140,8 +140,8 @@ public class Main {
@@ -1389,7 +1389,7 @@ index efee7d9..e76df95 100644
                  // Paper start
 diff --git a/test/java/com/destroystokyo/paper/AntarcticConfigTest.java b/test/java/com/destroystokyo/paper/AntarcticConfigTest.java
 deleted file mode 100644
-index f0dd77c..0000000
+index f0dd77ce..00000000
 --- a/test/java/com/destroystokyo/paper/AntarcticConfigTest.java
 +++ /dev/null
 @@ -1,61 +0,0 @@
@@ -1456,7 +1456,7 @@ index f0dd77c..0000000
 -}
 diff --git a/test/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfigTest.java b/test/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfigTest.java
 new file mode 100644
-index 0000000..52e4dbb
+index 00000000..52e4dbb0
 --- /dev/null
 +++ b/test/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfigTest.java
 @@ -0,0 +1,87 @@

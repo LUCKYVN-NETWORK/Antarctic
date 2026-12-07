@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 15:55:38 +0700
-Subject: [PATCH 176/270] perf: fix redstone O(N^2) cliffs and optimize diodes,
+Subject: [PATCH 176/280] perf: fix redstone O(N^2) cliffs and optimize diodes,
  wire, comparator and power queries
 
 
 diff --git a/main/java/net/minecraft/server/BlockActionData.java b/main/java/net/minecraft/server/BlockActionData.java
 new file mode 100644
-index 0000000..17511e5
+index 00000000..17511e5c
 --- /dev/null
 +++ b/main/java/net/minecraft/server/BlockActionData.java
 @@ -0,0 +1,55 @@
@@ -67,7 +67,7 @@ index 0000000..17511e5
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/BlockDiodeAbstract.java b/main/java/net/minecraft/server/BlockDiodeAbstract.java
-index c91c18e..716f40a 100644
+index c91c18e7..716f40a4 100644
 --- a/main/java/net/minecraft/server/BlockDiodeAbstract.java
 +++ b/main/java/net/minecraft/server/BlockDiodeAbstract.java
 @@ -76,13 +76,9 @@ public abstract class BlockDiodeAbstract extends BlockFacingHorizontal {
@@ -125,7 +125,7 @@ index c91c18e..716f40a 100644
  
      protected int E(IBlockData iblockdata) {
 diff --git a/main/java/net/minecraft/server/BlockObserver.java b/main/java/net/minecraft/server/BlockObserver.java
-index ccb69af..b36a847 100644
+index ccb69af1..b36a8473 100644
 --- a/main/java/net/minecraft/server/BlockObserver.java
 +++ b/main/java/net/minecraft/server/BlockObserver.java
 @@ -49,8 +49,13 @@ public class BlockObserver extends BlockDirectional {
@@ -145,7 +145,7 @@ index ccb69af..b36a847 100644
  
      }
 diff --git a/main/java/net/minecraft/server/BlockRedstoneComparator.java b/main/java/net/minecraft/server/BlockRedstoneComparator.java
-index 0f66baa..37dd64f 100644
+index 0f66baa5..37dd64f0 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneComparator.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneComparator.java
 @@ -33,6 +33,12 @@ public class BlockRedstoneComparator extends BlockDiodeAbstract implements ITile
@@ -266,7 +266,7 @@ index 0f66baa..37dd64f 100644
  
              if (flag1 && !flag) {
 diff --git a/main/java/net/minecraft/server/BlockRedstoneTorch.java b/main/java/net/minecraft/server/BlockRedstoneTorch.java
-index 1a7b26e..66deb11 100644
+index 1a7b26e1..66deb11a 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneTorch.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneTorch.java
 @@ -19,24 +19,20 @@ public class BlockRedstoneTorch extends BlockTorch {
@@ -359,7 +359,7 @@ index 1a7b26e..66deb11 100644
          }
          // Paper end
 diff --git a/main/java/net/minecraft/server/BlockRedstoneWire.java b/main/java/net/minecraft/server/BlockRedstoneWire.java
-index 01900cb..274102c 100644
+index 01900cbd..274102c8 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneWire.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneWire.java
 @@ -490,36 +490,65 @@ public class BlockRedstoneWire extends Block {
@@ -447,7 +447,7 @@ index 01900cb..274102c 100644
      protected static boolean c(IBlockAccess iblockaccess, BlockPosition blockposition) {
 diff --git a/main/java/net/minecraft/server/BlockRepeater.java b/main/java/net/minecraft/server/BlockRepeater.java
 new file mode 100644
-index 0000000..1ab542c
+index 00000000..1ab542c9
 --- /dev/null
 +++ b/main/java/net/minecraft/server/BlockRepeater.java
 @@ -0,0 +1,102 @@
@@ -554,7 +554,7 @@ index 0000000..1ab542c
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index dd3ba07..8e821db 100644
+index dd3ba07d..8e821dbd 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -170,6 +170,7 @@ public class Chunk {
@@ -623,7 +623,7 @@ index dd3ba07..8e821db 100644
          int i = MathHelper.floor((axisalignedbb.b - 2.0D) / 16.0D);
          int j = MathHelper.floor((axisalignedbb.e + 2.0D) / 16.0D);
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 8e28f43..7ee130e 100644
+index 8e28f432..7ee130e3 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -176,6 +176,7 @@ public abstract class World implements IBlockAccess {
@@ -772,7 +772,7 @@ index 8e28f43..7ee130e 100644
              if (l >= 15) {
                  return 15;
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 72d48ed..4a553a9 100644
+index 72d48ed3..4a553a90 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -59,7 +59,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -832,7 +832,7 @@ index 72d48ed..4a553a9 100644
      private void aq() {
 diff --git a/test/java/net/minecraft/server/RedstoneCliffsAndComponentsPerfTest.java b/test/java/net/minecraft/server/RedstoneCliffsAndComponentsPerfTest.java
 new file mode 100644
-index 0000000..196539b
+index 00000000..196539b1
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RedstoneCliffsAndComponentsPerfTest.java
 @@ -0,0 +1,359 @@

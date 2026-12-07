@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 09:42:29 +0700
-Subject: [PATCH 104/270] fix: harden eigencraft redstone against freezes,
+Subject: [PATCH 104/280] fix: harden eigencraft redstone against freezes,
  cross-world leaks and rng bias
 
 
 diff --git a/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java b/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java
-index 7ab6a8e..f794276 100644
+index 7ab6a8e8..f7942766 100644
 --- a/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java
 +++ b/main/java/com/destroystokyo/paper/util/RedstoneWireTurbo.java
 @@ -348,7 +348,7 @@ public class RedstoneWireTurbo {
@@ -131,7 +131,7 @@ index 7ab6a8e..f794276 100644
                  worldIn.setTypeAndData(upd.self, state, 2);
              }
 diff --git a/main/java/net/minecraft/server/BlockRedstoneWire.java b/main/java/net/minecraft/server/BlockRedstoneWire.java
-index 3306752..87f7dbc 100644
+index 33067529..87f7dbc7 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneWire.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneWire.java
 @@ -119,7 +119,14 @@ public class BlockRedstoneWire extends Block {
@@ -166,7 +166,7 @@ index 3306752..87f7dbc 100644
              state = state.set(POWER, j);
  
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 99c561e..2b6dfc7 100644
+index 99c561ec..2b6dfc70 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -157,6 +157,7 @@ public abstract class World implements IBlockAccess {
@@ -179,7 +179,7 @@ index 99c561e..2b6dfc7 100644
  
 diff --git a/test/java/net/minecraft/server/RedstoneWireTurboHardeningTest.java b/test/java/net/minecraft/server/RedstoneWireTurboHardeningTest.java
 new file mode 100644
-index 0000000..5bd24b4
+index 00000000..5bd24b4b
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RedstoneWireTurboHardeningTest.java
 @@ -0,0 +1,275 @@

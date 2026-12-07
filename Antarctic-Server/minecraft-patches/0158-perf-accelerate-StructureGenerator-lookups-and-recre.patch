@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 10:46:38 +0700
-Subject: [PATCH 158/270] perf: accelerate StructureGenerator lookups and
+Subject: [PATCH 158/280] perf: accelerate StructureGenerator lookups and
  recreateStructures
 
 
 diff --git a/main/java/net/minecraft/server/StructureGenerator.java b/main/java/net/minecraft/server/StructureGenerator.java
-index f4dfba8..207cd0b 100644
+index f4dfba8f..207cd0b0 100644
 --- a/main/java/net/minecraft/server/StructureGenerator.java
 +++ b/main/java/net/minecraft/server/StructureGenerator.java
 @@ -17,6 +17,111 @@ public abstract class StructureGenerator extends WorldGenBase {
@@ -167,7 +167,7 @@ index f4dfba8..207cd0b 100644
              populateStructure(structurestart, piece.getBoundingBox());
          }
 diff --git a/main/java/net/minecraft/server/WorldGenLargeFeature.java b/main/java/net/minecraft/server/WorldGenLargeFeature.java
-index 7a76544..f56c938 100644
+index 7a76544f..f56c938a 100644
 --- a/main/java/net/minecraft/server/WorldGenLargeFeature.java
 +++ b/main/java/net/minecraft/server/WorldGenLargeFeature.java
 @@ -40,6 +40,13 @@ public class WorldGenLargeFeature extends StructureGenerator {
@@ -204,7 +204,7 @@ index 7a76544..f56c938 100644
      protected StructureStart b(int i, int j) {
 diff --git a/main/java/net/minecraft/server/WorldGenMineshaft.java b/main/java/net/minecraft/server/WorldGenMineshaft.java
 new file mode 100644
-index 0000000..f60e078
+index 00000000..f60e0788
 --- /dev/null
 +++ b/main/java/net/minecraft/server/WorldGenMineshaft.java
 @@ -0,0 +1,110 @@
@@ -319,7 +319,7 @@ index 0000000..f60e078
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/WorldGenMonument.java b/main/java/net/minecraft/server/WorldGenMonument.java
-index 927d9bc..8f11088 100644
+index 927d9bc6..8f110886 100644
 --- a/main/java/net/minecraft/server/WorldGenMonument.java
 +++ b/main/java/net/minecraft/server/WorldGenMonument.java
 @@ -43,6 +43,13 @@ public class WorldGenMonument extends StructureGenerator {
@@ -355,7 +355,7 @@ index 927d9bc..8f11088 100644
  
      protected StructureStart b(int i, int j) {
 diff --git a/main/java/net/minecraft/server/WorldGenStronghold.java b/main/java/net/minecraft/server/WorldGenStronghold.java
-index a3b958e..6af41d0 100644
+index a3b958e0..6af41d0b 100644
 --- a/main/java/net/minecraft/server/WorldGenStronghold.java
 +++ b/main/java/net/minecraft/server/WorldGenStronghold.java
 @@ -13,6 +13,7 @@ public class WorldGenStronghold extends StructureGenerator {
@@ -445,7 +445,7 @@ index a3b958e..6af41d0 100644
  
      protected StructureStart b(int i, int j) {
 diff --git a/main/java/net/minecraft/server/WorldGenVillage.java b/main/java/net/minecraft/server/WorldGenVillage.java
-index fd82756..1e5567f 100644
+index fd82756a..1e5567f4 100644
 --- a/main/java/net/minecraft/server/WorldGenVillage.java
 +++ b/main/java/net/minecraft/server/WorldGenVillage.java
 @@ -39,6 +39,13 @@ public class WorldGenVillage extends StructureGenerator {
@@ -473,7 +473,7 @@ index fd82756..1e5567f 100644
          j1 *= this.d;
 diff --git a/main/java/net/minecraft/server/WorldGenWoodlandMansion.java b/main/java/net/minecraft/server/WorldGenWoodlandMansion.java
 new file mode 100644
-index 0000000..adcfb92
+index 00000000..adcfb920
 --- /dev/null
 +++ b/main/java/net/minecraft/server/WorldGenWoodlandMansion.java
 @@ -0,0 +1,163 @@
@@ -642,7 +642,7 @@ index 0000000..adcfb92
 +}
 diff --git a/test/java/net/minecraft/server/StructureGeneratorPerfTest.java b/test/java/net/minecraft/server/StructureGeneratorPerfTest.java
 new file mode 100644
-index 0000000..3441564
+index 00000000..3441564e
 --- /dev/null
 +++ b/test/java/net/minecraft/server/StructureGeneratorPerfTest.java
 @@ -0,0 +1,401 @@

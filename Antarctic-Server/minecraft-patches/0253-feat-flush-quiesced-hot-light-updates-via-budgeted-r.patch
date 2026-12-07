@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Thu, 3 Dec 2026 23:50:12 +0700
-Subject: [PATCH 253/270] feat: flush quiesced hot light updates via budgeted
+Subject: [PATCH 253/280] feat: flush quiesced hot light updates via budgeted
  replay and batched relight
 
 
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
-index 3e29d35..bf57315 100644
+index 3e29d358..bf573159 100644
 --- a/main/java/net/minecraft/server/RelightService.java
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -462,7 +462,112 @@ public final class RelightService {
@@ -237,7 +237,7 @@ index 3e29d35..bf57315 100644
          }
      }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 977b4a5..4380ed1 100644
+index 977b4a54..4380ed14 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -411,6 +411,23 @@ public abstract class World implements IBlockAccess {
@@ -312,7 +312,7 @@ index 977b4a5..4380ed1 100644
              }
          }
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 7df7885..13c7ccf 100644
+index 7df78856..13c7ccfa 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -72,6 +72,11 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -521,7 +521,7 @@ index 7df7885..13c7ccf 100644
  
      public boolean a(boolean flag) {
 diff --git a/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java b/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
-index f7b86dc..6e52123 100644
+index f7b86dc2..6e52123a 100644
 --- a/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
 +++ b/test/java/net/minecraft/server/HotLightChunkWorldParityTest.java
 @@ -58,6 +58,7 @@ public class HotLightChunkWorldParityTest {
@@ -534,7 +534,7 @@ index f7b86dc..6e52123 100644
          uf.setAccessible(true);
 diff --git a/test/java/net/minecraft/server/HotLightFlushParityTest.java b/test/java/net/minecraft/server/HotLightFlushParityTest.java
 new file mode 100644
-index 0000000..5a6d199
+index 00000000..5a6d199c
 --- /dev/null
 +++ b/test/java/net/minecraft/server/HotLightFlushParityTest.java
 @@ -0,0 +1,225 @@

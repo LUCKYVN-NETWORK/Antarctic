@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 12:16:23 +0700
-Subject: [PATCH 166/270] perf: eliminate allocations and locks in
+Subject: [PATCH 166/280] perf: eliminate allocations and locks in
  PathfinderNormal, Navigation and ChunkCache
 
 
 diff --git a/main/java/net/minecraft/server/ChunkCache.java b/main/java/net/minecraft/server/ChunkCache.java
-index 786d1dd..abc85f5 100644
+index 786d1dd2..abc85f53 100644
 --- a/main/java/net/minecraft/server/ChunkCache.java
 +++ b/main/java/net/minecraft/server/ChunkCache.java
 @@ -54,16 +54,16 @@ public class ChunkCache implements IBlockAccess {
@@ -43,7 +43,7 @@ index 786d1dd..abc85f5 100644
          return this.getType(blockposition).getMaterial() == Material.AIR;
      }
 diff --git a/main/java/net/minecraft/server/EntityInsentient.java b/main/java/net/minecraft/server/EntityInsentient.java
-index 03e14c8..a2e2968 100644
+index 03e14c8a..a2e29687 100644
 --- a/main/java/net/minecraft/server/EntityInsentient.java
 +++ b/main/java/net/minecraft/server/EntityInsentient.java
 @@ -40,7 +40,15 @@ public abstract class EntityInsentient extends EntityLiving {
@@ -94,7 +94,7 @@ index 03e14c8..a2e2968 100644
      protected EntityAIBodyControl s() {
 diff --git a/main/java/net/minecraft/server/Navigation.java b/main/java/net/minecraft/server/Navigation.java
 new file mode 100644
-index 0000000..3f96ab4
+index 00000000..3f96ab40
 --- /dev/null
 +++ b/main/java/net/minecraft/server/Navigation.java
 @@ -0,0 +1,269 @@
@@ -368,7 +368,7 @@ index 0000000..3f96ab4
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/NavigationAbstract.java b/main/java/net/minecraft/server/NavigationAbstract.java
-index 935b2e8..62db07e 100644
+index 935b2e81..62db07ef 100644
 --- a/main/java/net/minecraft/server/NavigationAbstract.java
 +++ b/main/java/net/minecraft/server/NavigationAbstract.java
 @@ -23,6 +23,7 @@ public abstract class NavigationAbstract {
@@ -423,7 +423,7 @@ index 935b2e8..62db07e 100644
                  if (block == Blocks.cauldron) {
 diff --git a/main/java/net/minecraft/server/Pathfinder.java b/main/java/net/minecraft/server/Pathfinder.java
 new file mode 100644
-index 0000000..37ad10f
+index 00000000..37ad10f4
 --- /dev/null
 +++ b/main/java/net/minecraft/server/Pathfinder.java
 @@ -0,0 +1,119 @@
@@ -548,7 +548,7 @@ index 0000000..37ad10f
 +}
 diff --git a/main/java/net/minecraft/server/PathfinderNormal.java b/main/java/net/minecraft/server/PathfinderNormal.java
 new file mode 100644
-index 0000000..b67f5eb
+index 00000000..b67f5eb8
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PathfinderNormal.java
 @@ -0,0 +1,410 @@
@@ -964,7 +964,7 @@ index 0000000..b67f5eb
 +}
 diff --git a/test/java/net/minecraft/server/PathfindingAllocAndParityTest.java b/test/java/net/minecraft/server/PathfindingAllocAndParityTest.java
 new file mode 100644
-index 0000000..dbd9429
+index 00000000..dbd94299
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PathfindingAllocAndParityTest.java
 @@ -0,0 +1,209 @@

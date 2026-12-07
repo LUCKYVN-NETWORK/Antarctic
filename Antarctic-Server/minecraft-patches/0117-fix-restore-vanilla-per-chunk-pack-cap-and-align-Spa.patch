@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 13:45:14 +0700
-Subject: [PATCH 117/270] fix: restore vanilla per-chunk pack cap and align
+Subject: [PATCH 117/280] fix: restore vanilla per-chunk pack cap and align
  SpawnerCreature cap divisor
 
 
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index 441fda6..26704f3 100644
+index 441fda63..26704f3f 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -18,6 +18,10 @@ public final class SpawnerCreature {
@@ -52,7 +52,7 @@ index 441fda6..26704f3 100644
                                                          j1 += l2;
 diff --git a/test/java/net/minecraft/server/SpawnerCreatureCapParityTest.java b/test/java/net/minecraft/server/SpawnerCreatureCapParityTest.java
 new file mode 100644
-index 0000000..d17b76b
+index 00000000..d17b76bc
 --- /dev/null
 +++ b/test/java/net/minecraft/server/SpawnerCreatureCapParityTest.java
 @@ -0,0 +1,344 @@

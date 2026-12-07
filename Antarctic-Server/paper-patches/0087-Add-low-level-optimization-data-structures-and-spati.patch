@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 23:49:00 +0700
-Subject: [PATCH 087/270] Add low-level optimization data structures and
+Subject: [PATCH 087/280] Add low-level optimization data structures and
  spatial primitives
 
 - Introduce me.stella.antarctic package for high-performance primitives
@@ -18,7 +18,7 @@ Subject: [PATCH 087/270] Add low-level optimization data structures and
 
 diff --git a/main/java/me/stella/antarctic/collection/PrimitiveEntityList.java b/main/java/me/stella/antarctic/collection/PrimitiveEntityList.java
 new file mode 100644
-index 0000000..cc77b59
+index 00000000..cc77b59b
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/collection/PrimitiveEntityList.java
 @@ -0,0 +1,59 @@
@@ -83,7 +83,7 @@ index 0000000..cc77b59
 +}
 diff --git a/main/java/me/stella/antarctic/math/FastMath.java b/main/java/me/stella/antarctic/math/FastMath.java
 new file mode 100644
-index 0000000..6f1a109
+index 00000000..6f1a109e
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/math/FastMath.java
 @@ -0,0 +1,100 @@
@@ -189,7 +189,7 @@ index 0000000..6f1a109
 +}
 diff --git a/main/java/me/stella/antarctic/spatial/CollisionBox.java b/main/java/me/stella/antarctic/spatial/CollisionBox.java
 new file mode 100644
-index 0000000..8c4128c
+index 00000000..8c4128c6
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/spatial/CollisionBox.java
 @@ -0,0 +1,140 @@
@@ -335,7 +335,7 @@ index 0000000..8c4128c
 +}
 diff --git a/main/java/me/stella/antarctic/spatial/FastVoxelCache.java b/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
 new file mode 100644
-index 0000000..8b0378d
+index 00000000..8b0378dd
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
 @@ -0,0 +1,60 @@
@@ -401,7 +401,7 @@ index 0000000..8b0378d
 +}
 diff --git a/test/java/me/stella/antarctic/collection/PrimitiveEntityListTest.java b/test/java/me/stella/antarctic/collection/PrimitiveEntityListTest.java
 new file mode 100644
-index 0000000..da10193
+index 00000000..da10193a
 --- /dev/null
 +++ b/test/java/me/stella/antarctic/collection/PrimitiveEntityListTest.java
 @@ -0,0 +1,24 @@
@@ -431,7 +431,7 @@ index 0000000..da10193
 +}
 diff --git a/test/java/me/stella/antarctic/math/FastMathTest.java b/test/java/me/stella/antarctic/math/FastMathTest.java
 new file mode 100644
-index 0000000..d14670c
+index 00000000..d14670c2
 --- /dev/null
 +++ b/test/java/me/stella/antarctic/math/FastMathTest.java
 @@ -0,0 +1,47 @@
@@ -484,7 +484,7 @@ index 0000000..d14670c
 +}
 diff --git a/test/java/me/stella/antarctic/spatial/CollisionBoxTest.java b/test/java/me/stella/antarctic/spatial/CollisionBoxTest.java
 new file mode 100644
-index 0000000..bf66cf5
+index 00000000..bf66cf56
 --- /dev/null
 +++ b/test/java/me/stella/antarctic/spatial/CollisionBoxTest.java
 @@ -0,0 +1,30 @@
@@ -520,7 +520,7 @@ index 0000000..bf66cf5
 +}
 diff --git a/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java b/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
 new file mode 100644
-index 0000000..f832c33
+index 00000000..f832c33e
 --- /dev/null
 +++ b/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
 @@ -0,0 +1,28 @@

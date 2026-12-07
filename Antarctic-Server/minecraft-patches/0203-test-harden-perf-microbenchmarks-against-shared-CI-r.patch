@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 25 Nov 2026 15:19:49 +0700
-Subject: [PATCH 203/270] test: harden perf microbenchmarks against shared CI
+Subject: [PATCH 203/280] test: harden perf microbenchmarks against shared CI
  runner jitter
 
 
 diff --git a/test/java/net/minecraft/server/EntityBlockCollisionAndPoolPerfTest.java b/test/java/net/minecraft/server/EntityBlockCollisionAndPoolPerfTest.java
-index f23b6aa..175ce9d 100644
+index f23b6aad..175ce9df 100644
 --- a/test/java/net/minecraft/server/EntityBlockCollisionAndPoolPerfTest.java
 +++ b/test/java/net/minecraft/server/EntityBlockCollisionAndPoolPerfTest.java
 @@ -222,8 +222,8 @@ public class EntityBlockCollisionAndPoolPerfTest {
@@ -21,7 +21,7 @@ index f23b6aa..175ce9d 100644
              exec.shutdownNow();
          }
 diff --git a/test/java/net/minecraft/server/EntityLivingEffectsSafetyTest.java b/test/java/net/minecraft/server/EntityLivingEffectsSafetyTest.java
-index 9b682c5..7b5cf06 100644
+index 9b682c56..7b5cf06d 100644
 --- a/test/java/net/minecraft/server/EntityLivingEffectsSafetyTest.java
 +++ b/test/java/net/minecraft/server/EntityLivingEffectsSafetyTest.java
 @@ -143,12 +143,13 @@ public class EntityLivingEffectsSafetyTest {
@@ -40,7 +40,7 @@ index 9b682c5..7b5cf06 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/EntityMicroWastePerfTest.java b/test/java/net/minecraft/server/EntityMicroWastePerfTest.java
-index d7be4db..412b42c 100644
+index d7be4dbf..412b42cc 100644
 --- a/test/java/net/minecraft/server/EntityMicroWastePerfTest.java
 +++ b/test/java/net/minecraft/server/EntityMicroWastePerfTest.java
 @@ -342,8 +342,8 @@ public class EntityMicroWastePerfTest {
@@ -55,7 +55,7 @@ index d7be4db..412b42c 100644
  
      private static int runVanillaLoop(World world, EntityZombie zombie, EntityItem item, HopperPusher pusher) {
 diff --git a/test/java/net/minecraft/server/EntityMoveCollisionPerfTest.java b/test/java/net/minecraft/server/EntityMoveCollisionPerfTest.java
-index 7b95b38..c0e44df 100644
+index 7b95b382..c0e44df6 100644
 --- a/test/java/net/minecraft/server/EntityMoveCollisionPerfTest.java
 +++ b/test/java/net/minecraft/server/EntityMoveCollisionPerfTest.java
 @@ -390,8 +390,8 @@ public class EntityMoveCollisionPerfTest {
@@ -71,7 +71,7 @@ index 7b95b38..c0e44df 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/EntityPushAndChunkQueryPerfTest.java b/test/java/net/minecraft/server/EntityPushAndChunkQueryPerfTest.java
-index fc26383..15191a9 100644
+index fc26383d..15191a91 100644
 --- a/test/java/net/minecraft/server/EntityPushAndChunkQueryPerfTest.java
 +++ b/test/java/net/minecraft/server/EntityPushAndChunkQueryPerfTest.java
 @@ -220,7 +220,7 @@ public class EntityPushAndChunkQueryPerfTest {
@@ -85,7 +85,7 @@ index fc26383..15191a9 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/ExplosionAndRayDensityPerfTest.java b/test/java/net/minecraft/server/ExplosionAndRayDensityPerfTest.java
-index 975ad4b..3256618 100644
+index 975ad4b7..3256618a 100644
 --- a/test/java/net/minecraft/server/ExplosionAndRayDensityPerfTest.java
 +++ b/test/java/net/minecraft/server/ExplosionAndRayDensityPerfTest.java
 @@ -405,7 +405,7 @@ public class ExplosionAndRayDensityPerfTest {
@@ -99,7 +99,7 @@ index 975ad4b..3256618 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/FastVoxelAndGetCubesPerfTest.java b/test/java/net/minecraft/server/FastVoxelAndGetCubesPerfTest.java
-index 35d7761..7b590f5 100644
+index 35d77611..7b590f51 100644
 --- a/test/java/net/minecraft/server/FastVoxelAndGetCubesPerfTest.java
 +++ b/test/java/net/minecraft/server/FastVoxelAndGetCubesPerfTest.java
 @@ -109,8 +109,7 @@ public class FastVoxelAndGetCubesPerfTest {
@@ -113,7 +113,7 @@ index 35d7761..7b590f5 100644
          } finally {
              Physics.optimizeVoxelCollisions = prev;
 diff --git a/test/java/net/minecraft/server/FluidWaveBfsAndParityTest.java b/test/java/net/minecraft/server/FluidWaveBfsAndParityTest.java
-index 7344c62..1db67d5 100644
+index 7344c62f..1db67d5d 100644
 --- a/test/java/net/minecraft/server/FluidWaveBfsAndParityTest.java
 +++ b/test/java/net/minecraft/server/FluidWaveBfsAndParityTest.java
 @@ -282,7 +282,7 @@ public class FluidWaveBfsAndParityTest {
@@ -127,7 +127,7 @@ index 7344c62..1db67d5 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/IntCacheGenLayerRegistryPerfTest.java b/test/java/net/minecraft/server/IntCacheGenLayerRegistryPerfTest.java
-index 294ea82..4938628 100644
+index 294ea824..4938628d 100644
 --- a/test/java/net/minecraft/server/IntCacheGenLayerRegistryPerfTest.java
 +++ b/test/java/net/minecraft/server/IntCacheGenLayerRegistryPerfTest.java
 @@ -270,7 +270,7 @@ public class IntCacheGenLayerRegistryPerfTest {
@@ -141,7 +141,7 @@ index 294ea82..4938628 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java b/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java
-index 532eca1..00dfa50 100644
+index 532eca14..00dfa50d 100644
 --- a/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java
 +++ b/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java
 @@ -368,7 +368,7 @@ public class MobSpawnerOptimizationTest {
@@ -154,7 +154,7 @@ index 532eca1..00dfa50 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/PathfinderGoalSelectorPerfTest.java b/test/java/net/minecraft/server/PathfinderGoalSelectorPerfTest.java
-index de3a8bc..9594d7a 100644
+index de3a8bcb..9594d7ab 100644
 --- a/test/java/net/minecraft/server/PathfinderGoalSelectorPerfTest.java
 +++ b/test/java/net/minecraft/server/PathfinderGoalSelectorPerfTest.java
 @@ -269,8 +269,8 @@ public class PathfinderGoalSelectorPerfTest {
@@ -170,7 +170,7 @@ index de3a8bc..9594d7a 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/PathfindingAllocAndParityTest.java b/test/java/net/minecraft/server/PathfindingAllocAndParityTest.java
-index dbd9429..8605b23 100644
+index dbd94299..8605b23c 100644
 --- a/test/java/net/minecraft/server/PathfindingAllocAndParityTest.java
 +++ b/test/java/net/minecraft/server/PathfindingAllocAndParityTest.java
 @@ -203,7 +203,7 @@ public class PathfindingAllocAndParityTest {
@@ -183,7 +183,7 @@ index dbd9429..8605b23 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/PistonAndGravityPerfTest.java b/test/java/net/minecraft/server/PistonAndGravityPerfTest.java
-index 917f78b..2f6b4c4 100644
+index 917f78b2..2f6b4c4f 100644
 --- a/test/java/net/minecraft/server/PistonAndGravityPerfTest.java
 +++ b/test/java/net/minecraft/server/PistonAndGravityPerfTest.java
 @@ -355,7 +355,7 @@ public class PistonAndGravityPerfTest {
@@ -197,7 +197,7 @@ index 917f78b..2f6b4c4 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/PlayerMoveAndCollisionPerfTest.java b/test/java/net/minecraft/server/PlayerMoveAndCollisionPerfTest.java
-index 8518f6e..549a18c 100644
+index 8518f6e8..549a18cc 100644
 --- a/test/java/net/minecraft/server/PlayerMoveAndCollisionPerfTest.java
 +++ b/test/java/net/minecraft/server/PlayerMoveAndCollisionPerfTest.java
 @@ -266,7 +266,7 @@ public class PlayerMoveAndCollisionPerfTest {
@@ -211,7 +211,7 @@ index 8518f6e..549a18c 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/PoweredRailTest.java b/test/java/net/minecraft/server/PoweredRailTest.java
-index 0c46504..68d4288 100644
+index 0c465046..68d4288d 100644
 --- a/test/java/net/minecraft/server/PoweredRailTest.java
 +++ b/test/java/net/minecraft/server/PoweredRailTest.java
 @@ -248,6 +248,6 @@ public class PoweredRailTest {
@@ -223,7 +223,7 @@ index 0c46504..68d4288 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/RedstoneCliffsAndComponentsPerfTest.java b/test/java/net/minecraft/server/RedstoneCliffsAndComponentsPerfTest.java
-index 196539b..90d55da 100644
+index 196539b1..90d55da9 100644
 --- a/test/java/net/minecraft/server/RedstoneCliffsAndComponentsPerfTest.java
 +++ b/test/java/net/minecraft/server/RedstoneCliffsAndComponentsPerfTest.java
 @@ -327,8 +327,8 @@ public class RedstoneCliffsAndComponentsPerfTest {
@@ -238,7 +238,7 @@ index 196539b..90d55da 100644
  
      private static int runVanillaComponentQuery(World world, BlockRedstoneWire wire, IBlockData wireData, BlockPosition wirePos, BlockPosition powerPos) {
 diff --git a/test/java/net/minecraft/server/WorldFluidSweepOptimizationTest.java b/test/java/net/minecraft/server/WorldFluidSweepOptimizationTest.java
-index b048998..8a48999 100644
+index b0489982..8a48999a 100644
 --- a/test/java/net/minecraft/server/WorldFluidSweepOptimizationTest.java
 +++ b/test/java/net/minecraft/server/WorldFluidSweepOptimizationTest.java
 @@ -172,9 +172,9 @@ public class WorldFluidSweepOptimizationTest {
@@ -255,7 +255,7 @@ index b048998..8a48999 100644
  
      private static boolean optimizedAllSweeps(World world, AxisAlignedBB box, Entity entity) {
 diff --git a/test/java/net/minecraft/server/WorldPhysicsDispatchPerfTest.java b/test/java/net/minecraft/server/WorldPhysicsDispatchPerfTest.java
-index ce974b8..af0590b 100644
+index ce974b83..af0590bd 100644
 --- a/test/java/net/minecraft/server/WorldPhysicsDispatchPerfTest.java
 +++ b/test/java/net/minecraft/server/WorldPhysicsDispatchPerfTest.java
 @@ -178,7 +178,7 @@ public class WorldPhysicsDispatchPerfTest {
@@ -279,7 +279,7 @@ index ce974b8..af0590b 100644
  
      private static int runVanillaApplyPhysicsAndC(World world, BlockPosition pos, Block block) {
 diff --git a/test/java/net/minecraft/server/WorldRayTracePerfTest.java b/test/java/net/minecraft/server/WorldRayTracePerfTest.java
-index be1da01..9485ad0 100644
+index be1da013..9485ad04 100644
 --- a/test/java/net/minecraft/server/WorldRayTracePerfTest.java
 +++ b/test/java/net/minecraft/server/WorldRayTracePerfTest.java
 @@ -354,7 +354,7 @@ public class WorldRayTracePerfTest {
@@ -293,7 +293,7 @@ index be1da01..9485ad0 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java b/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
-index 5734a5b..b43150d 100644
+index 5734a5b6..b43150df 100644
 --- a/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
 +++ b/test/java/net/minecraft/server/WorldServerPendingTickPerfTest.java
 @@ -164,8 +164,8 @@ public class WorldServerPendingTickPerfTest {
@@ -309,7 +309,7 @@ index 5734a5b..b43150d 100644
      }
  }
 diff --git a/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java b/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
-index 81c53e0..18367fe 100644
+index 81c53e07..18367fee 100644
 --- a/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
 +++ b/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
 @@ -444,7 +444,7 @@ public class WorldTickAndLightingPerfTest {

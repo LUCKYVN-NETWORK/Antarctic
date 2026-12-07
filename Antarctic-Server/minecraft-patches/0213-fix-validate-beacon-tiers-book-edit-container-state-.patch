@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 11:35:35 +0700
-Subject: [PATCH 213/270] fix: validate beacon tiers, book edit container
+Subject: [PATCH 213/280] fix: validate beacon tiers, book edit container
  state, and merchant reach
 
 
 diff --git a/main/java/net/minecraft/server/ContainerMerchant.java b/main/java/net/minecraft/server/ContainerMerchant.java
-index 8dc071e..1bde6b4 100644
+index 8dc071ef..1bde6b4f 100644
 --- a/main/java/net/minecraft/server/ContainerMerchant.java
 +++ b/main/java/net/minecraft/server/ContainerMerchant.java
 @@ -58,7 +58,19 @@ public class ContainerMerchant extends Container {
@@ -31,7 +31,7 @@ index 8dc071e..1bde6b4 100644
  
      public ItemStack shiftClick(EntityHuman entityhuman, int i) {
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index 3eae194..4262808 100644
+index 3eae194c..4262808b 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -2583,6 +2583,12 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -109,7 +109,7 @@ index 3eae194..4262808 100644
  
                              if (packetplayincustompayload.b() != null && packetplayincustompayload.b().readableBytes() >= 1) {
 diff --git a/main/java/net/minecraft/server/TileEntityBeacon.java b/main/java/net/minecraft/server/TileEntityBeacon.java
-index a3a4dab..71c9420 100644
+index a3a4dabb..71c9420f 100644
 --- a/main/java/net/minecraft/server/TileEntityBeacon.java
 +++ b/main/java/net/minecraft/server/TileEntityBeacon.java
 @@ -324,6 +324,41 @@ public class TileEntityBeacon extends TileEntityContainer implements ITickable,
@@ -155,7 +155,7 @@ index a3a4dab..71c9420 100644
          super.load(nbttagcompound);
          // Craftbukkit start - persist manually set non-default beacon effects (SPIGOT-3598)
 diff --git a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
-index 6bf5e59..788d3f6 100644
+index 6bf5e59f..788d3f6d 100644
 --- a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 +++ b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 @@ -1024,7 +1024,11 @@ public class CraftEventFactory {
@@ -173,7 +173,7 @@ index 6bf5e59..788d3f6 100644
  
 diff --git a/test/java/net/minecraft/server/CustomPayloadGuardTest.java b/test/java/net/minecraft/server/CustomPayloadGuardTest.java
 new file mode 100644
-index 0000000..feb8cf8
+index 00000000..feb8cf8c
 --- /dev/null
 +++ b/test/java/net/minecraft/server/CustomPayloadGuardTest.java
 @@ -0,0 +1,354 @@

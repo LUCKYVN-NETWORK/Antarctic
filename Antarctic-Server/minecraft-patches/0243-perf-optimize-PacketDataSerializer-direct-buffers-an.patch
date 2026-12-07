@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 19:27:31 +0700
-Subject: [PATCH 243/270] perf: optimize PacketDataSerializer direct buffers
+Subject: [PATCH 243/280] perf: optimize PacketDataSerializer direct buffers
  and EnumProtocol outbound lookup
 
 
 diff --git a/main/java/net/minecraft/server/EnumProtocol.java b/main/java/net/minecraft/server/EnumProtocol.java
-index b65f009..986ff70 100644
+index b65f009a..986ff708 100644
 --- a/main/java/net/minecraft/server/EnumProtocol.java
 +++ b/main/java/net/minecraft/server/EnumProtocol.java
 @@ -153,15 +153,17 @@ public enum EnumProtocol {
@@ -74,7 +74,7 @@ index b65f009..986ff70 100644
          }
  
 diff --git a/main/java/net/minecraft/server/PacketDataSerializer.java b/main/java/net/minecraft/server/PacketDataSerializer.java
-index 266fba4..0a48668 100644
+index 266fba45..0a48668a 100644
 --- a/main/java/net/minecraft/server/PacketDataSerializer.java
 +++ b/main/java/net/minecraft/server/PacketDataSerializer.java
 @@ -28,6 +28,13 @@ import org.bukkit.craftbukkit.inventory.CraftItemStack; // CraftBukkit
@@ -146,7 +146,7 @@ index 266fba4..0a48668 100644
      }
  
 diff --git a/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java b/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java
-index 64af248..f05cc70 100644
+index 64af2485..f05cc706 100644
 --- a/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java
 +++ b/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java
 @@ -127,14 +127,24 @@ public class NettyCodecAndSerializerPerfTest {
@@ -237,7 +237,7 @@ index 64af248..f05cc70 100644
 +    }
  }
 diff --git a/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java b/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
-index 1d47a0f..f1c1fb1 100644
+index 1d47a0f3..f1c1fb17 100644
 --- a/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
 +++ b/test/java/net/minecraft/server/ProtocolAndChunkMapInvalidationTest.java
 @@ -34,6 +34,8 @@ public class ProtocolAndChunkMapInvalidationTest {

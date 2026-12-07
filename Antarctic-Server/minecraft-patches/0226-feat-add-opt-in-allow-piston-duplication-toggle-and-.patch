@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 13:54:20 +0700
-Subject: [PATCH 226/270] feat: add opt-in allow-piston-duplication toggle and
+Subject: [PATCH 226/280] feat: add opt-in allow-piston-duplication toggle and
  dead HeldItemSlot guard
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 40618f0..0890b1b 100644
+index 40618f0f..0890b1b5 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -7,6 +7,7 @@ import com.destroystokyo.paper.config.toml.modules.concurrency.AsyncPlayerDataSa
@@ -28,7 +28,7 @@ index 40618f0..0890b1b 100644
      private static CommentedFileConfig configFileInstance;
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/fixes/PistonDuplication.java b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/PistonDuplication.java
 new file mode 100644
-index 0000000..da3320b
+index 00000000..da3320b4
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/PistonDuplication.java
 @@ -0,0 +1,24 @@
@@ -57,7 +57,7 @@ index 0000000..da3320b
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/BlockPiston.java b/main/java/net/minecraft/server/BlockPiston.java
-index e1bfc83..3dc029b 100644
+index e1bfc83a..3dc029b2 100644
 --- a/main/java/net/minecraft/server/BlockPiston.java
 +++ b/main/java/net/minecraft/server/BlockPiston.java
 @@ -358,9 +358,15 @@ public class BlockPiston extends BlockDirectional {
@@ -89,7 +89,7 @@ index e1bfc83..3dc029b 100644
                  blockposition2 = blockposition2.shift(enumdirection1);
                  world.setTypeAndData(blockposition2, Blocks.PISTON_EXTENSION.getBlockData().set(BlockPiston.FACING, enumdirection), 4);
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index b46d04b..526236b 100644
+index b46d04b0..526236b2 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -1349,6 +1349,10 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -105,7 +105,7 @@ index b46d04b..526236b 100644
              this.server.getPluginManager().callEvent(event);
 diff --git a/test/java/net/minecraft/server/PistonDupeAndHeldSlotTest.java b/test/java/net/minecraft/server/PistonDupeAndHeldSlotTest.java
 new file mode 100644
-index 0000000..ce66201
+index 00000000..ce662016
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PistonDupeAndHeldSlotTest.java
 @@ -0,0 +1,246 @@

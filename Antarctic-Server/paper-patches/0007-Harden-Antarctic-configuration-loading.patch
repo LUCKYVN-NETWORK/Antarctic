@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sat, 17 Oct 2026 16:02:09 +0700
-Subject: [PATCH 007/270] Harden Antarctic configuration loading
+Subject: [PATCH 007/280] Harden Antarctic configuration loading
 
 - Reject invalid YAML without overwriting it and create missing parent directories through Bukkit
 - Exclude persistence from reflective option loading and keep comments in a standard YAML header
@@ -9,7 +9,7 @@ Subject: [PATCH 007/270] Harden Antarctic configuration loading
 - Correct attribution to Dionysus and Pufferfish without asserting undocumented author permission
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticCommand.java b/main/java/com/destroystokyo/paper/AntarcticCommand.java
-index 1a4f39b..e873b05 100644
+index 1a4f39bd..e873b05c 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticCommand.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticCommand.java
 @@ -13,13 +13,7 @@ import java.util.ArrayList;
@@ -28,7 +28,7 @@ index 1a4f39b..e873b05 100644
      private static final List<String> SUBCOMMANDS = Arrays.asList("reload", "version");
  
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
-index c5f4c01..18a6740 100644
+index c5f4c01b..18a6740c 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -1,9 +1,8 @@
@@ -177,7 +177,7 @@ index c5f4c01..18a6740 100644
      private static void ensureDefault(String key, Object defaultValue, String... comment) {
 diff --git a/test/java/com/destroystokyo/paper/AntarcticConfigTest.java b/test/java/com/destroystokyo/paper/AntarcticConfigTest.java
 new file mode 100644
-index 0000000..2694d83
+index 00000000..2694d83c
 --- /dev/null
 +++ b/test/java/com/destroystokyo/paper/AntarcticConfigTest.java
 @@ -0,0 +1,42 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:19:00 +0700
-Subject: [PATCH 124/270] fix: restore NetworkManager ITickable dispatch and
+Subject: [PATCH 124/280] fix: restore NetworkManager ITickable dispatch and
  dynamic join cap
 
 
 diff --git a/main/java/com/destroystokyo/paper/PaperConfig.java b/main/java/com/destroystokyo/paper/PaperConfig.java
-index 7ea7dd0..672cbb6 100644
+index 7ea7dd0c..672cbb6b 100644
 --- a/main/java/com/destroystokyo/paper/PaperConfig.java
 +++ b/main/java/com/destroystokyo/paper/PaperConfig.java
 @@ -271,7 +271,7 @@ public class PaperConfig {
@@ -19,7 +19,7 @@ index 7ea7dd0..672cbb6 100644
          maxJoinsPerTick = getInt("settings.max-joins-per-tick", 3);
      }
 diff --git a/main/java/net/minecraft/server/NetworkManager.java b/main/java/net/minecraft/server/NetworkManager.java
-index ed02568..ce51f44 100644
+index ed02568a..ce51f44c 100644
 --- a/main/java/net/minecraft/server/NetworkManager.java
 +++ b/main/java/net/minecraft/server/NetworkManager.java
 @@ -267,7 +267,6 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {
@@ -63,7 +63,7 @@ index ed02568..ce51f44 100644
              if (enableExplicitFlush) this.channel.eventLoop().execute(() -> this.channel.flush()); // Paper - we don't need to explicit flush here, but allow opt in incase issues are found to a better version
 diff --git a/test/java/net/minecraft/server/NetworkManagerTickDispatchTest.java b/test/java/net/minecraft/server/NetworkManagerTickDispatchTest.java
 new file mode 100644
-index 0000000..e6a0d0b
+index 00000000..e6a0d0b7
 --- /dev/null
 +++ b/test/java/net/minecraft/server/NetworkManagerTickDispatchTest.java
 @@ -0,0 +1,149 @@

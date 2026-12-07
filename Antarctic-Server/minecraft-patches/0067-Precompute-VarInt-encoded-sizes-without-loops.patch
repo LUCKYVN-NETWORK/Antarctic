@@ -1,14 +1,14 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 12:16:53 +0700
-Subject: [PATCH 067/270] Precompute VarInt encoded sizes without loops
+Subject: [PATCH 067/280] Precompute VarInt encoded sizes without loops
 
 - Backport Leaf MC 0079 (precomputed VarInt size) to PacketDataSerializer
 - Replace the up-to-four-iteration mask loop with a branch-free bit-length formula
 - Equivalence with the vanilla loop verified exhaustively over the 21-bit range plus randomized full-range sampling
 
 diff --git a/main/java/net/minecraft/server/PacketDataSerializer.java b/main/java/net/minecraft/server/PacketDataSerializer.java
-index 218ef2c..1a6e521 100644
+index 218ef2cc..1a6e5216 100644
 --- a/main/java/net/minecraft/server/PacketDataSerializer.java
 +++ b/main/java/net/minecraft/server/PacketDataSerializer.java
 @@ -35,15 +35,11 @@ public class PacketDataSerializer extends ByteBuf {
@@ -32,7 +32,7 @@ index 218ef2c..1a6e521 100644
          this.writeBytes(abyte);
 diff --git a/test/java/net/minecraft/server/PacketDataSerializerVarintSizeTest.java b/test/java/net/minecraft/server/PacketDataSerializerVarintSizeTest.java
 new file mode 100644
-index 0000000..4f13a69
+index 00000000..4f13a69d
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PacketDataSerializerVarintSizeTest.java
 @@ -0,0 +1,92 @@

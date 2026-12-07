@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 18:05:29 +0700
-Subject: [PATCH 240/270] fix: resolve EntityTypes superclass IDs and non-final
+Subject: [PATCH 240/280] fix: resolve EntityTypes superclass IDs and non-final
  bY for Java 21 NPCs
 
 
 diff --git a/main/java/net/minecraft/server/EntityPlayer.java b/main/java/net/minecraft/server/EntityPlayer.java
-index fe6da1e..e18df52 100644
+index fe6da1ed..e18df525 100644
 --- a/main/java/net/minecraft/server/EntityPlayer.java
 +++ b/main/java/net/minecraft/server/EntityPlayer.java
 @@ -41,7 +41,7 @@ public class EntityPlayer extends EntityHuman implements ICrafting {
@@ -19,7 +19,7 @@ index fe6da1e..e18df52 100644
      private float ca = Float.MIN_VALUE;
      private int cb = Integer.MIN_VALUE;
 diff --git a/main/java/net/minecraft/server/EntityTypes.java b/main/java/net/minecraft/server/EntityTypes.java
-index e6130d0..7fe752c 100644
+index e6130d0a..7fe752c4 100644
 --- a/main/java/net/minecraft/server/EntityTypes.java
 +++ b/main/java/net/minecraft/server/EntityTypes.java
 @@ -24,12 +24,64 @@ public class EntityTypes {
@@ -90,7 +90,7 @@ index e6130d0..7fe752c 100644
      private static final List<String> g = Lists.newArrayList();
 diff --git a/test/java/net/minecraft/server/CitizensNpcJava21CompatibilityTest.java b/test/java/net/minecraft/server/CitizensNpcJava21CompatibilityTest.java
 new file mode 100644
-index 0000000..8c460a4
+index 00000000..8c460a4d
 --- /dev/null
 +++ b/test/java/net/minecraft/server/CitizensNpcJava21CompatibilityTest.java
 @@ -0,0 +1,131 @@

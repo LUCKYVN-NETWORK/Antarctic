@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Mon, 20 Dec 2021 18:15:01 -0600
-Subject: [PATCH 053/270] Configurable Player Data Removal
+Subject: [PATCH 053/280] Configurable Player Data Removal
 
 - Backport Dionysus server/0035-Configurable-Player-Data-Removal.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
@@ -9,7 +9,7 @@ Subject: [PATCH 053/270] Configurable Player Data Removal
 - Strip IP addresses and coordinates from login, packet failure, and vehicle movement logs when enabled
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
-index f54dbd6..0143812 100644
+index f54dbd69..01438126 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -183,4 +183,12 @@ public class AntarcticConfig {
@@ -26,7 +26,7 @@ index f54dbd6..0143812 100644
 +
  }
 diff --git a/main/java/net/minecraft/server/LoginListener.java b/main/java/net/minecraft/server/LoginListener.java
-index a3820ce..8cab659 100644
+index a3820ceb..8cab659e 100644
 --- a/main/java/net/minecraft/server/LoginListener.java
 +++ b/main/java/net/minecraft/server/LoginListener.java
 @@ -186,7 +186,11 @@ public class LoginListener implements PacketLoginInListener, ITickable {
@@ -43,7 +43,7 @@ index a3820ce..8cab659 100644
  
      public void a(PacketLoginInStart packetlogininstart) {
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index 7836962..590bcfe 100644
+index 78369621..590bcfe6 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -359,7 +359,11 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -73,7 +73,7 @@ index 7836962..590bcfe 100644
                                      return;
                                  }
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index cd9df63..42fdc6c 100644
+index cd9df636..42fdc6cd 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -253,7 +253,11 @@ public abstract class PlayerList {
@@ -90,7 +90,7 @@ index cd9df63..42fdc6c 100644
  
      public void sendScoreboard(ScoreboardServer scoreboardserver, EntityPlayer entityplayer) {
 diff --git a/main/java/net/minecraft/server/ServerConnection.java b/main/java/net/minecraft/server/ServerConnection.java
-index 4a629aa..ceb16b4 100644
+index 4a629aaa..ceb16b4b 100644
 --- a/main/java/net/minecraft/server/ServerConnection.java
 +++ b/main/java/net/minecraft/server/ServerConnection.java
 @@ -165,7 +165,11 @@ public class ServerConnection {

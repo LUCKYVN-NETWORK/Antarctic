@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 10:13:49 +0700
-Subject: [PATCH 208/270] perf: remove redundant Chunk slice scans, optimize
+Subject: [PATCH 208/280] perf: remove redundant Chunk slice scans, optimize
  mob looting, and cap CombatTracker
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 89eded4..e274eb0 100644
+index 89eded46..e274eb05 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -7,6 +7,7 @@ import com.destroystokyo.paper.config.toml.modules.concurrency.AsyncPlayerDataSa
@@ -28,7 +28,7 @@ index 89eded4..e274eb0 100644
      private static CommentedFileConfig configFileInstance;
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/fixes/VanillaBugFix.java b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/VanillaBugFix.java
 new file mode 100644
-index 0000000..5dc3177
+index 00000000..5dc31772
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/VanillaBugFix.java
 @@ -0,0 +1,40 @@
@@ -73,7 +73,7 @@ index 0000000..5dc3177
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 5ac550a..7bdffcc 100644
+index 5ac550ac..7bdffcc6 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -877,8 +877,10 @@ public class Chunk {
@@ -131,7 +131,7 @@ index 5ac550a..7bdffcc 100644
          ItemStack selfStack = self.getItemStack();
          Item selfItem = selfStack.getItem();
 diff --git a/main/java/net/minecraft/server/CombatTracker.java b/main/java/net/minecraft/server/CombatTracker.java
-index bddd66e..140c56b 100644
+index bddd66e7..140c56b9 100644
 --- a/main/java/net/minecraft/server/CombatTracker.java
 +++ b/main/java/net/minecraft/server/CombatTracker.java
 @@ -42,6 +42,13 @@ public class CombatTracker {
@@ -149,7 +149,7 @@ index bddd66e..140c56b 100644
          this.g = true;
          if (combatentry.f() && !this.f && this.b.isAlive()) {
 diff --git a/main/java/net/minecraft/server/EntityInsentient.java b/main/java/net/minecraft/server/EntityInsentient.java
-index a2e2968..2115c0b 100644
+index a2e29687..2115c0b5 100644
 --- a/main/java/net/minecraft/server/EntityInsentient.java
 +++ b/main/java/net/minecraft/server/EntityInsentient.java
 @@ -517,21 +517,24 @@ public abstract class EntityInsentient extends EntityLiving {
@@ -207,7 +207,7 @@ index a2e2968..2115c0b 100644
              // CraftBukkit end
              double d0;
 diff --git a/main/java/net/minecraft/server/GameRules.java b/main/java/net/minecraft/server/GameRules.java
-index dc89c6b..09d4431 100644
+index dc89c6bd..09d44310 100644
 --- a/main/java/net/minecraft/server/GameRules.java
 +++ b/main/java/net/minecraft/server/GameRules.java
 @@ -8,6 +8,7 @@ public class GameRules {
@@ -256,7 +256,7 @@ index dc89c6b..09d4431 100644
          return this.maxEntityCramming;
      }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 4650437..b8b6aeb 100644
+index 46504375..b8b6aeb1 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1840,7 +1840,9 @@ public abstract class World implements IBlockAccess {
@@ -309,7 +309,7 @@ index 4650437..b8b6aeb 100644
          int maxChunkX = MathHelper.floor((axisalignedbb.d + 2.0D) / 16.0D);
 diff --git a/test/java/net/minecraft/server/ChunkSliceAndCombatTrackerTest.java b/test/java/net/minecraft/server/ChunkSliceAndCombatTrackerTest.java
 new file mode 100644
-index 0000000..1e2160d
+index 00000000..1e2160db
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ChunkSliceAndCombatTrackerTest.java
 @@ -0,0 +1,285 @@

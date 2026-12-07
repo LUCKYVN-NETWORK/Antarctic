@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:06:14 +0700
-Subject: [PATCH 138/270] fix: notify Manhattan-2 neighbors on Alternate
+Subject: [PATCH 138/280] fix: notify Manhattan-2 neighbors on Alternate
  Current redirection
 
 
 diff --git a/main/java/com/destroystokyo/paper/util/AlternateCurrentWireHandler.java b/main/java/com/destroystokyo/paper/util/AlternateCurrentWireHandler.java
-index ee4db47..594c15a 100644
+index ee4db471..594c15a7 100644
 --- a/main/java/com/destroystokyo/paper/util/AlternateCurrentWireHandler.java
 +++ b/main/java/com/destroystokyo/paper/util/AlternateCurrentWireHandler.java
 @@ -37,6 +37,7 @@ import org.bukkit.event.block.BlockPhysicsEvent;
@@ -50,7 +50,7 @@ index ee4db47..594c15a 100644
      }
  
 diff --git a/test/java/net/minecraft/server/AlternateCurrentRedstoneTest.java b/test/java/net/minecraft/server/AlternateCurrentRedstoneTest.java
-index ae52f25..12cf651 100644
+index ae52f254..12cf6514 100644
 --- a/test/java/net/minecraft/server/AlternateCurrentRedstoneTest.java
 +++ b/test/java/net/minecraft/server/AlternateCurrentRedstoneTest.java
 @@ -432,4 +432,28 @@ public class AlternateCurrentRedstoneTest {

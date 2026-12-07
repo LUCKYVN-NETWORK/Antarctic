@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 09:34:52 +0700
-Subject: [PATCH 103/270] fix: prevent radius-17 lighting lookups from loading
+Subject: [PATCH 103/280] fix: prevent radius-17 lighting lookups from loading
  unloaded chunks
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index a8a5200..3a98e6f 100644
+index a8a52009..3a98e6fb 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1347,6 +1347,8 @@ public class Chunk {
@@ -73,7 +73,7 @@ index a8a5200..3a98e6f 100644
  
          world.timings.lightChunk.stopTiming(); // Paper
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 3df9f79..99c561e 100644
+index 3df9f79e..99c561ec 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -2497,10 +2497,21 @@ public abstract class World implements IBlockAccess {
@@ -137,7 +137,7 @@ index 3df9f79..99c561e 100644
                                      if (l2 == l3 - j5 && j < this.J.length) {
 diff --git a/test/java/net/minecraft/server/LightBorderNoSyncLoadTest.java b/test/java/net/minecraft/server/LightBorderNoSyncLoadTest.java
 new file mode 100644
-index 0000000..35ac741
+index 00000000..35ac741e
 --- /dev/null
 +++ b/test/java/net/minecraft/server/LightBorderNoSyncLoadTest.java
 @@ -0,0 +1,105 @@

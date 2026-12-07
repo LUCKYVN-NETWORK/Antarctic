@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 10:47:16 +0700
-Subject: [PATCH 115/270] feat: add opt-in Alternate Current redstone wire
+Subject: [PATCH 115/280] feat: add opt-in Alternate Current redstone wire
  engine
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index e5723d0..dbb37ce 100644
+index e5723d0d..dbb37ce5 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -20,6 +20,7 @@ import com.destroystokyo.paper.config.toml.modules.optimizations.Projectiles;
@@ -28,7 +28,7 @@ index e5723d0..dbb37ce 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Redstone.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Redstone.java
 new file mode 100644
-index 0000000..3832b08
+index 00000000..3832b087
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Redstone.java
 @@ -0,0 +1,58 @@
@@ -92,7 +92,7 @@ index 0000000..3832b08
 +}
 diff --git a/main/java/com/destroystokyo/paper/util/AlternateCurrentWireHandler.java b/main/java/com/destroystokyo/paper/util/AlternateCurrentWireHandler.java
 new file mode 100644
-index 0000000..ee4db47
+index 00000000..ee4db471
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/util/AlternateCurrentWireHandler.java
 @@ -0,0 +1,759 @@
@@ -856,7 +856,7 @@ index 0000000..ee4db47
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/BlockRedstoneWire.java b/main/java/net/minecraft/server/BlockRedstoneWire.java
-index 4d31990..01900cb 100644
+index 4d319905..01900cbd 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneWire.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneWire.java
 @@ -118,17 +118,26 @@ public class BlockRedstoneWire extends Block {
@@ -954,7 +954,7 @@ index 4d31990..01900cb 100644
              int i = aenumdirection.length;
  
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 23bdfb2..055a0da 100644
+index 23bdfb2e..055a0da5 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -158,6 +158,7 @@ public abstract class World implements IBlockAccess {
@@ -967,7 +967,7 @@ index 23bdfb2..055a0da 100644
      boolean antarcticWarnedMalformedLightMarker = false; // Antarctic - log malformed Antarctic.LightPending at most once per world
 diff --git a/test/java/net/minecraft/server/AlternateCurrentRedstoneTest.java b/test/java/net/minecraft/server/AlternateCurrentRedstoneTest.java
 new file mode 100644
-index 0000000..ae52f25
+index 00000000..ae52f254
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AlternateCurrentRedstoneTest.java
 @@ -0,0 +1,435 @@

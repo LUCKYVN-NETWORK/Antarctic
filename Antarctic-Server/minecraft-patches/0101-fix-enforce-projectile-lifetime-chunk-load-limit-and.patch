@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 09:27:56 +0700
-Subject: [PATCH 101/270] fix: enforce projectile lifetime chunk load limit and
+Subject: [PATCH 101/280] fix: enforce projectile lifetime chunk load limit and
  per-world tick cap
 
 
 diff --git a/main/java/net/minecraft/server/EntityProjectile.java b/main/java/net/minecraft/server/EntityProjectile.java
-index cff7d12..efefd42 100644
+index cff7d12d..efefd425 100644
 --- a/main/java/net/minecraft/server/EntityProjectile.java
 +++ b/main/java/net/minecraft/server/EntityProjectile.java
 @@ -297,31 +297,47 @@ public abstract class EntityProjectile extends Entity implements IProjectile {
@@ -75,7 +75,7 @@ index cff7d12..efefd42 100644
      }
      // Antarctic end
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index b331c75..3df9f79 100644
+index b331c75d..3df9f79e 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -157,6 +157,8 @@ public abstract class World implements IBlockAccess {
@@ -89,7 +89,7 @@ index b331c75..3df9f79 100644
          return this.world;
 diff --git a/test/java/net/minecraft/server/ProjectileChunkLoadTest.java b/test/java/net/minecraft/server/ProjectileChunkLoadTest.java
 new file mode 100644
-index 0000000..f29f9af
+index 00000000..f29f9af2
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ProjectileChunkLoadTest.java
 @@ -0,0 +1,167 @@

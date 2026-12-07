@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:29:23 +0700
-Subject: [PATCH 145/270] perf: replace ShapelessRecipes list copy with
+Subject: [PATCH 145/280] perf: replace ShapelessRecipes list copy with
  zero-alloc bitmask
 
 
 diff --git a/main/java/net/minecraft/server/ShapelessRecipes.java b/main/java/net/minecraft/server/ShapelessRecipes.java
-index 91aaf57..9430b8d 100644
+index 91aaf578..9430b8d4 100644
 --- a/main/java/net/minecraft/server/ShapelessRecipes.java
 +++ b/main/java/net/minecraft/server/ShapelessRecipes.java
 @@ -74,27 +74,34 @@ public class ShapelessRecipes implements IRecipe {
@@ -70,7 +70,7 @@ index 91aaf57..9430b8d 100644
      public ItemStack craftItem(InventoryCrafting inventorycrafting) {
 diff --git a/test/java/net/minecraft/server/ShapelessRecipesBitmaskTest.java b/test/java/net/minecraft/server/ShapelessRecipesBitmaskTest.java
 new file mode 100644
-index 0000000..732e4d7
+index 00000000..732e4d7c
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ShapelessRecipesBitmaskTest.java
 @@ -0,0 +1,140 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 19:42:45 +0700
-Subject: [PATCH 247/270] perf: add configurable flush consolidation and
+Subject: [PATCH 247/280] perf: add configurable flush consolidation and
  optimize ServerConnection and PacketDecoder
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index fedc25d..4f2423f 100644
+index fedc25da..4f2423f6 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -25,6 +25,7 @@ import com.destroystokyo.paper.config.toml.modules.misc.Rebrand;
@@ -28,7 +28,7 @@ index fedc25d..4f2423f 100644
              new MergeChecks(), new ChunkOverloadDupe(), new Collisions(), new Player(), new SpawnerSettings(), new Knockback(), new DeathItemDropKnockback(), new World(), new Tripwire(),
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java b/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java
 new file mode 100644
-index 0000000..6d1054f
+index 00000000..6d1054ff
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/network/FlushConsolidation.java
 @@ -0,0 +1,36 @@
@@ -69,7 +69,7 @@ index 0000000..6d1054f
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index d238c7f..def184a 100644
+index d238c7fc..def184af 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -886,6 +886,11 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
@@ -97,7 +97,7 @@ index d238c7f..def184a 100644
          this.methodProfiler.c("connection");
          MinecraftTimings.connectionTimer.startTiming(); // Spigot
 diff --git a/main/java/net/minecraft/server/NetworkManager.java b/main/java/net/minecraft/server/NetworkManager.java
-index 59afa2a..dd91473 100644
+index 59afa2a9..dd91473c 100644
 --- a/main/java/net/minecraft/server/NetworkManager.java
 +++ b/main/java/net/minecraft/server/NetworkManager.java
 @@ -80,6 +80,8 @@ public class NetworkManager extends SimpleChannelInboundHandler<Packet<?>> {
@@ -196,7 +196,7 @@ index 59afa2a..dd91473 100644
          }
 diff --git a/main/java/net/minecraft/server/PacketDecoder.java b/main/java/net/minecraft/server/PacketDecoder.java
 new file mode 100644
-index 0000000..f78ca3c
+index 00000000..f78ca3c3
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PacketDecoder.java
 @@ -0,0 +1,46 @@
@@ -247,7 +247,7 @@ index 0000000..f78ca3c
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/PacketSplitter.java b/main/java/net/minecraft/server/PacketSplitter.java
-index 60b2d80..a7ea705 100644
+index 60b2d80d..a7ea7059 100644
 --- a/main/java/net/minecraft/server/PacketSplitter.java
 +++ b/main/java/net/minecraft/server/PacketSplitter.java
 @@ -28,6 +28,9 @@ public class PacketSplitter extends ByteToMessageDecoder {
@@ -261,7 +261,7 @@ index 60b2d80..a7ea705 100644
                      list.add(bytebuf.readRetainedSlice(length));
                      return;
 diff --git a/main/java/net/minecraft/server/ServerConnection.java b/main/java/net/minecraft/server/ServerConnection.java
-index c4016e3..f1300b2 100644
+index c4016e3e..f1300b2d 100644
 --- a/main/java/net/minecraft/server/ServerConnection.java
 +++ b/main/java/net/minecraft/server/ServerConnection.java
 @@ -12,9 +12,13 @@ import io.netty.channel.EventLoopGroup;
@@ -354,7 +354,7 @@ index c4016e3..f1300b2 100644
  }
 diff --git a/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java b/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java
 new file mode 100644
-index 0000000..7678f07
+index 00000000..7678f07b
 --- /dev/null
 +++ b/test/java/net/minecraft/server/NetworkFlushConsolidationTest.java
 @@ -0,0 +1,208 @@

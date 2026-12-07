@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 21:17:23 +0700
-Subject: [PATCH 193/270] test: update ZeroMovementTest and
+Subject: [PATCH 193/280] test: update ZeroMovementTest and
  MobSpawnerOptimizationTest fixtures for Track B hooks
 
 
 diff --git a/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java b/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java
-index 4410476..532eca1 100644
+index 4410476a..532eca14 100644
 --- a/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java
 +++ b/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java
 @@ -137,6 +137,7 @@ public class MobSpawnerOptimizationTest {
@@ -18,7 +18,7 @@ index 4410476..532eca1 100644
          setField(Chunk.class, chunk, "antarcticCreatureCounts", new int[EnumCreatureType.values().length]);
          world.getChunkProviderServer().chunks.put(key, chunk);
 diff --git a/test/java/net/minecraft/server/ZeroMovementTest.java b/test/java/net/minecraft/server/ZeroMovementTest.java
-index 3c479ee..777e356 100644
+index 3c479ee3..777e3560 100644
 --- a/test/java/net/minecraft/server/ZeroMovementTest.java
 +++ b/test/java/net/minecraft/server/ZeroMovementTest.java
 @@ -56,6 +56,17 @@ public class ZeroMovementTest {

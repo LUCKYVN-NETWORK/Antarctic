@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 16:34:34 +0700
-Subject: [PATCH 179/270] perf: optimize World tile entity tick list, Chunk.n
+Subject: [PATCH 179/280] perf: optimize World tile entity tick list, Chunk.n
  relight, and primitive World.setLightFor
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 8e821db..994b600 100644
+index 8e821dbd..994b600b 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -772,27 +772,32 @@ public class Chunk {
@@ -150,7 +150,7 @@ index 8e821db..994b600 100644
  
          }
 diff --git a/main/java/net/minecraft/server/TileEntity.java b/main/java/net/minecraft/server/TileEntity.java
-index 54bfbfc..04159b5 100644
+index 54bfbfc6..04159b53 100644
 --- a/main/java/net/minecraft/server/TileEntity.java
 +++ b/main/java/net/minecraft/server/TileEntity.java
 @@ -17,6 +17,8 @@ public abstract class TileEntity implements KeyedObject {
@@ -163,7 +163,7 @@ index 54bfbfc..04159b5 100644
      protected Block e;
  
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index ab59f2b..623c40f 100644
+index ab59f2b0..623c40fd 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -73,7 +73,180 @@ public abstract class World implements IBlockAccess {
@@ -495,7 +495,7 @@ index ab59f2b..623c40f 100644
                          j3 = Math.abs(j2 - j1);
 diff --git a/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java b/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
 new file mode 100644
-index 0000000..81c53e0
+index 00000000..81c53e07
 --- /dev/null
 +++ b/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
 @@ -0,0 +1,450 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 14:02:02 +0700
-Subject: [PATCH 119/270] perf: optimize SpawnerCreature eligible chunk set,
+Subject: [PATCH 119/280] perf: optimize SpawnerCreature eligible chunk set,
  support-first filter and lookups
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
-index 215db1a..d5986b3 100644
+index 215db1ac..d5986b3a 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 @@ -20,6 +20,24 @@ public class MobSpawning implements IConfigModule {
@@ -51,7 +51,7 @@ index 215db1a..d5986b3 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index 4a04b21..7346e0a 100644
+index 4a04b217..7346e0ad 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -1,6 +1,8 @@
@@ -452,7 +452,7 @@ index 4a04b21..7346e0a 100644
          if (!world.getWorldBorder().a(blockposition)) {
              return false;
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 670d24c..91ca338 100644
+index 670d24c5..91ca3381 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -3071,19 +3071,25 @@ public abstract class World implements IBlockAccess {
@@ -490,7 +490,7 @@ index 670d24c..91ca338 100644
      @Nullable
 diff --git a/test/java/net/minecraft/server/SpawnerCreatureHotPathPerfTest.java b/test/java/net/minecraft/server/SpawnerCreatureHotPathPerfTest.java
 new file mode 100644
-index 0000000..5926f1e
+index 00000000..5926f1e5
 --- /dev/null
 +++ b/test/java/net/minecraft/server/SpawnerCreatureHotPathPerfTest.java
 @@ -0,0 +1,387 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 12:44:43 +0700
-Subject: [PATCH 220/270] feat: add opt-in per-chunk redstone guard for
+Subject: [PATCH 220/280] feat: add opt-in per-chunk redstone guard for
  observers, pistons, diodes, and ticks
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
-index 7bc3788..5d9dd86 100644
+index 7bc37882..5d9dd86a 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
 @@ -31,6 +31,48 @@ public class RedstoneGuard implements IConfigModule {
@@ -72,7 +72,7 @@ index 7bc3788..5d9dd86 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/BlockDiodeAbstract.java b/main/java/net/minecraft/server/BlockDiodeAbstract.java
-index 716f40a..84284d2 100644
+index 716f40a4..84284d26 100644
 --- a/main/java/net/minecraft/server/BlockDiodeAbstract.java
 +++ b/main/java/net/minecraft/server/BlockDiodeAbstract.java
 @@ -97,7 +97,14 @@ public abstract class BlockDiodeAbstract extends BlockFacingHorizontal {
@@ -92,7 +92,7 @@ index 716f40a..84284d2 100644
  
          }
 diff --git a/main/java/net/minecraft/server/BlockObserver.java b/main/java/net/minecraft/server/BlockObserver.java
-index b36a847..ffc729e 100644
+index b36a8473..ffc729e3 100644
 --- a/main/java/net/minecraft/server/BlockObserver.java
 +++ b/main/java/net/minecraft/server/BlockObserver.java
 @@ -63,6 +63,12 @@ public class BlockObserver extends BlockDirectional {
@@ -109,7 +109,7 @@ index b36a847..ffc729e 100644
              }
  
 diff --git a/main/java/net/minecraft/server/BlockPiston.java b/main/java/net/minecraft/server/BlockPiston.java
-index 0cb87f1..e1bfc83 100644
+index 0cb87f14..e1bfc83a 100644
 --- a/main/java/net/minecraft/server/BlockPiston.java
 +++ b/main/java/net/minecraft/server/BlockPiston.java
 @@ -112,6 +112,12 @@ public class BlockPiston extends BlockDirectional {
@@ -139,7 +139,7 @@ index 0cb87f1..e1bfc83 100644
          }
  
 diff --git a/main/java/net/minecraft/server/BlockRedstoneComparator.java b/main/java/net/minecraft/server/BlockRedstoneComparator.java
-index 37dd64f..1efcd41 100644
+index 37dd64f0..1efcd411 100644
 --- a/main/java/net/minecraft/server/BlockRedstoneComparator.java
 +++ b/main/java/net/minecraft/server/BlockRedstoneComparator.java
 @@ -149,10 +149,17 @@ public class BlockRedstoneComparator extends BlockDiodeAbstract implements ITile
@@ -163,7 +163,7 @@ index 37dd64f..1efcd41 100644
              }
  
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index aa8460d..c45e6bd 100644
+index aa8460dd..c45e6bd7 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -253,6 +253,46 @@ public class Chunk {
@@ -214,7 +214,7 @@ index aa8460d..c45e6bd 100644
          this.sections = new ChunkSection[16];
          this.g = new byte[256];
 diff --git a/main/java/net/minecraft/server/TileEntityNote.java b/main/java/net/minecraft/server/TileEntityNote.java
-index 65bcc35..6ee103f 100644
+index 65bcc357..6ee103fd 100644
 --- a/main/java/net/minecraft/server/TileEntityNote.java
 +++ b/main/java/net/minecraft/server/TileEntityNote.java
 @@ -71,6 +71,12 @@ public class TileEntityNote extends TileEntity {
@@ -231,7 +231,7 @@ index 65bcc35..6ee103f 100644
              if (!event.isCancelled()) {
                  world.playBlockAction(blockposition, Blocks.NOTEBLOCK, event.getInstrument().getType(), event.getNote().getId());
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index fe73452..577ccad 100644
+index fe734526..577ccadf 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -63,6 +63,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -340,7 +340,7 @@ index fe73452..577ccad 100644
              this.antarcticBlockActionChunkCounts = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
 diff --git a/test/java/net/minecraft/server/RedstoneGuardTest.java b/test/java/net/minecraft/server/RedstoneGuardTest.java
 new file mode 100644
-index 0000000..0e633a4
+index 00000000..0e633a43
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RedstoneGuardTest.java
 @@ -0,0 +1,559 @@

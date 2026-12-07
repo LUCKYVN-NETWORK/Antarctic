@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:25:19 +0700
-Subject: [PATCH 144/270] perf: replace DataWatcher locking map with lock-free
+Subject: [PATCH 144/280] perf: replace DataWatcher locking map with lock-free
  dense array
 
 
 diff --git a/main/java/net/minecraft/server/DataWatcher.java b/main/java/net/minecraft/server/DataWatcher.java
-index fe84844..91c65a5 100644
+index fe848445..91c65a5f 100644
 --- a/main/java/net/minecraft/server/DataWatcher.java
 +++ b/main/java/net/minecraft/server/DataWatcher.java
 @@ -5,14 +5,20 @@ import com.google.common.collect.Maps;
@@ -317,7 +317,7 @@ index fe84844..91c65a5 100644
          public Item(DataWatcherObject<T> datawatcherobject, T t0) {
 diff --git a/test/java/net/minecraft/server/DataWatcherPerformanceAndParityTest.java b/test/java/net/minecraft/server/DataWatcherPerformanceAndParityTest.java
 new file mode 100644
-index 0000000..64a9326
+index 00000000..64a93261
 --- /dev/null
 +++ b/test/java/net/minecraft/server/DataWatcherPerformanceAndParityTest.java
 @@ -0,0 +1,213 @@

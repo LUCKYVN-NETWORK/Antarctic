@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:47:00 +0700
-Subject: [PATCH 131/270] fix: restore skeleton head brightness check and
+Subject: [PATCH 131/280] fix: restore skeleton head brightness check and
  zero-alloc sun burn
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 5ddac41..a608f4a 100644
+index 5ddac419..a608f4ae 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -730,18 +730,22 @@ public class Chunk {
@@ -51,7 +51,7 @@ index 5ddac41..a608f4a 100644
          this.t = true;
          int i = MathHelper.floor(entity.locX / 16.0D);
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index a308b6e..edad4bf 100644
+index a308b6e4..edad4bf9 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -1272,6 +1272,16 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -72,7 +72,7 @@ index a308b6e..edad4bf 100644
  
          if (this.world.isLoaded(blockposition_mutableblockposition)) {
 diff --git a/main/java/net/minecraft/server/EntitySkeletonAbstract.java b/main/java/net/minecraft/server/EntitySkeletonAbstract.java
-index ccfce70..8ea741f 100644
+index ccfce708..8ea741f5 100644
 --- a/main/java/net/minecraft/server/EntitySkeletonAbstract.java
 +++ b/main/java/net/minecraft/server/EntitySkeletonAbstract.java
 @@ -59,42 +59,15 @@ public abstract class EntitySkeletonAbstract extends EntityMonster implements IR
@@ -125,7 +125,7 @@ index ccfce70..8ea741f 100644
                  ItemStack itemstack = this.getEquipment(EnumItemSlot.HEAD);
  
 diff --git a/main/java/net/minecraft/server/EntityZombie.java b/main/java/net/minecraft/server/EntityZombie.java
-index 90695b5..08d7e93 100644
+index 90695b5b..08d7e934 100644
 --- a/main/java/net/minecraft/server/EntityZombie.java
 +++ b/main/java/net/minecraft/server/EntityZombie.java
 @@ -119,38 +119,15 @@ public class EntityZombie extends EntityMonster {
@@ -174,7 +174,7 @@ index 90695b5..08d7e93 100644
                  ItemStack itemstack = this.getEquipment(EnumItemSlot.HEAD);
  
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index c10b387..50b3256 100644
+index c10b3874..50b32562 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -696,6 +696,50 @@ public abstract class World implements IBlockAccess {
@@ -229,7 +229,7 @@ index c10b387..50b3256 100644
          if (blockposition.getY() >= this.getSeaLevel()) {
              return this.h(blockposition);
 diff --git a/test/java/net/minecraft/server/SunBurnTickTest.java b/test/java/net/minecraft/server/SunBurnTickTest.java
-index 6a77bb3..8af1591 100644
+index 6a77bb39..8af15917 100644
 --- a/test/java/net/minecraft/server/SunBurnTickTest.java
 +++ b/test/java/net/minecraft/server/SunBurnTickTest.java
 @@ -1,44 +1,98 @@

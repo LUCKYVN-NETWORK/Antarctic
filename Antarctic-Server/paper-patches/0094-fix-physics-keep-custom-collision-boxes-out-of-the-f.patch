@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 18 Nov 2026 13:02:07 +0700
-Subject: [PATCH 094/270] fix(physics): keep custom collision boxes out of the
+Subject: [PATCH 094/280] fix(physics): keep custom collision boxes out of the
  full-cube fast path
 
 Occluding and full-cube flags do not prove a unit collision box: soul sand is an opaque cube whose collision box is 0.875 tall, so the voxel fast path emitted a 1.0 box and entities stood 0.125 too high. FULL_CUBE now also requires that the block class declares none of the collision box, bounding box or addCollisionBoxToList hooks (cached per class); other blocks use canonical dispatch.
@@ -9,7 +9,7 @@ Occluding and full-cube flags do not prove a unit collision box: soul sand is an
 VoxelCollisionRegistryTest compares World.getCubes with the optimization on and off for every registered block state: 3 soul sand mismatches before, none after. Full API and server suites pass on JDK 21.
 
 diff --git a/main/java/me/stella/antarctic/spatial/FastVoxelCache.java b/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
-index 446c3a6..871b734 100644
+index 446c3a6f..871b7348 100644
 --- a/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
 +++ b/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
 @@ -1,8 +1,14 @@
@@ -74,7 +74,7 @@ index 446c3a6..871b734 100644
          }
          return ShapeType.CUSTOM;
 diff --git a/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java b/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
-index a479f35..8aeba1b 100644
+index a479f356..8aeba1b8 100644
 --- a/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
 +++ b/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
 @@ -33,4 +33,11 @@ public class FastVoxelCacheTest {
@@ -91,7 +91,7 @@ index a479f35..8aeba1b 100644
  }
 diff --git a/test/java/net/minecraft/server/VoxelCollisionRegistryTest.java b/test/java/net/minecraft/server/VoxelCollisionRegistryTest.java
 new file mode 100644
-index 0000000..6be45bd
+index 00000000..6be45bd4
 --- /dev/null
 +++ b/test/java/net/minecraft/server/VoxelCollisionRegistryTest.java
 @@ -0,0 +1,79 @@

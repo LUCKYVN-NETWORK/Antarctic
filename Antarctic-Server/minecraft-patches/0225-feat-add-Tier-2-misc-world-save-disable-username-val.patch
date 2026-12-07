@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 13:39:05 +0700
-Subject: [PATCH 225/270] feat: add Tier 2 misc world save disable, username
+Subject: [PATCH 225/280] feat: add Tier 2 misc world save disable, username
  validation, ABI-safe 5s TPS, and GUI rebrand
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index c9ff10f..40618f0 100644
+index c9ff10f8..40618f0f 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -17,8 +17,11 @@ import com.destroystokyo.paper.config.toml.modules.gameplay.Player;
@@ -32,7 +32,7 @@ index c9ff10f..40618f0 100644
              new Pathfinder(), new Suffocation(), new Projectiles(), new ArmourStands(), new WorldBorder(), new ChunkLoading(), new MobSpawning(), new Dab(), new FarmAiCulling(), new EntityPhysicsGuard(), new DontSaveEntity(), new EntityGoal(), new ReducePackets(), new Growth(), new Hopper(), new Inventory(), new SunBurn(), new Rails(), new Redstone(), new RedstoneGuard(), new Physics(), new Lighting(),
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/misc/DisableWorldDataSaving.java b/main/java/com/destroystokyo/paper/config/toml/modules/misc/DisableWorldDataSaving.java
 new file mode 100644
-index 0000000..fd44a94
+index 00000000..fd44a942
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/misc/DisableWorldDataSaving.java
 @@ -0,0 +1,53 @@
@@ -90,7 +90,7 @@ index 0000000..fd44a94
 +    }
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/misc/Rebrand.java b/main/java/com/destroystokyo/paper/config/toml/modules/misc/Rebrand.java
-index 56458cc..b41a14f 100644
+index 56458ccb..b41a14ff 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/misc/Rebrand.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/misc/Rebrand.java
 @@ -9,6 +9,9 @@ public class Rebrand implements IConfigModule {
@@ -105,7 +105,7 @@ index 56458cc..b41a14f 100644
          return EnumConfigCategory.MISC;
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/misc/Tps.java b/main/java/com/destroystokyo/paper/config/toml/modules/misc/Tps.java
 new file mode 100644
-index 0000000..1d0748e
+index 00000000..1d0748ea
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/misc/Tps.java
 @@ -0,0 +1,24 @@
@@ -135,7 +135,7 @@ index 0000000..1d0748e
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/misc/VanillaUsernameCheck.java b/main/java/com/destroystokyo/paper/config/toml/modules/misc/VanillaUsernameCheck.java
 new file mode 100644
-index 0000000..747a230
+index 00000000..747a2300
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/misc/VanillaUsernameCheck.java
 @@ -0,0 +1,87 @@
@@ -227,7 +227,7 @@ index 0000000..747a230
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index fe51d59..df3496e 100644
+index fe51d590..df3496e5 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -592,6 +592,10 @@ public class ChunkProviderServer implements IChunkProvider {
@@ -242,7 +242,7 @@ index fe51d59..df3496e 100644
  
          // CraftBukkit start
 diff --git a/main/java/net/minecraft/server/LoginListener.java b/main/java/net/minecraft/server/LoginListener.java
-index e9ee8f1..5d543a5 100644
+index e9ee8f14..5d543a5a 100644
 --- a/main/java/net/minecraft/server/LoginListener.java
 +++ b/main/java/net/minecraft/server/LoginListener.java
 @@ -206,6 +206,10 @@ public class LoginListener implements PacketLoginInListener, ITickable {
@@ -257,7 +257,7 @@ index e9ee8f1..5d543a5 100644
              this.g = LoginListener.EnumProtocolState.KEY;
              this.networkManager.sendPacket(new PacketLoginOutEncryptionBegin("", this.server.O().getPublic(), this.e));
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index a309310..28abd5d 100644
+index a3093104..28abd5d2 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -577,6 +577,7 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
@@ -278,7 +278,7 @@ index a309310..28abd5d 100644
                          tps15.add(currentTps, diff);
 diff --git a/main/java/net/minecraft/server/ServerGUI.java b/main/java/net/minecraft/server/ServerGUI.java
 new file mode 100644
-index 0000000..6eab22c
+index 00000000..6eab22c8
 --- /dev/null
 +++ b/main/java/net/minecraft/server/ServerGUI.java
 @@ -0,0 +1,169 @@
@@ -452,7 +452,7 @@ index 0000000..6eab22c
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/TileEntitySkull.java b/main/java/net/minecraft/server/TileEntitySkull.java
-index ef8320c..c0a9437 100644
+index ef8320c2..c0a94379 100644
 --- a/main/java/net/minecraft/server/TileEntitySkull.java
 +++ b/main/java/net/minecraft/server/TileEntitySkull.java
 @@ -196,6 +196,10 @@ public class TileEntitySkull extends TileEntity /*implements ITickable*/ { // Pa
@@ -467,7 +467,7 @@ index ef8320c..c0a9437 100644
                  callback.apply(gameprofile);
              } else if (MinecraftServer.getServer() == null) {
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index a36315c..cd462a9 100644
+index a36315c0..cd462a95 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -1155,6 +1155,10 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -482,7 +482,7 @@ index a36315c..cd462a9 100644
  
          if (chunkproviderserver.e()) {
 diff --git a/main/java/org/spigotmc/TicksPerSecondCommand.java b/main/java/org/spigotmc/TicksPerSecondCommand.java
-index 6d21c32..c5c4708 100644
+index 6d21c326..c5c47082 100644
 --- a/main/java/org/spigotmc/TicksPerSecondCommand.java
 +++ b/main/java/org/spigotmc/TicksPerSecondCommand.java
 @@ -25,17 +25,26 @@ public class TicksPerSecondCommand extends Command
@@ -520,7 +520,7 @@ index 6d21c32..c5c4708 100644
          return ( ( tps > 18.0 ) ? ChatColor.GREEN : ( tps > 16.0 ) ? ChatColor.YELLOW : ChatColor.RED ).toString()
 diff --git a/test/java/net/minecraft/server/Tier2MiscConfigTest.java b/test/java/net/minecraft/server/Tier2MiscConfigTest.java
 new file mode 100644
-index 0000000..bc6e0c0
+index 00000000..bc6e0c07
 --- /dev/null
 +++ b/test/java/net/minecraft/server/Tier2MiscConfigTest.java
 @@ -0,0 +1,137 @@
@@ -663,7 +663,7 @@ index 0000000..bc6e0c0
 +}
 diff --git a/test/java/org/spigotmc/TicksPerSecondCommandAccess.java b/test/java/org/spigotmc/TicksPerSecondCommandAccess.java
 new file mode 100644
-index 0000000..6a729db
+index 00000000..6a729dbc
 --- /dev/null
 +++ b/test/java/org/spigotmc/TicksPerSecondCommandAccess.java
 @@ -0,0 +1,9 @@

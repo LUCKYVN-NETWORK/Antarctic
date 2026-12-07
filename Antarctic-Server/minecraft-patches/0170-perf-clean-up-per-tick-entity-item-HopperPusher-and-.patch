@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 12:52:03 +0700
-Subject: [PATCH 170/270] perf: clean up per-tick entity, item, HopperPusher
+Subject: [PATCH 170/280] perf: clean up per-tick entity, item, HopperPusher
  and ControllerMove allocations
 
 
 diff --git a/main/java/com/destroystokyo/paper/HopperPusher.java b/main/java/com/destroystokyo/paper/HopperPusher.java
-index 52457e3..81cb288 100644
+index 52457e3d..81cb2887 100644
 --- a/main/java/com/destroystokyo/paper/HopperPusher.java
 +++ b/main/java/com/destroystokyo/paper/HopperPusher.java
 @@ -9,35 +9,40 @@ import net.minecraft.server.World;
@@ -75,7 +75,7 @@ index 52457e3..81cb288 100644
  
      boolean acceptItem(TileEntityHopper hopper);
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 83f3fe0..dd3ba07 100644
+index 83f3fe02..dd3ba07d 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1295,6 +1295,33 @@ public class Chunk {
@@ -114,7 +114,7 @@ index 83f3fe0..dd3ba07 100644
          int j = MathHelper.floor((axisalignedbb.e + 2.0D) / 16.0D);
 diff --git a/main/java/net/minecraft/server/ControllerMove.java b/main/java/net/minecraft/server/ControllerMove.java
 new file mode 100644
-index 0000000..bb02cb7
+index 00000000..bb02cb73
 --- /dev/null
 +++ b/main/java/net/minecraft/server/ControllerMove.java
 @@ -0,0 +1,170 @@
@@ -289,7 +289,7 @@ index 0000000..bb02cb7
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index de1b9d3..2db82b2 100644
+index de1b9d3f..2db82b22 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -1013,7 +1013,8 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -361,7 +361,7 @@ index de1b9d3..2db82b2 100644
  
      public void b(float f, float f1, float f2, float f3) {
 diff --git a/main/java/net/minecraft/server/EntityItem.java b/main/java/net/minecraft/server/EntityItem.java
-index 4fafb49..7a19508 100644
+index 4fafb497..7a195087 100644
 --- a/main/java/net/minecraft/server/EntityItem.java
 +++ b/main/java/net/minecraft/server/EntityItem.java
 @@ -184,17 +184,11 @@ public class EntityItem extends Entity implements HopperPusher {
@@ -387,7 +387,7 @@ index 4fafb49..7a19508 100644
  
      private boolean a(EntityItem entityitem) {
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index e554974..2a23264 100644
+index e554974d..2a23264f 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -36,6 +36,7 @@ import co.aikar.timings.MinecraftTimings; // Paper
@@ -509,7 +509,7 @@ index e554974..2a23264 100644
  
              for (int k = 0; k < j; ++k) {
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index fb54236..2b9f617 100644
+index fb542363..2b9f617d 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -2677,13 +2677,17 @@ public abstract class World implements IBlockAccess {
@@ -623,7 +623,7 @@ index fb54236..2b9f617 100644
      }
 diff --git a/test/java/net/minecraft/server/EntityMicroWastePerfTest.java b/test/java/net/minecraft/server/EntityMicroWastePerfTest.java
 new file mode 100644
-index 0000000..74d0b09
+index 00000000..74d0b09c
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityMicroWastePerfTest.java
 @@ -0,0 +1,365 @@

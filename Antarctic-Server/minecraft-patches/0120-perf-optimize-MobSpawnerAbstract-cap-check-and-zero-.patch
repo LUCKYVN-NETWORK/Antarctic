@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 14:08:19 +0700
-Subject: [PATCH 120/270] perf: optimize MobSpawnerAbstract cap check and
+Subject: [PATCH 120/280] perf: optimize MobSpawnerAbstract cap check and
  zero-alloc spawn collisions
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
-index d5986b3..e3436d9 100644
+index d5986b3a..e3436d96 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 @@ -38,6 +38,12 @@ public class MobSpawning implements IConfigModule {
@@ -34,7 +34,7 @@ index d5986b3..e3436d9 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index dd2f2d2..5ddac41 100644
+index dd2f2d2d..5ddac419 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1187,6 +1187,121 @@ public class Chunk {
@@ -160,7 +160,7 @@ index dd2f2d2..5ddac41 100644
          if (flag) {
              if (this.t && this.world.getTime() != this.lastSaved || this.s) {
 diff --git a/main/java/net/minecraft/server/EntityInsentient.java b/main/java/net/minecraft/server/EntityInsentient.java
-index d2cfd7c..03e14c8 100644
+index d2cfd7c9..03e14c8a 100644
 --- a/main/java/net/minecraft/server/EntityInsentient.java
 +++ b/main/java/net/minecraft/server/EntityInsentient.java
 @@ -760,7 +760,8 @@ public abstract class EntityInsentient extends EntityLiving {
@@ -174,7 +174,7 @@ index d2cfd7c..03e14c8 100644
  
      public int cU() {
 diff --git a/main/java/net/minecraft/server/EntityOcelot.java b/main/java/net/minecraft/server/EntityOcelot.java
-index 858bbef..db26e6a 100644
+index 858bbef5..db26e6a0 100644
 --- a/main/java/net/minecraft/server/EntityOcelot.java
 +++ b/main/java/net/minecraft/server/EntityOcelot.java
 @@ -197,7 +197,8 @@ public class EntityOcelot extends EntityTameableAnimal {
@@ -188,7 +188,7 @@ index 858bbef..db26e6a 100644
  
              if (blockposition.getY() < this.world.getSeaLevel()) {
 diff --git a/main/java/net/minecraft/server/MobSpawnerAbstract.java b/main/java/net/minecraft/server/MobSpawnerAbstract.java
-index 2a32351..5a1d461 100644
+index 2a323513..5a1d461f 100644
 --- a/main/java/net/minecraft/server/MobSpawnerAbstract.java
 +++ b/main/java/net/minecraft/server/MobSpawnerAbstract.java
 @@ -21,20 +21,52 @@ public abstract class MobSpawnerAbstract {
@@ -356,7 +356,7 @@ index 2a32351..5a1d461 100644
  
      public abstract void a(int i);
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 91ca338..c10b387 100644
+index 91ca3381..c10b3874 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1493,6 +1493,115 @@ public abstract class World implements IBlockAccess {
@@ -610,7 +610,7 @@ index 91ca338..c10b387 100644
          List list = this.a(oclass, axisalignedbb);
 diff --git a/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java b/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java
 new file mode 100644
-index 0000000..4410476
+index 00000000..4410476a
 --- /dev/null
 +++ b/test/java/net/minecraft/server/MobSpawnerOptimizationTest.java
 @@ -0,0 +1,373 @@

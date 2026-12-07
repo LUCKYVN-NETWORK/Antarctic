@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 12:27:31 +0700
-Subject: [PATCH 167/270] perf: add zero-alloc Entity.move collision sweep and
+Subject: [PATCH 167/280] perf: add zero-alloc Entity.move collision sweep and
  Chunk hardCollidableCounts
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 1ed7574..3dac8e2 100644
+index 1ed7574d..3dac8e20 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -169,8 +169,48 @@ public class Chunk {
@@ -153,7 +153,7 @@ index 1ed7574..3dac8e2 100644
  
      public boolean a(boolean flag) {
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 339a332..de1b9d3 100644
+index 339a332f..de1b9d3f 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -117,6 +117,7 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -317,7 +317,7 @@ index 339a332..de1b9d3 100644
          // CraftBukkit end
      }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 14f9c78..ff47877 100644
+index 14f9c787..ff478775 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1546,21 +1546,23 @@ public abstract class World implements IBlockAccess {
@@ -793,7 +793,7 @@ index 14f9c78..ff47877 100644
      public int a(float f) {
 diff --git a/test/java/net/minecraft/server/EntityMoveCollisionPerfTest.java b/test/java/net/minecraft/server/EntityMoveCollisionPerfTest.java
 new file mode 100644
-index 0000000..7b95b38
+index 00000000..7b95b382
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityMoveCollisionPerfTest.java
 @@ -0,0 +1,397 @@

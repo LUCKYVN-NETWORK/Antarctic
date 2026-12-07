@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: RemainingToast <59129680+RemainingToast@users.noreply.github.com>
 Date: Wed, 15 Dec 2021 19:39:21 +1000
-Subject: [PATCH 061/270] Map Decoration Limit
+Subject: [PATCH 061/280] Map Decoration Limit
 
 - Limit custom map decorations to map-decorations-limit (defaults to 25)
 - Exempt player, monument, and mansion icons
@@ -9,7 +9,7 @@ Subject: [PATCH 061/270] Map Decoration Limit
 - Optimize count iteration using primitive loop counter
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
-index fd7f3a3..8c2b099 100644
+index fd7f3a37..8c2b099c 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -240,4 +240,13 @@ public class AntarcticConfig {
@@ -27,7 +27,7 @@ index fd7f3a3..8c2b099 100644
 +
  }
 diff --git a/main/java/net/minecraft/server/WorldMap.java b/main/java/net/minecraft/server/WorldMap.java
-index 5917360..edbf9af 100644
+index 59173605..edbf9afb 100644
 --- a/main/java/net/minecraft/server/WorldMap.java
 +++ b/main/java/net/minecraft/server/WorldMap.java
 @@ -282,9 +282,35 @@ public class WorldMap extends PersistentBase {

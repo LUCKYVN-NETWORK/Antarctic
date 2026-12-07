@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: AlexProgrammerDE <40795980+AlexProgrammerDE@users.noreply.github.com>
 Date: Sat, 18 Jun 2022 13:15:24 +0200
-Subject: [PATCH 058/270] Reduce projectile chunk loading
+Subject: [PATCH 058/280] Reduce projectile chunk loading
 
 - Backport Dionysus server/0054-Reduce-projectile-chunk-loading.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
@@ -11,7 +11,7 @@ Subject: [PATCH 058/270] Reduce projectile chunk loading
 - EntityProjectile: limit unloaded chunk loading per tick and kill projectiles exceeding lifetime load budget
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
-index 6eacb9b..e2f4ca7 100644
+index 6eacb9ba..e2f4ca7e 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -205,4 +205,16 @@ public class AntarcticConfig {
@@ -32,7 +32,7 @@ index 6eacb9b..e2f4ca7 100644
 +
  }
 diff --git a/main/java/net/minecraft/server/EntityProjectile.java b/main/java/net/minecraft/server/EntityProjectile.java
-index 8e6428a..1b8338e 100644
+index 8e6428a0..1b8338e3 100644
 --- a/main/java/net/minecraft/server/EntityProjectile.java
 +++ b/main/java/net/minecraft/server/EntityProjectile.java
 @@ -295,4 +295,34 @@ public abstract class EntityProjectile extends Entity implements IProjectile {

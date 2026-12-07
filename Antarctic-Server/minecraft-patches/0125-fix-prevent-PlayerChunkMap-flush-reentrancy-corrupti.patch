@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:23:43 +0700
-Subject: [PATCH 125/270] fix: prevent PlayerChunkMap flush reentrancy
+Subject: [PATCH 125/280] fix: prevent PlayerChunkMap flush reentrancy
  corruption
 
 
 diff --git a/main/java/net/minecraft/server/PlayerChunkMap.java b/main/java/net/minecraft/server/PlayerChunkMap.java
-index 7e17e91..ee8bf58 100644
+index 7e17e911..ee8bf586 100644
 --- a/main/java/net/minecraft/server/PlayerChunkMap.java
 +++ b/main/java/net/minecraft/server/PlayerChunkMap.java
 @@ -47,6 +47,10 @@ public class PlayerChunkMap {
@@ -254,7 +254,7 @@ index 7e17e91..ee8bf58 100644
              ((it.unimi.dsi.fastutil.objects.ObjectArrayList<PlayerChunk>) list).removeElements(newSize, list.size());
 diff --git a/test/java/net/minecraft/server/PlayerChunkMapFlushReentrancyTest.java b/test/java/net/minecraft/server/PlayerChunkMapFlushReentrancyTest.java
 new file mode 100644
-index 0000000..2046938
+index 00000000..20469382
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PlayerChunkMapFlushReentrancyTest.java
 @@ -0,0 +1,182 @@

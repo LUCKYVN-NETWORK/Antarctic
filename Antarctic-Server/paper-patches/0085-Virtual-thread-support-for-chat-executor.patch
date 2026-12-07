@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 20:21:59 +0700
-Subject: [PATCH 085/270] Virtual thread support for chat executor
+Subject: [PATCH 085/280] Virtual thread support for chat executor
 
 - Execute asynchronous player chat processing on OpenJDK 21 virtual threads
 
@@ -12,7 +12,7 @@ Subject: [PATCH 085/270] Virtual thread support for chat executor
 - Add concurrency.virtual-threads.chat-executor toggle (default true)
 
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index cb4410a..e5d7a6f 100644
+index cb4410a9..e5d7a6f9 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -68,6 +68,27 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -67,7 +67,7 @@ index cb4410a..e5d7a6f 100644
              } else {
                  ChatMessage chatmessage1 = new ChatMessage("chat.type.text", new Object[] { this.player.getScoreboardDisplayName(), s});
 diff --git a/main/java/org/bukkit/craftbukkit/CraftServer.java b/main/java/org/bukkit/craftbukkit/CraftServer.java
-index cb0ab74..22120f4 100644
+index cb0ab748..22120f44 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -628,6 +628,12 @@ public final class CraftServer implements Server {
@@ -85,7 +85,7 @@ index cb0ab74..22120f4 100644
          return this.worldsView; // Leaf - return unmodifiable snapshot view (backport of Leaf Server-Paper 0045)
 diff --git a/test/java/com/destroystokyo/paper/config/toml/VirtualThreadsTest.java b/test/java/com/destroystokyo/paper/config/toml/VirtualThreadsTest.java
 new file mode 100644
-index 0000000..2da1063
+index 00000000..2da10632
 --- /dev/null
 +++ b/test/java/com/destroystokyo/paper/config/toml/VirtualThreadsTest.java
 @@ -0,0 +1,38 @@

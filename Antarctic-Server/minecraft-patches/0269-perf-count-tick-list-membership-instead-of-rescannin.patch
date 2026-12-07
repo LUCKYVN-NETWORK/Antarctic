@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 6 Dec 2026 22:51:30 +0700
-Subject: [PATCH 269/270] perf: count tick list membership instead of
+Subject: [PATCH 269/280] perf: count tick list membership instead of
  rescanning on removal
 
 TickableTileEntityList kept a membership flag per tile entity and, on
@@ -22,7 +22,7 @@ model check compares the count with the real occurrence count after
 every list mutation path.
 
 diff --git a/main/java/net/minecraft/server/TileEntity.java b/main/java/net/minecraft/server/TileEntity.java
-index 04159b5..761db56 100644
+index 04159b53..761db56f 100644
 --- a/main/java/net/minecraft/server/TileEntity.java
 +++ b/main/java/net/minecraft/server/TileEntity.java
 @@ -17,7 +17,8 @@ public abstract class TileEntity implements KeyedObject {
@@ -36,7 +36,7 @@ index 04159b5..761db56 100644
      private int g;
      protected Block e;
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 4290ded..f296929 100644
+index 4290ded4..f2969298 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -78,7 +78,7 @@ public abstract class World implements IBlockAccess {
@@ -267,7 +267,7 @@ index 4290ded..f296929 100644
  
 diff --git a/test/java/net/minecraft/server/TickableTileEntityListRefcountTest.java b/test/java/net/minecraft/server/TickableTileEntityListRefcountTest.java
 new file mode 100644
-index 0000000..ab06468
+index 00000000..ab064688
 --- /dev/null
 +++ b/test/java/net/minecraft/server/TickableTileEntityListRefcountTest.java
 @@ -0,0 +1,200 @@
@@ -472,7 +472,7 @@ index 0000000..ab06468
 +    }
 +}
 diff --git a/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java b/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java
-index ea6d57f..7eca04d 100644
+index ea6d57ff..7eca04d2 100644
 --- a/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java
 +++ b/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java
 @@ -46,43 +46,43 @@ public class TileTickListAndChunkRelightParityTest {
@@ -533,7 +533,7 @@ index ea6d57f..7eca04d 100644
      }
  
 diff --git a/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java b/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
-index 18367fe..5897056 100644
+index 18367fee..5897056f 100644
 --- a/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
 +++ b/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
 @@ -202,14 +202,14 @@ public class WorldTickAndLightingPerfTest {

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 02:06:16 +0700
-Subject: [PATCH 154/270] perf: lazily allocate PacketPlayOutUpdateTime only
+Subject: [PATCH 154/280] perf: lazily allocate PacketPlayOutUpdateTime only
  for due players
 
 
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index 8db83e3..a309310 100644
+index 8db83e3f..a3093104 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -877,22 +877,8 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
@@ -85,7 +85,7 @@ index 8db83e3..a309310 100644
      }
 diff --git a/test/java/net/minecraft/server/MinecraftServerTimeUpdatePerfTest.java b/test/java/net/minecraft/server/MinecraftServerTimeUpdatePerfTest.java
 new file mode 100644
-index 0000000..7ae4ee6
+index 00000000..7ae4ee68
 --- /dev/null
 +++ b/test/java/net/minecraft/server/MinecraftServerTimeUpdatePerfTest.java
 @@ -0,0 +1,119 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 15:49:17 +0700
-Subject: [PATCH 175/270] perf: replace BlockFlowing DFS with wave BFS and
+Subject: [PATCH 175/280] perf: replace BlockFlowing DFS with wave BFS and
  optimize fluid lookups
 
 
 diff --git a/main/java/net/minecraft/server/BlockFlowing.java b/main/java/net/minecraft/server/BlockFlowing.java
-index 31b0655..3a76925 100644
+index 31b06554..3a769255 100644
 --- a/main/java/net/minecraft/server/BlockFlowing.java
 +++ b/main/java/net/minecraft/server/BlockFlowing.java
 @@ -23,6 +23,9 @@ public class BlockFlowing extends BlockFluids {
@@ -425,7 +425,7 @@ index 31b0655..3a76925 100644
          }
          return super.a(world);
 diff --git a/main/java/net/minecraft/server/BlockFluids.java b/main/java/net/minecraft/server/BlockFluids.java
-index a06fbf2..f558d98 100644
+index a06fbf28..f558d98d 100644
 --- a/main/java/net/minecraft/server/BlockFluids.java
 +++ b/main/java/net/minecraft/server/BlockFluids.java
 @@ -91,20 +91,26 @@ public abstract class BlockFluids extends Block {
@@ -514,7 +514,7 @@ index a06fbf2..f558d98 100644
                      break;
                  }
 diff --git a/main/java/net/minecraft/server/BlockStationary.java b/main/java/net/minecraft/server/BlockStationary.java
-index 2a741c1..e0cc396 100644
+index 2a741c12..e0cc3965 100644
 --- a/main/java/net/minecraft/server/BlockStationary.java
 +++ b/main/java/net/minecraft/server/BlockStationary.java
 @@ -88,13 +88,14 @@ public class BlockStationary extends BlockFluids {
@@ -551,7 +551,7 @@ index 2a741c1..e0cc396 100644
  }
 diff --git a/test/java/net/minecraft/server/FluidWaveBfsAndParityTest.java b/test/java/net/minecraft/server/FluidWaveBfsAndParityTest.java
 new file mode 100644
-index 0000000..7344c62
+index 00000000..7344c62f
 --- /dev/null
 +++ b/test/java/net/minecraft/server/FluidWaveBfsAndParityTest.java
 @@ -0,0 +1,288 @@

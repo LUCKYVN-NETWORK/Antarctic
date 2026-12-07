@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 12:12:26 +0700
-Subject: [PATCH 217/270] feat: add opt-in stacked-entity and water-column
+Subject: [PATCH 217/280] feat: add opt-in stacked-entity and water-column
  physics lag-machine guard
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 7f6bfc0..005f828 100644
+index 7f6bfc0f..005f828d 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -18,6 +18,7 @@ import com.destroystokyo.paper.config.toml.modules.network.Deflate;
@@ -28,7 +28,7 @@ index 7f6bfc0..005f828 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/EntityPhysicsGuard.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/EntityPhysicsGuard.java
 new file mode 100644
-index 0000000..dd891d2
+index 00000000..dd891d22
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/EntityPhysicsGuard.java
 @@ -0,0 +1,57 @@
@@ -91,7 +91,7 @@ index 0000000..dd891d2
 +}
 diff --git a/main/java/me/stella/antarctic/spatial/CellDensityScratch.java b/main/java/me/stella/antarctic/spatial/CellDensityScratch.java
 new file mode 100644
-index 0000000..89a9b42
+index 00000000..89a9b423
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/spatial/CellDensityScratch.java
 @@ -0,0 +1,62 @@
@@ -158,7 +158,7 @@ index 0000000..89a9b42
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 4e3d9b2..aa8460d 100644
+index 4e3d9b21..aa8460dd 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1049,6 +1049,89 @@ public class Chunk {
@@ -252,7 +252,7 @@ index 4e3d9b2..aa8460d 100644
          int i = blockposition.getX() & 15;
          int j = blockposition.getY();
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 582425f..68ec209 100644
+index 582425f2..68ec209a 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -1319,7 +1319,50 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -307,7 +307,7 @@ index 582425f..68ec209 100644
          float f = entity == this ? 0.2F : 0.9F;
          float f1 = MathHelper.sqrt(entity.motX * entity.motX * 0.20000000298023224D + entity.motY * entity.motY + entity.motZ * entity.motZ * 0.20000000298023224D) * f;
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index c885cce..d23e4f2 100644
+index c885cce1..d23e4f2b 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -2978,6 +2978,28 @@ public abstract class World implements IBlockAccess {
@@ -340,7 +340,7 @@ index c885cce..d23e4f2 100644
              entity.ticksLived++;
              entity.inactiveTick();
 diff --git a/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java b/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
-index 47edc04..0e8a19d 100644
+index 47edc049..0e8a19d7 100644
 --- a/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
 +++ b/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
 @@ -522,6 +522,7 @@ public abstract class CraftEntity implements org.bukkit.entity.Entity {
@@ -352,7 +352,7 @@ index 47edc04..0e8a19d 100644
      }
  
 diff --git a/main/java/org/spigotmc/ActivationRange.java b/main/java/org/spigotmc/ActivationRange.java
-index bc8feba..2309edb 100644
+index bc8feba3..2309edba 100644
 --- a/main/java/org/spigotmc/ActivationRange.java
 +++ b/main/java/org/spigotmc/ActivationRange.java
 @@ -231,6 +231,9 @@ public class ActivationRange
@@ -367,7 +367,7 @@ index bc8feba..2309edb 100644
              return true;
 diff --git a/test/java/net/minecraft/server/EntityPhysicsGuardTest.java b/test/java/net/minecraft/server/EntityPhysicsGuardTest.java
 new file mode 100644
-index 0000000..f50e39a
+index 00000000..f50e39ab
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityPhysicsGuardTest.java
 @@ -0,0 +1,254 @@

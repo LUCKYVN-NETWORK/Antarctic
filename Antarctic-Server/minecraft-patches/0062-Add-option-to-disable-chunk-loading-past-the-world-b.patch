@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: AlexProgrammerDE <40795980+AlexProgrammerDE@users.noreply.github.com>
 Date: Fri, 10 Jun 2022 19:12:12 +0200
-Subject: [PATCH 062/270] Add option to disable chunk loading past the world
+Subject: [PATCH 062/280] Add option to disable chunk loading past the world
  border
 
 - Add no-chunks-past-world-border config option (defaults to false)
@@ -9,7 +9,7 @@ Subject: [PATCH 062/270] Add option to disable chunk loading past the world
 - Allocate local MutableBlockPosition in WorldBorder bounds checks to avoid cross-thread collisions
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
-index 8c2b099..2fca861 100644
+index 8c2b099c..2fca8615 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -249,4 +249,12 @@ public class AntarcticConfig {
@@ -26,7 +26,7 @@ index 8c2b099..2fca861 100644
 +
  }
 diff --git a/main/java/net/minecraft/server/PlayerChunk.java b/main/java/net/minecraft/server/PlayerChunk.java
-index 01c6467..dfffda2 100644
+index 01c64676..dfffda25 100644
 --- a/main/java/net/minecraft/server/PlayerChunk.java
 +++ b/main/java/net/minecraft/server/PlayerChunk.java
 @@ -64,6 +64,7 @@ public class PlayerChunk {
@@ -47,7 +47,7 @@ index 01c6467..dfffda2 100644
      }
  
 diff --git a/main/java/net/minecraft/server/WorldBorder.java b/main/java/net/minecraft/server/WorldBorder.java
-index 1bb172b..f404894 100644
+index 1bb172bb..f404894d 100644
 --- a/main/java/net/minecraft/server/WorldBorder.java
 +++ b/main/java/net/minecraft/server/WorldBorder.java
 @@ -36,10 +36,12 @@ public class WorldBorder {

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 10:19:12 +0700
-Subject: [PATCH 111/270] feat: persist Antarctic.LightPending chunk NBT marker
+Subject: [PATCH 111/280] feat: persist Antarctic.LightPending chunk NBT marker
  with toggle-off carry and T-load
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 3a98e6f..4c59040 100644
+index 3a98e6fb..4c590401 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -74,6 +74,7 @@ public class Chunk {
@@ -30,7 +30,7 @@ index 3a98e6f..4c59040 100644
          world.timings.syncChunkLoadPopulateNeighbors.startTiming(); // Paper
          Chunk chunk = MCUtil.getLoadedChunkWithoutMarkingActive(ichunkprovider,this.locX, this.locZ - 1); // Paper
 diff --git a/main/java/net/minecraft/server/ChunkRegionLoader.java b/main/java/net/minecraft/server/ChunkRegionLoader.java
-index e6906ef..1f6955b 100644
+index e6906eff..1f6955bc 100644
 --- a/main/java/net/minecraft/server/ChunkRegionLoader.java
 +++ b/main/java/net/minecraft/server/ChunkRegionLoader.java
 @@ -93,6 +93,7 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
@@ -117,7 +117,7 @@ index e6906ef..1f6955b 100644
  
          for (int l = 0; l < nbttaglist1.size(); ++l) {
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
-index 29514f5..b15d7ed 100644
+index 29514f52..b15d7eda 100644
 --- a/main/java/net/minecraft/server/RelightService.java
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -115,6 +115,10 @@ public final class RelightService {
@@ -142,7 +142,7 @@ index 29514f5..b15d7ed 100644
          live.e(true);
          if (Lighting.saveAfterRelight) {
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 2b6dfc7..23c17f9 100644
+index 2b6dfc70..23c17f90 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -160,6 +160,7 @@ public abstract class World implements IBlockAccess {
@@ -155,7 +155,7 @@ index 2b6dfc7..23c17f9 100644
          return this.world;
 diff --git a/test/java/net/minecraft/server/RelightSaveMarkerTest.java b/test/java/net/minecraft/server/RelightSaveMarkerTest.java
 new file mode 100644
-index 0000000..62fac5e
+index 00000000..62fac5e2
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RelightSaveMarkerTest.java
 @@ -0,0 +1,215 @@

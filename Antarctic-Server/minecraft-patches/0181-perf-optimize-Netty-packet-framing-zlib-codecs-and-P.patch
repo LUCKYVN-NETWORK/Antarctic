@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 16:49:07 +0700
-Subject: [PATCH 181/270] perf: optimize Netty packet framing, zlib codecs, and
+Subject: [PATCH 181/280] perf: optimize Netty packet framing, zlib codecs, and
  PacketDataSerializer
 
 
 diff --git a/main/java/net/minecraft/server/PacketCompressor.java b/main/java/net/minecraft/server/PacketCompressor.java
-index 2be0ab8..f30d46a 100644
+index 2be0ab8a..f30d46ac 100644
 --- a/main/java/net/minecraft/server/PacketCompressor.java
 +++ b/main/java/net/minecraft/server/PacketCompressor.java
 @@ -26,28 +26,40 @@ public class PacketCompressor extends MessageToByteEncoder<ByteBuf> {
@@ -70,7 +70,7 @@ index 2be0ab8..f30d46a 100644
          }
  
 diff --git a/main/java/net/minecraft/server/PacketDataSerializer.java b/main/java/net/minecraft/server/PacketDataSerializer.java
-index 1a6e521..ce44055 100644
+index 1a6e5216..ce44055c 100644
 --- a/main/java/net/minecraft/server/PacketDataSerializer.java
 +++ b/main/java/net/minecraft/server/PacketDataSerializer.java
 @@ -27,6 +27,7 @@ import org.bukkit.craftbukkit.inventory.CraftItemStack; // CraftBukkit
@@ -253,7 +253,7 @@ index 1a6e521..ce44055 100644
      public MinecraftKey l() {
 diff --git a/main/java/net/minecraft/server/PacketDecompressor.java b/main/java/net/minecraft/server/PacketDecompressor.java
 new file mode 100644
-index 0000000..f0c577a
+index 00000000..f0c577af
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PacketDecompressor.java
 @@ -0,0 +1,125 @@
@@ -384,7 +384,7 @@ index 0000000..f0c577a
 +}
 diff --git a/main/java/net/minecraft/server/PacketPrepender.java b/main/java/net/minecraft/server/PacketPrepender.java
 new file mode 100644
-index 0000000..28443f5
+index 00000000..28443f56
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PacketPrepender.java
 @@ -0,0 +1,37 @@
@@ -427,7 +427,7 @@ index 0000000..28443f5
 +}
 diff --git a/main/java/net/minecraft/server/PacketSplitter.java b/main/java/net/minecraft/server/PacketSplitter.java
 new file mode 100644
-index 0000000..60b2d80
+index 00000000..60b2d80d
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PacketSplitter.java
 @@ -0,0 +1,44 @@
@@ -477,7 +477,7 @@ index 0000000..60b2d80
 +}
 diff --git a/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java b/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java
 new file mode 100644
-index 0000000..64af248
+index 00000000..64af2485
 --- /dev/null
 +++ b/test/java/net/minecraft/server/NettyCodecAndSerializerPerfTest.java
 @@ -0,0 +1,291 @@

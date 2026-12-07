@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 18 Nov 2026 12:09:52 +0700
-Subject: [PATCH 093/270] fix(physics): preserve thin block collisions in voxel
+Subject: [PATCH 093/280] fix(physics): preserve thin block collisions in voxel
  fast path
 
 Material flags cannot prove collision absence: carpet and lily pads require canonical block dispatch. Classify each state once per World collision probe.
@@ -9,7 +9,7 @@ Material flags cannot prove collision absence: carpet and lily pads require cano
 Verify ordered World.getCubes parity with optimization enabled and disabled, thin shapes, exact touching faces, chunk and height boundaries, and lily-pad boat dispatch. Full API and server suites pass on JDK 21 with no build cache. Stone/air 12800-query diagnostic: 46.074 ms baseline, 39.029 ms optimized; later suite run 31.591 vs 30.453 ms shows timing variability. MCP 9.40 BlockCarpet and BlockLilyPad checked.
 
 diff --git a/main/java/me/stella/antarctic/spatial/FastVoxelCache.java b/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
-index 8b0378d..446c3a6 100644
+index 8b0378dd..446c3a6f 100644
 --- a/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
 +++ b/main/java/me/stella/antarctic/spatial/FastVoxelCache.java
 @@ -3,7 +3,6 @@ package me.stella.antarctic.spatial;
@@ -35,7 +35,7 @@ index 8b0378d..446c3a6 100644
              return ShapeType.FULL_CUBE;
          }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index dc442e5..b331c75 100644
+index dc442e51..b331c75d 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1407,10 +1407,11 @@ public abstract class World implements IBlockAccess {
@@ -53,7 +53,7 @@ index dc442e5..b331c75 100644
                                          axisalignedbb.b < (double) (i2 + 1) && axisalignedbb.e > (double) i2 &&
                                          axisalignedbb.c < (double) (l1 + 1) && axisalignedbb.f > (double) l1) {
 diff --git a/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java b/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
-index 7b09a5a..a479f35 100644
+index 7b09a5ab..a479f356 100644
 --- a/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
 +++ b/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
 @@ -17,8 +17,11 @@ public class FastVoxelCacheTest {
@@ -71,7 +71,7 @@ index 7b09a5a..a479f35 100644
  
      @Test
 diff --git a/test/java/net/minecraft/server/VoxelCollisionTest.java b/test/java/net/minecraft/server/VoxelCollisionTest.java
-index d551834..8aea208 100644
+index d551834e..8aea208d 100644
 --- a/test/java/net/minecraft/server/VoxelCollisionTest.java
 +++ b/test/java/net/minecraft/server/VoxelCollisionTest.java
 @@ -1,26 +1,242 @@

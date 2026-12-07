@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 25 Nov 2026 14:20:42 +0700
-Subject: [PATCH 197/270] perf: avoid BlockPosition allocation in CraftBlock
+Subject: [PATCH 197/280] perf: avoid BlockPosition allocation in CraftBlock
  type and data lookups
 
 
 diff --git a/main/java/org/bukkit/craftbukkit/block/CraftBlock.java b/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
-index a9d3f12..0b2f7ae 100644
+index a9d3f12b..0b2f7ae5 100644
 --- a/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
 +++ b/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
 @@ -106,11 +106,11 @@ public class CraftBlock implements Block {

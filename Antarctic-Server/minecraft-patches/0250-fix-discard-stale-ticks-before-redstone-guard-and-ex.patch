@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Thu, 3 Dec 2026 12:49:09 +0700
-Subject: [PATCH 250/270] fix: discard stale ticks before redstone guard and
+Subject: [PATCH 250/280] fix: discard stale ticks before redstone guard and
  exempt fluids
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
-index 5d9dd86..7508a87 100644
+index 5d9dd86a..7508a87c 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/RedstoneGuard.java
 @@ -67,6 +67,12 @@ public class RedstoneGuard implements IConfigModule {
@@ -23,7 +23,7 @@ index 5d9dd86..7508a87 100644
          baseName = "unloaded-chunk-tick-backoff-ticks",
          comments = "Delay in ticks when re-scheduling a block tick in an unloaded chunk instead of immediate delay 0. Default 20."
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index b10b7a6..7df7885 100644
+index b10b7a6a..7df78856 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -861,20 +861,22 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -75,7 +75,7 @@ index b10b7a6..7df7885 100644
                              if (com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.enabled) {
                                  this.a(nextticklistentry.a, nextticklistentry.a(), com.destroystokyo.paper.config.toml.modules.optimizations.RedstoneGuard.unloadedChunkTickBackoffTicks, nextticklistentry.c);
 diff --git a/test/java/net/minecraft/server/RedstoneGuardTest.java b/test/java/net/minecraft/server/RedstoneGuardTest.java
-index e93d73f..f8a2ddb 100644
+index e93d73fb..f8a2ddb8 100644
 --- a/test/java/net/minecraft/server/RedstoneGuardTest.java
 +++ b/test/java/net/minecraft/server/RedstoneGuardTest.java
 @@ -34,6 +34,7 @@ public class RedstoneGuardTest {

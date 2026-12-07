@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 11:13:06 +0700
-Subject: [PATCH 235/270] fix: harden review findings across chunk memory,
+Subject: [PATCH 235/280] fix: harden review findings across chunk memory,
  relight pool, and NMS views
 
 
 diff --git a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
-index 7acdfaf..1240bce 100644
+index 7acdfaff..1240bce1 100644
 --- a/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
 +++ b/main/java/me/stella/antarctic/collection/PendingLightRegistry.java
 @@ -54,6 +54,7 @@ public final class PendingLightRegistry {
@@ -38,7 +38,7 @@ index 7acdfaf..1240bce 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 0807c7f..0c61f9c 100644
+index 0807c7f7..0c61f9c7 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1132,6 +1132,7 @@ public class Chunk {
@@ -50,7 +50,7 @@ index 0807c7f..0c61f9c 100644
          this.antarcticPhysicsGuardStamp[sliceY] = currentTick;
          me.stella.antarctic.spatial.CellDensityScratch scratch = PHYSICS_SCRATCH.get();
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index c5d1d42..1ff76e5 100644
+index c5d1d425..1ff76e50 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -761,6 +761,10 @@ public class ChunkProviderServer implements IChunkProvider {
@@ -65,7 +65,7 @@ index c5d1d42..1ff76e5 100644
  
      // CraftBukkit start
 diff --git a/main/java/net/minecraft/server/NibbleArray.java b/main/java/net/minecraft/server/NibbleArray.java
-index 886c6cb..d0f9f6e 100644
+index 886c6cb1..d0f9f6e6 100644
 --- a/main/java/net/minecraft/server/NibbleArray.java
 +++ b/main/java/net/minecraft/server/NibbleArray.java
 @@ -82,7 +82,7 @@ public class NibbleArray {
@@ -91,7 +91,7 @@ index 886c6cb..d0f9f6e 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
-index 8cb20f9..3e29d35 100644
+index 8cb20f9a..3e29d358 100644
 --- a/main/java/net/minecraft/server/RelightService.java
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -215,21 +215,28 @@ public final class RelightService {
@@ -137,7 +137,7 @@ index 8cb20f9..3e29d35 100644
      }
  
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index dc4a772..b10b7a6 100644
+index dc4a7725..b10b7a6a 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -2027,5 +2027,99 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -241,7 +241,7 @@ index dc4a772..b10b7a6 100644
      }
  }
 diff --git a/main/java/org/bukkit/craftbukkit/CraftWorld.java b/main/java/org/bukkit/craftbukkit/CraftWorld.java
-index 61a9bbd..46fd2f8 100644
+index 61a9bbd1..46fd2f83 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftWorld.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftWorld.java
 @@ -1671,7 +1671,7 @@ public class CraftWorld implements World {
@@ -254,7 +254,7 @@ index 61a9bbd..46fd2f8 100644
              }
  
 diff --git a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
-index cc8c7b5..425bc8e 100644
+index cc8c7b54..425bc8e6 100644
 --- a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
 +++ b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
 @@ -115,9 +115,30 @@ public class ChunkMemoryAndNibbleParityIntegrityTest {
@@ -316,7 +316,7 @@ index cc8c7b5..425bc8e 100644
  
      @Test
 diff --git a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
-index 9cd99da..71bdf3f 100644
+index 9cd99da8..71bdf3f1 100644
 --- a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
 +++ b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
 @@ -229,11 +229,13 @@ public class ChunkSustenanceAndLifecycleIntegrityTest {
@@ -354,7 +354,7 @@ index 9cd99da..71bdf3f 100644
              com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.initialChunkMapCapacity = prevInitCap;
              com.destroystokyo.paper.config.toml.modules.optimizations.ChunkMemory.trimIntervalTicks = prevTrimInterval;
 diff --git a/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java b/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
-index 20a106f..eb882f3 100644
+index 20a106ff..eb882f3f 100644
 --- a/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
 +++ b/test/java/net/minecraft/server/NmsBaseFieldCompatibilityTest.java
 @@ -236,9 +236,26 @@ public class NmsBaseFieldCompatibilityTest {

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 12:31:22 +0700
-Subject: [PATCH 168/270] perf: optimize EntityLiving pushing, fix Chunk
+Subject: [PATCH 168/280] perf: optimize EntityLiving pushing, fix Chunk
  UnsafeList.Itr leak and cache maxEntityCramming
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 3dac8e2..83f3fe0 100644
+index 3dac8e20..83f3fe02 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1209,20 +1209,13 @@ public class Chunk {
@@ -125,7 +125,7 @@ index 3dac8e2..83f3fe0 100644
                  if (oclass.isInstance(entity) && entity.getBoundingBox().c(axisalignedbb) && (predicate == null || predicate.apply((T) entity))) { // CraftBukkit - fix decompile error // Spigot - instance check
                      list.add((T) entity); // Fix decompile error
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 702e02e..e554974 100644
+index 702e02e9..e554974d 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -2265,39 +2265,68 @@ public abstract class EntityLiving extends Entity {
@@ -218,7 +218,7 @@ index 702e02e..e554974 100644
  
 diff --git a/main/java/net/minecraft/server/GameRules.java b/main/java/net/minecraft/server/GameRules.java
 new file mode 100644
-index 0000000..dc89c6b
+index 00000000..dc89c6bd
 --- /dev/null
 +++ b/main/java/net/minecraft/server/GameRules.java
 @@ -0,0 +1,183 @@
@@ -406,7 +406,7 @@ index 0000000..dc89c6b
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index ff47877..fb54236 100644
+index ff478775..fb542363 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -3582,8 +3582,9 @@ public abstract class World implements IBlockAccess {
@@ -446,7 +446,7 @@ index ff47877..fb54236 100644
          if (limit <= 0) {
 diff --git a/test/java/net/minecraft/server/EntityPushAndChunkQueryPerfTest.java b/test/java/net/minecraft/server/EntityPushAndChunkQueryPerfTest.java
 new file mode 100644
-index 0000000..fc26383
+index 00000000..fc26383d
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityPushAndChunkQueryPerfTest.java
 @@ -0,0 +1,226 @@

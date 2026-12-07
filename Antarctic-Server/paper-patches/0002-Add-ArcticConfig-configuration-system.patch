@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sat, 17 Oct 2026 15:39:36 +0700
-Subject: [PATCH 002/270] Add ArcticConfig configuration system
+Subject: [PATCH 002/280] Add ArcticConfig configuration system
 
 - Add com.destroystokyo.paper.AntarcticConfig backed by antarctic.yml with reflective option loading and comment rendering
 - Add /antarctic command with reload and version subcommands
@@ -12,7 +12,7 @@ Subject: [PATCH 002/270] Add ArcticConfig configuration system
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticCommand.java b/main/java/com/destroystokyo/paper/AntarcticCommand.java
 new file mode 100644
-index 0000000..1a4f39b
+index 00000000..1a4f39bd
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/AntarcticCommand.java
 @@ -0,0 +1,76 @@
@@ -94,7 +94,7 @@ index 0000000..1a4f39b
 +}
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 new file mode 100644
-index 0000000..c5f4c01
+index 00000000..c5f4c01b
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -0,0 +1,198 @@
@@ -297,7 +297,7 @@ index 0000000..c5f4c01
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/DedicatedServer.java b/main/java/net/minecraft/server/DedicatedServer.java
-index 6a8292c..598d954 100644
+index 6a8292ce..598d9542 100644
 --- a/main/java/net/minecraft/server/DedicatedServer.java
 +++ b/main/java/net/minecraft/server/DedicatedServer.java
 @@ -200,6 +200,10 @@ public class DedicatedServer extends MinecraftServer implements IMinecraftServer
@@ -312,7 +312,7 @@ index 6a8292c..598d954 100644
  
              DedicatedServer.LOGGER.info("Generating keypair");
 diff --git a/main/java/org/bukkit/craftbukkit/CraftServer.java b/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 7c82e18..432a863 100644
+index 7c82e18b..432a863f 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -1871,6 +1871,12 @@ public final class CraftServer implements Server {
@@ -329,7 +329,7 @@ index 7c82e18..432a863 100644
          public void restart() {
              org.spigotmc.RestartCommand.restart();
 diff --git a/main/java/org/bukkit/craftbukkit/Main.java b/main/java/org/bukkit/craftbukkit/Main.java
-index ae2c51f..9df1b73 100644
+index ae2c51f5..9df1b732 100644
 --- a/main/java/org/bukkit/craftbukkit/Main.java
 +++ b/main/java/org/bukkit/craftbukkit/Main.java
 @@ -135,6 +135,14 @@ public class Main {

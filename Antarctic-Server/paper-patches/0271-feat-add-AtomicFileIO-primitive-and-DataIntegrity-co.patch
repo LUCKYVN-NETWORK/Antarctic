@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 7 Dec 2026 11:27:35 +0700
-Subject: [PATCH 271/271] feat: add AtomicFileIO primitive and DataIntegrity
+Subject: [PATCH 271/280] feat: add AtomicFileIO primitive and DataIntegrity
  config
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 7b4763b..1e5d2d5 100644
+index 7b4763b4..1e5d2d5a 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -7,6 +7,7 @@ import com.destroystokyo.paper.config.toml.modules.concurrency.AsyncPlayerDataSa
@@ -28,7 +28,7 @@ index 7b4763b..1e5d2d5 100644
      private static CommentedFileConfig configFileInstance;
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/fixes/DataIntegrity.java b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/DataIntegrity.java
 new file mode 100644
-index 0000000..413d1e6
+index 00000000..413d1e66
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/DataIntegrity.java
 @@ -0,0 +1,76 @@
@@ -110,7 +110,7 @@ index 0000000..413d1e6
 +}
 diff --git a/main/java/me/stella/antarctic/io/AtomicFileIO.java b/main/java/me/stella/antarctic/io/AtomicFileIO.java
 new file mode 100644
-index 0000000..277ded2
+index 00000000..277ded2a
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/io/AtomicFileIO.java
 @@ -0,0 +1,199 @@
@@ -315,7 +315,7 @@ index 0000000..277ded2
 +}
 diff --git a/test/java/me/stella/antarctic/io/AtomicFileIOTest.java b/test/java/me/stella/antarctic/io/AtomicFileIOTest.java
 new file mode 100644
-index 0000000..3182548
+index 00000000..3182548b
 --- /dev/null
 +++ b/test/java/me/stella/antarctic/io/AtomicFileIOTest.java
 @@ -0,0 +1,337 @@

@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 10:50:59 +0700
-Subject: [PATCH 233/270] perf: lazy-allocate optional Chunk guard arrays
+Subject: [PATCH 233/280] perf: lazy-allocate optional Chunk guard arrays
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 61bec5a..0807c7f 100644
+index 61bec5a2..0807c7f7 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -978,9 +978,10 @@ public class Chunk {
@@ -92,7 +92,7 @@ index 61bec5a..0807c7f 100644
          me.stella.antarctic.spatial.CellDensityScratch scratch = PHYSICS_SCRATCH.get();
          int culled = 0;
 diff --git a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
-index 5818f6c..c37130f 100644
+index 5818f6cf..c37130ff 100644
 --- a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
 +++ b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
 @@ -129,6 +129,38 @@ public class ChunkMemoryAndNibbleParityIntegrityTest {

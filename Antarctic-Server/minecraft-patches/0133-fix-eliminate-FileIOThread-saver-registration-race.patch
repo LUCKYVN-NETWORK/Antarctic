@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:52:09 +0700
-Subject: [PATCH 133/270] fix: eliminate FileIOThread saver registration race
+Subject: [PATCH 133/280] fix: eliminate FileIOThread saver registration race
 
 
 diff --git a/main/java/net/minecraft/server/FileIOThread.java b/main/java/net/minecraft/server/FileIOThread.java
-index 9186836..9f3aab2 100644
+index 91868367..9f3aab24 100644
 --- a/main/java/net/minecraft/server/FileIOThread.java
 +++ b/main/java/net/minecraft/server/FileIOThread.java
 @@ -7,9 +7,9 @@ import java.util.List;
@@ -113,7 +113,7 @@ index 9186836..9f3aab2 100644
          this.e = false;
 diff --git a/test/java/net/minecraft/server/FileIOThreadConcurrencyTest.java b/test/java/net/minecraft/server/FileIOThreadConcurrencyTest.java
 new file mode 100644
-index 0000000..c827e73
+index 00000000..c827e73c
 --- /dev/null
 +++ b/test/java/net/minecraft/server/FileIOThreadConcurrencyTest.java
 @@ -0,0 +1,57 @@

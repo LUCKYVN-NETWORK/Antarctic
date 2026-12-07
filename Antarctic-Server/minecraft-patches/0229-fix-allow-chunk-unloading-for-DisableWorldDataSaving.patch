@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 10:37:26 +0700
-Subject: [PATCH 229/270] fix: allow chunk unloading for DisableWorldDataSaving
+Subject: [PATCH 229/280] fix: allow chunk unloading for DisableWorldDataSaving
  worlds
 
 
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index 4635938..c1c62b9 100644
+index 4635938e..c1c62b99 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -661,7 +661,10 @@ public class ChunkProviderServer implements IChunkProvider {
@@ -43,7 +43,7 @@ index 4635938..c1c62b9 100644
          return false;
 diff --git a/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
 new file mode 100644
-index 0000000..86ad599
+index 00000000..86ad599a
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ChunkSustenanceAndLifecycleIntegrityTest.java
 @@ -0,0 +1,362 @@

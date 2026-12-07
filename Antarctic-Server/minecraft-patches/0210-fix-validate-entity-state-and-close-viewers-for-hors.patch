@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 10:59:43 +0700
-Subject: [PATCH 210/270] fix: validate entity state and close viewers for
+Subject: [PATCH 210/280] fix: validate entity state and close viewers for
  horse and minecart containers
 
 
 diff --git a/main/java/net/minecraft/server/ContainerHorse.java b/main/java/net/minecraft/server/ContainerHorse.java
-index 1f2d0a5..03696ba 100644
+index 1f2d0a58..03696baf 100644
 --- a/main/java/net/minecraft/server/ContainerHorse.java
 +++ b/main/java/net/minecraft/server/ContainerHorse.java
 @@ -9,6 +9,7 @@ public class ContainerHorse extends Container {
@@ -45,7 +45,7 @@ index 1f2d0a5..03696ba 100644
  
      public ItemStack shiftClick(EntityHuman entityhuman, int i) {
 diff --git a/main/java/net/minecraft/server/EntityHorseAbstract.java b/main/java/net/minecraft/server/EntityHorseAbstract.java
-index dcc3923..c68f863 100644
+index dcc39236..c68f8633 100644
 --- a/main/java/net/minecraft/server/EntityHorseAbstract.java
 +++ b/main/java/net/minecraft/server/EntityHorseAbstract.java
 @@ -213,8 +213,19 @@ public abstract class EntityHorseAbstract extends EntityAnimal implements IInven
@@ -81,7 +81,7 @@ index dcc3923..c68f863 100644
                  if (!itemstack.isEmpty()) {
                      this.a(itemstack, 0.0F);
 diff --git a/main/java/net/minecraft/server/EntityMinecartContainer.java b/main/java/net/minecraft/server/EntityMinecartContainer.java
-index decf483..6ca6059 100644
+index decf483e..6ca60595 100644
 --- a/main/java/net/minecraft/server/EntityMinecartContainer.java
 +++ b/main/java/net/minecraft/server/EntityMinecartContainer.java
 @@ -89,7 +89,16 @@ public abstract class EntityMinecartContainer extends EntityMinecartAbstract imp
@@ -125,7 +125,7 @@ index decf483..6ca6059 100644
              InventoryUtils.dropEntity(this.world, this, this);
          }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index b8b6aeb..c885cce 100644
+index b8b6aeb1..c885cce1 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1853,6 +1853,11 @@ public abstract class World implements IBlockAccess {
@@ -142,7 +142,7 @@ index b8b6aeb..c885cce 100644
  
 diff --git a/test/java/net/minecraft/server/EntityContainerDupeGuardTest.java b/test/java/net/minecraft/server/EntityContainerDupeGuardTest.java
 new file mode 100644
-index 0000000..bf7fdee
+index 00000000..bf7fdee4
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityContainerDupeGuardTest.java
 @@ -0,0 +1,345 @@

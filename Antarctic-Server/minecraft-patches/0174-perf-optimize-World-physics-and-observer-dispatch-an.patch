@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 15:42:09 +0700
-Subject: [PATCH 174/270] perf: optimize World physics and observer dispatch
+Subject: [PATCH 174/280] perf: optimize World physics and observer dispatch
  and cache EnumDirection arrays
 
 
 diff --git a/main/java/net/minecraft/server/Block.java b/main/java/net/minecraft/server/Block.java
-index 3e2f526..d77863c 100644
+index 3e2f5264..d77863c4 100644
 --- a/main/java/net/minecraft/server/Block.java
 +++ b/main/java/net/minecraft/server/Block.java
 @@ -153,7 +153,20 @@ public class Block {
@@ -31,7 +31,7 @@ index 3e2f526..d77863c 100644
          this.stepSound = SoundEffectType.d;
          this.w = 1.0F;
 diff --git a/main/java/net/minecraft/server/EnumDirection.java b/main/java/net/minecraft/server/EnumDirection.java
-index 0abe44a..a83f0ff 100644
+index 0abe44a5..a83f0ffe 100644
 --- a/main/java/net/minecraft/server/EnumDirection.java
 +++ b/main/java/net/minecraft/server/EnumDirection.java
 @@ -175,6 +175,10 @@ public enum EnumDirection implements INamable {
@@ -46,7 +46,7 @@ index 0abe44a..a83f0ff 100644
          EnumDirection[] aenumdirection = values();
          int i = aenumdirection.length;
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index ca1cadd..8e28f43 100644
+index ca1cadd7..8e28f432 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -488,12 +488,12 @@ public abstract class World implements IBlockAccess {
@@ -282,7 +282,7 @@ index ca1cadd..8e28f43 100644
      public void neighborChanged(BlockPosition pos, Block blockIn, BlockPosition fromPos) { a(pos, blockIn, fromPos); } // Paper - OBFHELPER
 diff --git a/test/java/net/minecraft/server/WorldPhysicsDispatchPerfTest.java b/test/java/net/minecraft/server/WorldPhysicsDispatchPerfTest.java
 new file mode 100644
-index 0000000..ce974b8
+index 00000000..ce974b83
 --- /dev/null
 +++ b/test/java/net/minecraft/server/WorldPhysicsDispatchPerfTest.java
 @@ -0,0 +1,230 @@

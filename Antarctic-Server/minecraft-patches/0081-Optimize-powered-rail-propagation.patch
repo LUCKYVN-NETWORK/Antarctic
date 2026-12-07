@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 18:18:11 +0700
-Subject: [PATCH 081/270] Optimize powered rail propagation
+Subject: [PATCH 081/280] Optimize powered rail propagation
 
 - Implement iterative straight-lane search using pooled block positions
 
@@ -10,7 +10,7 @@ Subject: [PATCH 081/270] Optimize powered rail propagation
 - Add config toggle optimize-powered-rails in optimizations.rails (default false for vanilla parity)
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 614315d..b897ed8 100644
+index 614315df..b897ed80 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -14,6 +14,7 @@ import com.destroystokyo.paper.config.toml.modules.optimizations.ArmourStands;
@@ -32,7 +32,7 @@ index 614315d..b897ed8 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Rails.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Rails.java
 new file mode 100644
-index 0000000..5965950
+index 00000000..59659507
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Rails.java
 @@ -0,0 +1,21 @@
@@ -58,7 +58,7 @@ index 0000000..5965950
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/BlockPoweredRail.java b/main/java/net/minecraft/server/BlockPoweredRail.java
-index 2c3cc1f..ec616b8 100644
+index 2c3cc1f5..ec616b87 100644
 --- a/main/java/net/minecraft/server/BlockPoweredRail.java
 +++ b/main/java/net/minecraft/server/BlockPoweredRail.java
 @@ -114,9 +114,64 @@ public class BlockPoweredRail extends BlockMinecartTrackAbstract {
@@ -129,7 +129,7 @@ index 2c3cc1f..ec616b8 100644
              // CraftBukkit start
 diff --git a/test/java/net/minecraft/server/PoweredRailTest.java b/test/java/net/minecraft/server/PoweredRailTest.java
 new file mode 100644
-index 0000000..65034d7
+index 00000000..65034d77
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PoweredRailTest.java
 @@ -0,0 +1,13 @@

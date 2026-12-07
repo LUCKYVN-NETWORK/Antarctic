@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:26:58 +0700
-Subject: [PATCH 126/270] fix: repair PacketPlayOutMapChunk split race and tile
+Subject: [PATCH 126/280] fix: repair PacketPlayOutMapChunk split race and tile
  entity limits
 
 
 diff --git a/main/java/net/minecraft/server/PacketPlayOutMapChunk.java b/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
-index d941e3e..1d0e2f8 100644
+index d941e3eb..1d0e2f84 100644
 --- a/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
 +++ b/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
 @@ -29,7 +29,8 @@ public class PacketPlayOutMapChunk implements Packet<PacketListenerPlayOut> {
@@ -174,7 +174,7 @@ index d941e3e..1d0e2f8 100644
      public void setReady(boolean ready) {
 diff --git a/test/java/net/minecraft/server/PacketPlayOutMapChunkSplitTest.java b/test/java/net/minecraft/server/PacketPlayOutMapChunkSplitTest.java
 new file mode 100644
-index 0000000..6fa33c3
+index 00000000..6fa33c3d
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PacketPlayOutMapChunkSplitTest.java
 @@ -0,0 +1,147 @@

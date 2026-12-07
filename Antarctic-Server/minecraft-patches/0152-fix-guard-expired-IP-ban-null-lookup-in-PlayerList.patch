@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 02:01:39 +0700
-Subject: [PATCH 152/270] fix: guard expired IP ban null lookup in PlayerList
+Subject: [PATCH 152/280] fix: guard expired IP ban null lookup in PlayerList
 
 
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index ec1987a..473656c 100644
+index ec1987a7..473656c7 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -565,6 +565,7 @@ public abstract class PlayerList {
@@ -46,7 +46,7 @@ index ec1987a..473656c 100644
          UUID uuid = EntityHuman.a(gameprofile);
 diff --git a/test/java/net/minecraft/server/PlayerListIpBanNullGuardTest.java b/test/java/net/minecraft/server/PlayerListIpBanNullGuardTest.java
 new file mode 100644
-index 0000000..972a211
+index 00000000..972a2118
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PlayerListIpBanNullGuardTest.java
 @@ -0,0 +1,62 @@

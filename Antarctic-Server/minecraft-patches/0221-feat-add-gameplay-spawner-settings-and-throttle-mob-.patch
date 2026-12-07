@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 12:57:01 +0700
-Subject: [PATCH 221/270] feat: add gameplay spawner-settings and
+Subject: [PATCH 221/280] feat: add gameplay spawner-settings and
  throttle-mob-spawning configs
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 1e4b4b4..12a61b5 100644
+index 1e4b4b4e..12a61b55 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -12,6 +12,7 @@ import com.destroystokyo.paper.config.toml.modules.gameplay.ChunkOverloadDupe;
@@ -28,7 +28,7 @@ index 1e4b4b4..12a61b5 100644
      private static File configFile = new File("antarctic.toml");
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/SpawnerSettings.java b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/SpawnerSettings.java
 new file mode 100644
-index 0000000..16d106e
+index 00000000..16d106ed
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/gameplay/SpawnerSettings.java
 @@ -0,0 +1,60 @@
@@ -93,7 +93,7 @@ index 0000000..16d106e
 +    }
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
-index 21c803e..93a022d 100644
+index 21c803e8..93a022d9 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/MobSpawning.java
 @@ -62,6 +62,56 @@ public class MobSpawning implements IConfigModule {
@@ -168,7 +168,7 @@ index 21c803e..93a022d 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index c45e6bd..61bec5a 100644
+index c45e6bd7..61bec5a2 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -90,6 +90,24 @@ public class Chunk {
@@ -197,7 +197,7 @@ index c45e6bd..61bec5a 100644
      public int getCreatureCount(EnumCreatureType type) {
          return this.antarcticCreatureCounts[type.ordinal()];
 diff --git a/main/java/net/minecraft/server/MobSpawnerAbstract.java b/main/java/net/minecraft/server/MobSpawnerAbstract.java
-index 71fb158..718377a 100644
+index 71fb1589..718377a2 100644
 --- a/main/java/net/minecraft/server/MobSpawnerAbstract.java
 +++ b/main/java/net/minecraft/server/MobSpawnerAbstract.java
 @@ -73,9 +73,17 @@ public abstract class MobSpawnerAbstract {
@@ -367,7 +367,7 @@ index 71fb158..718377a 100644
  
          if (!this.mobs.isEmpty()) {
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index 61c1aa2..ccd55ab 100644
+index 61c1aa25..ccd55ab7 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -558,6 +558,12 @@ public final class SpawnerCreature {
@@ -435,7 +435,7 @@ index 61c1aa2..ccd55ab 100644
          int k = i * 16 + world.random.nextInt(16);
 diff --git a/test/java/net/minecraft/server/SpawnerAndMobThrottleConfigTest.java b/test/java/net/minecraft/server/SpawnerAndMobThrottleConfigTest.java
 new file mode 100644
-index 0000000..3007982
+index 00000000..3007982d
 --- /dev/null
 +++ b/test/java/net/minecraft/server/SpawnerAndMobThrottleConfigTest.java
 @@ -0,0 +1,199 @@

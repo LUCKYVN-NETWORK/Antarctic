@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 09:36:56 +0700
-Subject: [PATCH 205/270] perf: bound EntityLiving and EntityArmorStand entity
+Subject: [PATCH 205/280] perf: bound EntityLiving and EntityArmorStand entity
  push scans
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 461a199..c45dece 100644
+index 461a199c..c45dece8 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1294,13 +1294,14 @@ public class Chunk {
@@ -73,7 +73,7 @@ index 461a199..c45dece 100644
  
      private static final class MergeScratch {
 diff --git a/main/java/net/minecraft/server/EntityArmorStand.java b/main/java/net/minecraft/server/EntityArmorStand.java
-index e30dddd..e4f5609 100644
+index e30dddd0..e4f5609c 100644
 --- a/main/java/net/minecraft/server/EntityArmorStand.java
 +++ b/main/java/net/minecraft/server/EntityArmorStand.java
 @@ -317,7 +317,11 @@ public class EntityArmorStand extends EntityLiving {
@@ -90,7 +90,7 @@ index e30dddd..e4f5609 100644
          for (int i = 0; i < list.size(); ++i) {
              Entity entity = (Entity) list.get(i);
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 587373d..7d24d18 100644
+index 587373dc..7d24d187 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -2273,6 +2273,8 @@ public abstract class EntityLiving extends Entity {
@@ -168,7 +168,7 @@ index 587373d..7d24d18 100644
                      this.C(entity);
                  }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 9ef4c1f..d9060a7 100644
+index 9ef4c1f8..d9060a78 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -4462,6 +4462,10 @@ public abstract class World implements IBlockAccess {
@@ -220,7 +220,7 @@ index 9ef4c1f..d9060a7 100644
      // Antarctic start - zero-allocation early-exit count matching a(Class, AxisAlignedBB, Predicate).size()
 diff --git a/test/java/net/minecraft/server/EntityPushBoundParityTest.java b/test/java/net/minecraft/server/EntityPushBoundParityTest.java
 new file mode 100644
-index 0000000..a1a4499
+index 00000000..a1a44997
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityPushBoundParityTest.java
 @@ -0,0 +1,281 @@

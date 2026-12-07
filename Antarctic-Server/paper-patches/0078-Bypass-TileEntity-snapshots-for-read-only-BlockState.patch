@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 17:40:11 +0700
-Subject: [PATCH 078/270] Bypass TileEntity snapshots for read-only BlockState
+Subject: [PATCH 078/280] Bypass TileEntity snapshots for read-only BlockState
  queries
 
 - Backport Leaf MC 0171 & Server-Paper 0044 (EMC TileEntity snapshot bypass)
@@ -10,7 +10,7 @@ Subject: [PATCH 078/270] Bypass TileEntity snapshots for read-only BlockState
 - Provide getTileEntities(boolean useSnapshot) on CraftChunk and use getState(false) for read-only lootable inventory queries
 
 diff --git a/main/java/net/minecraft/server/TileEntityLootable.java b/main/java/net/minecraft/server/TileEntityLootable.java
-index 6185213..b90ca27 100644
+index 61852130..b90ca271 100644
 --- a/main/java/net/minecraft/server/TileEntityLootable.java
 +++ b/main/java/net/minecraft/server/TileEntityLootable.java
 @@ -153,7 +153,7 @@ public abstract class TileEntityLootable extends TileEntityContainer implements
@@ -23,7 +23,7 @@ index 6185213..b90ca27 100644
  
      @Override
 diff --git a/main/java/org/bukkit/craftbukkit/CraftChunk.java b/main/java/org/bukkit/craftbukkit/CraftChunk.java
-index ba3676b..28a46dd 100644
+index ba3676b6..28a46dd0 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftChunk.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftChunk.java
 @@ -97,6 +97,12 @@ public class CraftChunk implements Chunk {
@@ -53,7 +53,7 @@ index ba3676b..28a46dd 100644
  
      public boolean isLoaded() {
 diff --git a/main/java/org/bukkit/craftbukkit/block/CraftBlockEntityState.java b/main/java/org/bukkit/craftbukkit/block/CraftBlockEntityState.java
-index fe11281..287d101 100644
+index fe112812..287d101e 100644
 --- a/main/java/org/bukkit/craftbukkit/block/CraftBlockEntityState.java
 +++ b/main/java/org/bukkit/craftbukkit/block/CraftBlockEntityState.java
 @@ -11,7 +11,7 @@ public class CraftBlockEntityState<T extends TileEntity> extends CraftBlockState

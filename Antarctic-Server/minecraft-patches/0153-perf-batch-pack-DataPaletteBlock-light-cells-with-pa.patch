@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 02:03:58 +0700
-Subject: [PATCH 153/270] perf: batch-pack DataPaletteBlock light cells with
+Subject: [PATCH 153/280] perf: batch-pack DataPaletteBlock light cells with
  palette lookup table
 
 
 diff --git a/main/java/net/minecraft/server/DataPaletteBlock.java b/main/java/net/minecraft/server/DataPaletteBlock.java
-index b0ce100..e551808 100644
+index b0ce1002..e5518083 100644
 --- a/main/java/net/minecraft/server/DataPaletteBlock.java
 +++ b/main/java/net/minecraft/server/DataPaletteBlock.java
 @@ -109,6 +109,70 @@ public class DataPaletteBlock implements DataPaletteExpandable {
@@ -82,7 +82,7 @@ index b0ce100..e551808 100644
              if (data != DataPaletteBlock.a) {
 diff --git a/test/java/net/minecraft/server/DataPaletteBlockPackLightCellsTest.java b/test/java/net/minecraft/server/DataPaletteBlockPackLightCellsTest.java
 new file mode 100644
-index 0000000..26cf8aa
+index 00000000..26cf8aae
 --- /dev/null
 +++ b/test/java/net/minecraft/server/DataPaletteBlockPackLightCellsTest.java
 @@ -0,0 +1,154 @@

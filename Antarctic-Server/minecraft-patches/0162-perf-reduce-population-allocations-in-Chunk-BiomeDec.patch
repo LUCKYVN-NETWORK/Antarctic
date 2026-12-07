@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 11:08:50 +0700
-Subject: [PATCH 162/270] perf: reduce population allocations in Chunk,
+Subject: [PATCH 162/280] perf: reduce population allocations in Chunk,
  BiomeDecorator and WorldGenMinable
 
 
 diff --git a/main/java/net/minecraft/server/BiomeDecorator.java b/main/java/net/minecraft/server/BiomeDecorator.java
 new file mode 100644
-index 0000000..8617200
+index 00000000..86172001
 --- /dev/null
 +++ b/main/java/net/minecraft/server/BiomeDecorator.java
 @@ -0,0 +1,359 @@
@@ -371,7 +371,7 @@ index 0000000..8617200
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index b3a4e94..1ed7574 100644
+index b3a4e94b..1ed7574d 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1486,32 +1486,41 @@ public class Chunk {
@@ -436,7 +436,7 @@ index b3a4e94..1ed7574 100644
      public void b(boolean flag) {
 diff --git a/main/java/net/minecraft/server/WorldGenMinable.java b/main/java/net/minecraft/server/WorldGenMinable.java
 new file mode 100644
-index 0000000..73a034d
+index 00000000..73a034d7
 --- /dev/null
 +++ b/main/java/net/minecraft/server/WorldGenMinable.java
 @@ -0,0 +1,101 @@
@@ -543,7 +543,7 @@ index 0000000..73a034d
 +}
 diff --git a/test/java/net/minecraft/server/PopulationAllocPerfTest.java b/test/java/net/minecraft/server/PopulationAllocPerfTest.java
 new file mode 100644
-index 0000000..209921e
+index 00000000..209921e5
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PopulationAllocPerfTest.java
 @@ -0,0 +1,187 @@

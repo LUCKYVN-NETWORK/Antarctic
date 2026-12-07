@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Fri, 28 Jan 2022 23:35:09 -0600
-Subject: [PATCH 005/270] AntiBook Crasher
+Subject: [PATCH 005/280] AntiBook Crasher
 
 This prevents someone from interacting with a book that is too large
 - Backported from Dionysus 0014 by nopjmp (original notices retained; see licenses/Dionysus-MIT.md)
 
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index 59d5263..efe2f6d 100644
+index 59d52632..efe2f6d7 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -7,17 +7,13 @@ import com.google.common.util.concurrent.Futures;

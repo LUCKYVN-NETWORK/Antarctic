@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 11:53:08 +0700
-Subject: [PATCH 215/270] feat: add transient non-permanent DAB goal AI
+Subject: [PATCH 215/280] feat: add transient non-permanent DAB goal AI
  throttling
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index 0873d23..d7de231 100644
+index 0873d230..d7de2311 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -17,6 +17,7 @@ import com.destroystokyo.paper.config.toml.modules.misc.Rebrand;
@@ -28,7 +28,7 @@ index 0873d23..d7de231 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Dab.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Dab.java
 new file mode 100644
-index 0000000..67a4de1
+index 00000000..67a4de14
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Dab.java
 @@ -0,0 +1,93 @@
@@ -126,7 +126,7 @@ index 0000000..67a4de1
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/EntityInsentient.java b/main/java/net/minecraft/server/EntityInsentient.java
-index 2115c0b..4829696 100644
+index 2115c0b5..4829696d 100644
 --- a/main/java/net/minecraft/server/EntityInsentient.java
 +++ b/main/java/net/minecraft/server/EntityInsentient.java
 @@ -673,6 +673,45 @@ public abstract class EntityInsentient extends EntityLiving {
@@ -190,7 +190,7 @@ index 2115c0b..4829696 100644
          this.bw.a();
          this.world.methodProfiler.b();
 diff --git a/main/java/org/spigotmc/ActivationRange.java b/main/java/org/spigotmc/ActivationRange.java
-index 4c8d94c..bc8feba 100644
+index 4c8d94c8..bc8feba3 100644
 --- a/main/java/org/spigotmc/ActivationRange.java
 +++ b/main/java/org/spigotmc/ActivationRange.java
 @@ -139,7 +139,7 @@ public class ActivationRange
@@ -243,7 +243,7 @@ index 4c8d94c..bc8feba 100644
                      {
 diff --git a/test/java/net/minecraft/server/DabThrottlingTest.java b/test/java/net/minecraft/server/DabThrottlingTest.java
 new file mode 100644
-index 0000000..798713f
+index 00000000..798713fa
 --- /dev/null
 +++ b/test/java/net/minecraft/server/DabThrottlingTest.java
 @@ -0,0 +1,202 @@

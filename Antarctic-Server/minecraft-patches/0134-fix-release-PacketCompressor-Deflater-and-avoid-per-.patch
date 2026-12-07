@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:53:36 +0700
-Subject: [PATCH 134/270] fix: release PacketCompressor Deflater and avoid
+Subject: [PATCH 134/280] fix: release PacketCompressor Deflater and avoid
  per-packet byte copy
 
 
 diff --git a/main/java/net/minecraft/server/PacketCompressor.java b/main/java/net/minecraft/server/PacketCompressor.java
-index 2053ad9..2be0ab8 100644
+index 2053ad98..2be0ab8a 100644
 --- a/main/java/net/minecraft/server/PacketCompressor.java
 +++ b/main/java/net/minecraft/server/PacketCompressor.java
 @@ -21,28 +21,50 @@ public class PacketCompressor extends MessageToByteEncoder<ByteBuf> {
@@ -70,7 +70,7 @@ index 2053ad9..2be0ab8 100644
  
      public void a(int i) {
 diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
-index dc14567..56a0f56 100644
+index dc145673..56a0f566 100644
 --- a/main/java/net/minecraft/server/RegionFile.java
 +++ b/main/java/net/minecraft/server/RegionFile.java
 @@ -538,9 +538,15 @@ public class RegionFile {
@@ -91,7 +91,7 @@ index dc14567..56a0f56 100644
  
 diff --git a/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java b/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
 new file mode 100644
-index 0000000..fe83eaf
+index 00000000..fe83eafd
 --- /dev/null
 +++ b/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
 @@ -0,0 +1,132 @@

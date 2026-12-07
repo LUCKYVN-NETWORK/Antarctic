@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 25 Nov 2026 14:26:08 +0700
-Subject: [PATCH 199/270] perf: reuse center chunk in World light level checks
+Subject: [PATCH 199/280] perf: reuse center chunk in World light level checks
 
 
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index d547e47..2b68146 100644
+index d547e470..2b68146f 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -4110,12 +4110,35 @@ public abstract class World implements IBlockAccess {

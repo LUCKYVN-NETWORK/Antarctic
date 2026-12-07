@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 4 Dec 2026 10:13:23 +0700
-Subject: [PATCH 258/270] fix: relight mismatched unedited neighbor chunks via
+Subject: [PATCH 258/280] fix: relight mismatched unedited neighbor chunks via
  LightEngine
 
 
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
-index 4c7b05e..5dab26e 100644
+index 4c7b05ec..5dab26e5 100644
 --- a/main/java/net/minecraft/server/RelightService.java
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -46,6 +46,7 @@ public final class RelightService {
@@ -258,7 +258,7 @@ index 4c7b05e..5dab26e 100644
      }
  
 diff --git a/test/java/net/minecraft/server/HotLightFlushParityTest.java b/test/java/net/minecraft/server/HotLightFlushParityTest.java
-index c53259e..179918d 100644
+index c53259e0..179918d1 100644
 --- a/test/java/net/minecraft/server/HotLightFlushParityTest.java
 +++ b/test/java/net/minecraft/server/HotLightFlushParityTest.java
 @@ -173,6 +173,33 @@ public class HotLightFlushParityTest {

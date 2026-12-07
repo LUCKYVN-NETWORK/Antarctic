@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 20:16:38 +0700
-Subject: [PATCH 084/270] Virtual thread support for user authenticator
+Subject: [PATCH 084/280] Virtual thread support for user authenticator
 
 - Execute Mojang session authentication using Thread.ofVirtual() executor
 
@@ -10,7 +10,7 @@ Subject: [PATCH 084/270] Virtual thread support for user authenticator
 - Add concurrency.virtual-threads.authenticator toggle (default true)
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index ba93e90..c2b769f 100644
+index ba93e903..c2b769f0 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -3,6 +3,7 @@ package com.destroystokyo.paper.config.toml;
@@ -31,7 +31,7 @@ index ba93e90..c2b769f 100644
              new MapDecorations(), new Books());
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/VirtualThreads.java b/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/VirtualThreads.java
 new file mode 100644
-index 0000000..94c7857
+index 00000000..94c78572
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/VirtualThreads.java
 @@ -0,0 +1,24 @@
@@ -60,7 +60,7 @@ index 0000000..94c7857
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/LoginListener.java b/main/java/net/minecraft/server/LoginListener.java
-index 795ae75..d6d2a69 100644
+index 795ae75f..d6d2a69a 100644
 --- a/main/java/net/minecraft/server/LoginListener.java
 +++ b/main/java/net/minecraft/server/LoginListener.java
 @@ -111,9 +111,20 @@ public class LoginListener implements PacketLoginInListener, ITickable {

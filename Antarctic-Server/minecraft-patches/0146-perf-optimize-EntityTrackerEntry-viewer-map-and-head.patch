@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:38:28 +0700
-Subject: [PATCH 146/270] perf: optimize EntityTrackerEntry viewer map and head
+Subject: [PATCH 146/280] perf: optimize EntityTrackerEntry viewer map and head
  rotation send
 
 
 diff --git a/main/java/net/minecraft/server/EntityTrackerEntry.java b/main/java/net/minecraft/server/EntityTrackerEntry.java
-index e6223b9..951b3a1 100644
+index e6223b90..951b3a1a 100644
 --- a/main/java/net/minecraft/server/EntityTrackerEntry.java
 +++ b/main/java/net/minecraft/server/EntityTrackerEntry.java
 @@ -42,10 +42,11 @@ public class EntityTrackerEntry {
@@ -222,7 +222,7 @@ index e6223b9..951b3a1 100644
          } else if (this.tracker instanceof EntityItem) {
 diff --git a/test/java/net/minecraft/server/EntityTrackerEntryOptimizationTest.java b/test/java/net/minecraft/server/EntityTrackerEntryOptimizationTest.java
 new file mode 100644
-index 0000000..32e4649
+index 00000000..32e46496
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityTrackerEntryOptimizationTest.java
 @@ -0,0 +1,323 @@

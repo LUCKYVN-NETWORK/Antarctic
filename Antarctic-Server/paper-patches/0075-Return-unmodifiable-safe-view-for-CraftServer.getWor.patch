@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Sun, 18 Oct 2026 17:37:02 +0700
-Subject: [PATCH 075/270] Return unmodifiable safe view for
+Subject: [PATCH 075/280] Return unmodifiable safe view for
  CraftServer.getWorlds()
 
 - Backport Leaf Server-Paper 0045 (Safe view for CraftServer.getWorlds)
@@ -11,7 +11,7 @@ Subject: [PATCH 075/270] Return unmodifiable safe view for
 - Prevent external callers from mutating internal world tracking structures
 
 diff --git a/main/java/org/bukkit/craftbukkit/CraftServer.java b/main/java/org/bukkit/craftbukkit/CraftServer.java
-index f90ab0f..cb0ab74 100644
+index f90ab0ff..cb0ab748 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -155,6 +155,7 @@ public final class CraftServer implements Server {

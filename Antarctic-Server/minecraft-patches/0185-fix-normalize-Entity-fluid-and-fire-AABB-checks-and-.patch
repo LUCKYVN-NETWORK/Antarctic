@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 19:53:34 +0700
-Subject: [PATCH 185/270] fix: normalize Entity fluid and fire AABB checks and
+Subject: [PATCH 185/280] fix: normalize Entity fluid and fire AABB checks and
  snapshot item merge
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 994b600..02ea052 100644
+index 994b600b..02ea0526 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1305,6 +1305,13 @@ public class Chunk {
@@ -81,7 +81,7 @@ index 994b600..02ea052 100644
      }
  
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 2db82b2..4946b6d 100644
+index 2db82b22..4946b6d1 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -1014,7 +1014,10 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -136,7 +136,7 @@ index 2db82b2..4946b6d 100644
      public void b(float f, float f1, float f2, float f3) {
 diff --git a/test/java/net/minecraft/server/EntityFluidAndItemMergeParityTest.java b/test/java/net/minecraft/server/EntityFluidAndItemMergeParityTest.java
 new file mode 100644
-index 0000000..88aa621
+index 00000000..88aa621a
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityFluidAndItemMergeParityTest.java
 @@ -0,0 +1,217 @@

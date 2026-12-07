@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 19 Oct 2026 00:17:20 +0700
-Subject: [PATCH 088/270] Optimize World getCubes block collision loop
+Subject: [PATCH 088/280] Optimize World getCubes block collision loop
 
 - Cache chunk references across coordinate sweeps to reduce getChunkIfLoaded lookups
 
@@ -14,7 +14,7 @@ Subject: [PATCH 088/270] Optimize World getCubes block collision loop
 - Add unit test coverage for voxel collision and caching
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index b5d018d..c6b9501 100644
+index b5d018d9..c6b95013 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -17,6 +17,7 @@ import com.destroystokyo.paper.config.toml.modules.optimizations.ArmourStands;
@@ -36,7 +36,7 @@ index b5d018d..c6b9501 100644
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Physics.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Physics.java
 new file mode 100644
-index 0000000..3457038
+index 00000000..3457038d
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Physics.java
 @@ -0,0 +1,21 @@
@@ -62,7 +62,7 @@ index 0000000..3457038
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 589bb8a..aaa052a 100644
+index 589bb8ad..aaa052a3 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1324,39 +1324,80 @@ public abstract class World implements IBlockAccess {
@@ -168,7 +168,7 @@ index 589bb8a..aaa052a 100644
                          }
                      }
 diff --git a/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java b/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
-index f832c33..7b09a5a 100644
+index f832c33e..7b09a5ab 100644
 --- a/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
 +++ b/test/java/me/stella/antarctic/spatial/FastVoxelCacheTest.java
 @@ -17,12 +17,17 @@ public class FastVoxelCacheTest {
@@ -191,7 +191,7 @@ index f832c33..7b09a5a 100644
  }
 diff --git a/test/java/net/minecraft/server/VoxelCollisionTest.java b/test/java/net/minecraft/server/VoxelCollisionTest.java
 new file mode 100644
-index 0000000..d551834
+index 00000000..d551834e
 --- /dev/null
 +++ b/test/java/net/minecraft/server/VoxelCollisionTest.java
 @@ -0,0 +1,26 @@

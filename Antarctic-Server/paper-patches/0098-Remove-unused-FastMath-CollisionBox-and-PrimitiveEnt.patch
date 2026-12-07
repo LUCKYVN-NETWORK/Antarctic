@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 18 Nov 2026 14:42:54 +0700
-Subject: [PATCH 098/270] Remove unused FastMath, CollisionBox and
+Subject: [PATCH 098/280] Remove unused FastMath, CollisionBox and
  PrimitiveEntityList
 
 These three helpers (299 lines plus their tests) had no production callers. Integration was evaluated and rejected: FastMath.floor lacks MathHelper.floor's overflow guard and its chunk key reverses the canonical X/Z halves; Entity.move already uses allocation-free AxisAlignedBB offset methods, so CollisionBox removes nothing; World.getEntities returns a List that plugins depend on, so PrimitiveEntityList cannot replace it. No measured gain exists for any of them.
@@ -10,7 +10,7 @@ ChunkIndexedTreeSet, MultiplicitySet, PendingLightRegistry and FastVoxelCache ar
 
 diff --git a/main/java/me/stella/antarctic/collection/PrimitiveEntityList.java b/main/java/me/stella/antarctic/collection/PrimitiveEntityList.java
 deleted file mode 100644
-index cc77b59..0000000
+index cc77b59b..00000000
 --- a/main/java/me/stella/antarctic/collection/PrimitiveEntityList.java
 +++ /dev/null
 @@ -1,59 +0,0 @@
@@ -75,7 +75,7 @@ index cc77b59..0000000
 -}
 diff --git a/main/java/me/stella/antarctic/math/FastMath.java b/main/java/me/stella/antarctic/math/FastMath.java
 deleted file mode 100644
-index 6f1a109..0000000
+index 6f1a109e..00000000
 --- a/main/java/me/stella/antarctic/math/FastMath.java
 +++ /dev/null
 @@ -1,100 +0,0 @@
@@ -181,7 +181,7 @@ index 6f1a109..0000000
 -}
 diff --git a/main/java/me/stella/antarctic/spatial/CollisionBox.java b/main/java/me/stella/antarctic/spatial/CollisionBox.java
 deleted file mode 100644
-index 8c4128c..0000000
+index 8c4128c6..00000000
 --- a/main/java/me/stella/antarctic/spatial/CollisionBox.java
 +++ /dev/null
 @@ -1,140 +0,0 @@
@@ -327,7 +327,7 @@ index 8c4128c..0000000
 -}
 diff --git a/test/java/me/stella/antarctic/collection/PrimitiveEntityListTest.java b/test/java/me/stella/antarctic/collection/PrimitiveEntityListTest.java
 deleted file mode 100644
-index da10193..0000000
+index da10193a..00000000
 --- a/test/java/me/stella/antarctic/collection/PrimitiveEntityListTest.java
 +++ /dev/null
 @@ -1,24 +0,0 @@
@@ -357,7 +357,7 @@ index da10193..0000000
 -}
 diff --git a/test/java/me/stella/antarctic/math/FastMathTest.java b/test/java/me/stella/antarctic/math/FastMathTest.java
 deleted file mode 100644
-index d14670c..0000000
+index d14670c2..00000000
 --- a/test/java/me/stella/antarctic/math/FastMathTest.java
 +++ /dev/null
 @@ -1,47 +0,0 @@
@@ -410,7 +410,7 @@ index d14670c..0000000
 -}
 diff --git a/test/java/me/stella/antarctic/spatial/CollisionBoxTest.java b/test/java/me/stella/antarctic/spatial/CollisionBoxTest.java
 deleted file mode 100644
-index bf66cf5..0000000
+index bf66cf56..00000000
 --- a/test/java/me/stella/antarctic/spatial/CollisionBoxTest.java
 +++ /dev/null
 @@ -1,30 +0,0 @@

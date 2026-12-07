@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Thu, 3 Dec 2026 23:57:57 +0700
-Subject: [PATCH 254/270] fix: sync stale client light sections on quiescence
+Subject: [PATCH 254/280] fix: sync stale client light sections on quiescence
  without breaking predictions
 
 
 diff --git a/main/java/net/minecraft/server/PlayerChunk.java b/main/java/net/minecraft/server/PlayerChunk.java
-index 10cdf4d..aa3d81b 100644
+index 10cdf4d9..aa3d81b6 100644
 --- a/main/java/net/minecraft/server/PlayerChunk.java
 +++ b/main/java/net/minecraft/server/PlayerChunk.java
 @@ -29,6 +29,7 @@ public class PlayerChunk {
@@ -80,7 +80,7 @@ index 10cdf4d..aa3d81b 100644
                  } else {
                      this.a((Packet) (new PacketPlayOutMultiBlockChange(this.dirtyCount, this.dirtyBlocks, this.chunk)));
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index 13c7ccf..c8eb6d5 100644
+index 13c7ccfa..c8eb6d52 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -895,10 +895,18 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -134,7 +134,7 @@ index 13c7ccf..c8eb6d5 100644
              }
 diff --git a/test/java/net/minecraft/server/HotLightClientPacketSyncTest.java b/test/java/net/minecraft/server/HotLightClientPacketSyncTest.java
 new file mode 100644
-index 0000000..d56d840
+index 00000000..d56d8401
 --- /dev/null
 +++ b/test/java/net/minecraft/server/HotLightClientPacketSyncTest.java
 @@ -0,0 +1,232 @@

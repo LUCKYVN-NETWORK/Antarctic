@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 10:14:05 +0700
-Subject: [PATCH 109/270] feat: add async relight service, palette versioning,
+Subject: [PATCH 109/280] feat: add async relight service, palette versioning,
  snapshotter, applier and config
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Lighting.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Lighting.java
-index 76b2533..e90aaca 100644
+index 76b25331..e90aacaa 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Lighting.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Lighting.java
 @@ -15,6 +15,30 @@ public class Lighting implements IConfigModule {
@@ -62,7 +62,7 @@ index 76b2533..e90aaca 100644
      }
  }
 diff --git a/main/java/net/minecraft/server/DataPaletteBlock.java b/main/java/net/minecraft/server/DataPaletteBlock.java
-index 67784b4..b0ce100 100644
+index 67784b4a..b0ce1002 100644
 --- a/main/java/net/minecraft/server/DataPaletteBlock.java
 +++ b/main/java/net/minecraft/server/DataPaletteBlock.java
 @@ -14,6 +14,7 @@ public class DataPaletteBlock implements DataPaletteExpandable {
@@ -99,7 +99,7 @@ index 67784b4..b0ce100 100644
          return this.a(b(i, j, k));
      }
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index 6b9154a..8db83e3 100644
+index 6b9154a3..8db83e3f 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -518,6 +518,12 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
@@ -117,7 +117,7 @@ index 6b9154a..8db83e3 100644
              for (j = 0; j < i; ++j) {
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
 new file mode 100644
-index 0000000..a19b221
+index 00000000..a19b221c
 --- /dev/null
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -0,0 +1,606 @@
@@ -728,7 +728,7 @@ index 0000000..a19b221
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/WorldServer.java b/main/java/net/minecraft/server/WorldServer.java
-index fffb8eb..5c0b8a1 100644
+index fffb8eb7..5c0b8a16 100644
 --- a/main/java/net/minecraft/server/WorldServer.java
 +++ b/main/java/net/minecraft/server/WorldServer.java
 @@ -65,6 +65,7 @@ public class WorldServer extends World implements IAsyncTaskHandler {
@@ -790,7 +790,7 @@ index fffb8eb..5c0b8a1 100644
          if (this.worldData.getType() == WorldType.DEBUG_ALL_BLOCK_STATES) {
              return false;
 diff --git a/main/java/org/bukkit/craftbukkit/CraftServer.java b/main/java/org/bukkit/craftbukkit/CraftServer.java
-index 22120f4..99c1861 100644
+index 22120f44..99c18615 100644
 --- a/main/java/org/bukkit/craftbukkit/CraftServer.java
 +++ b/main/java/org/bukkit/craftbukkit/CraftServer.java
 @@ -1085,6 +1085,7 @@ public final class CraftServer implements Server {
@@ -803,7 +803,7 @@ index 22120f4..99c1861 100644
          worldsByUUID.remove(world.getUID()); // Leaf - remove from UUID map
 diff --git a/test/java/net/minecraft/server/RelightServiceTest.java b/test/java/net/minecraft/server/RelightServiceTest.java
 new file mode 100644
-index 0000000..2411b0f
+index 00000000..2411b0f9
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RelightServiceTest.java
 @@ -0,0 +1,262 @@

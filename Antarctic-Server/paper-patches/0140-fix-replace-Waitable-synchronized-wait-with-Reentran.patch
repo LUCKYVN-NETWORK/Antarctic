@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:12:54 +0700
-Subject: [PATCH 140/270] fix: replace Waitable synchronized wait with
+Subject: [PATCH 140/280] fix: replace Waitable synchronized wait with
  ReentrantLock
 
 
 diff --git a/main/java/org/bukkit/craftbukkit/util/Waitable.java b/main/java/org/bukkit/craftbukkit/util/Waitable.java
-index 5cd1154..0b175d6 100644
+index 5cd11543..0b175d6a 100644
 --- a/main/java/org/bukkit/craftbukkit/util/Waitable.java
 +++ b/main/java/org/bukkit/craftbukkit/util/Waitable.java
 @@ -1,6 +1,8 @@
@@ -82,7 +82,7 @@ index 5cd1154..0b175d6 100644
  }
 diff --git a/test/java/org/bukkit/craftbukkit/util/WaitableLockTest.java b/test/java/org/bukkit/craftbukkit/util/WaitableLockTest.java
 new file mode 100644
-index 0000000..24c87b7
+index 00000000..24c87b78
 --- /dev/null
 +++ b/test/java/org/bukkit/craftbukkit/util/WaitableLockTest.java
 @@ -0,0 +1,92 @@

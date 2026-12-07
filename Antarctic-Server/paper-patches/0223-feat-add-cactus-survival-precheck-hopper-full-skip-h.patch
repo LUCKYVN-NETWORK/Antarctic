@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 13:21:04 +0700
-Subject: [PATCH 223/270] feat: add cactus survival precheck, hopper full skip,
+Subject: [PATCH 223/280] feat: add cactus survival precheck, hopper full skip,
  hand-only item tick, and virtual thread toggles
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
-index ac617d6..4ecb284 100644
+index ac617d68..4ecb2849 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
 @@ -23,6 +23,9 @@ import com.destroystokyo.paper.config.toml.modules.optimizations.DontSaveEntity;
@@ -29,7 +29,7 @@ index ac617d6..4ecb284 100644
              new MapDecorations(), new Books(), new VanillaBugFix());
      private static final YamlConfiguration yamlFacade = new YamlConfiguration();
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/VirtualThreads.java b/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/VirtualThreads.java
-index 94c7857..1cdb451 100644
+index 94c78572..1cdb4511 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/VirtualThreads.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/concurrency/VirtualThreads.java
 @@ -3,6 +3,7 @@ package com.destroystokyo.paper.config.toml.modules.concurrency;
@@ -57,7 +57,7 @@ index 94c7857..1cdb451 100644
          return EnumConfigCategory.CONCURRENCY;
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Growth.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Growth.java
 new file mode 100644
-index 0000000..b7623cd
+index 00000000..b7623cd3
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Growth.java
 @@ -0,0 +1,24 @@
@@ -87,7 +87,7 @@ index 0000000..b7623cd
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Hopper.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Hopper.java
 new file mode 100644
-index 0000000..f647c67
+index 00000000..f647c679
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Hopper.java
 @@ -0,0 +1,30 @@
@@ -123,7 +123,7 @@ index 0000000..f647c67
 +}
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Inventory.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Inventory.java
 new file mode 100644
-index 0000000..19a79aa
+index 00000000..19a79aa5
 --- /dev/null
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Inventory.java
 @@ -0,0 +1,24 @@
@@ -152,7 +152,7 @@ index 0000000..19a79aa
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/BlockCactus.java b/main/java/net/minecraft/server/BlockCactus.java
-index d8fb87f..fd585da 100644
+index d8fb87f7..fd585dab 100644
 --- a/main/java/net/minecraft/server/BlockCactus.java
 +++ b/main/java/net/minecraft/server/BlockCactus.java
 @@ -32,6 +32,21 @@ public class BlockCactus extends Block {
@@ -178,7 +178,7 @@ index d8fb87f..fd585da 100644
                      IBlockData iblockdata1 = iblockdata.set(BlockCactus.AGE, Integer.valueOf(0));
  
 diff --git a/main/java/net/minecraft/server/PlayerInventory.java b/main/java/net/minecraft/server/PlayerInventory.java
-index fd25796..b487c89 100644
+index fd257969..b487c897 100644
 --- a/main/java/net/minecraft/server/PlayerInventory.java
 +++ b/main/java/net/minecraft/server/PlayerInventory.java
 @@ -291,6 +291,21 @@ public class PlayerInventory implements IInventory {
@@ -204,7 +204,7 @@ index fd25796..b487c89 100644
  
          while (iterator.hasNext()) {
 diff --git a/main/java/net/minecraft/server/TileEntityHopper.java b/main/java/net/minecraft/server/TileEntityHopper.java
-index 0750653..0dea9ac 100644
+index 07506535..0dea9aca 100644
 --- a/main/java/net/minecraft/server/TileEntityHopper.java
 +++ b/main/java/net/minecraft/server/TileEntityHopper.java
 @@ -227,7 +227,7 @@ public class TileEntityHopper extends TileEntityLootable implements IHopper, ITi
@@ -246,7 +246,7 @@ index 0750653..0dea9ac 100644
      private boolean s() {
          IInventory iinventory = this.I();
 diff --git a/main/java/net/minecraft/server/TileEntitySkull.java b/main/java/net/minecraft/server/TileEntitySkull.java
-index dd26658..ef8320c 100644
+index dd266588..ef8320c2 100644
 --- a/main/java/net/minecraft/server/TileEntitySkull.java
 +++ b/main/java/net/minecraft/server/TileEntitySkull.java
 @@ -34,11 +34,18 @@ public class TileEntitySkull extends TileEntity /*implements ITickable*/ { // Pa
@@ -274,7 +274,7 @@ index dd26658..ef8320c 100644
              .maximumSize( 5000 )
              .expireAfterAccess( 60, TimeUnit.MINUTES )
 diff --git a/main/java/org/bukkit/craftbukkit/scheduler/CraftAsyncScheduler.java b/main/java/org/bukkit/craftbukkit/scheduler/CraftAsyncScheduler.java
-index eaf8692..5423e33 100644
+index eaf86928..5423e334 100644
 --- a/main/java/org/bukkit/craftbukkit/scheduler/CraftAsyncScheduler.java
 +++ b/main/java/org/bukkit/craftbukkit/scheduler/CraftAsyncScheduler.java
 @@ -24,6 +24,7 @@
@@ -326,7 +326,7 @@ index eaf8692..5423e33 100644
      @Override
 diff --git a/test/java/net/minecraft/server/Tier1OptimizationsConfigTest.java b/test/java/net/minecraft/server/Tier1OptimizationsConfigTest.java
 new file mode 100644
-index 0000000..f84d5f1
+index 00000000..f84d5f1e
 --- /dev/null
 +++ b/test/java/net/minecraft/server/Tier1OptimizationsConfigTest.java
 @@ -0,0 +1,245 @@
@@ -577,7 +577,7 @@ index 0000000..f84d5f1
 +}
 diff --git a/test/java/org/bukkit/craftbukkit/scheduler/CraftAsyncSchedulerAccess.java b/test/java/org/bukkit/craftbukkit/scheduler/CraftAsyncSchedulerAccess.java
 new file mode 100644
-index 0000000..135f7cb
+index 00000000..135f7cbc
 --- /dev/null
 +++ b/test/java/org/bukkit/craftbukkit/scheduler/CraftAsyncSchedulerAccess.java
 @@ -0,0 +1,11 @@

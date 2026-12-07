@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 7 Dec 2026 11:41:02 +0700
-Subject: [PATCH 273/273] fix: make world, playerdata, and auxiliary saves
+Subject: [PATCH 273/280] fix: make world, playerdata, and auxiliary saves
  atomic
 
 
 diff --git a/main/java/net/minecraft/server/AdvancementDataPlayer.java b/main/java/net/minecraft/server/AdvancementDataPlayer.java
-index 80063e3..1dd5489 100644
+index 80063e37..1dd54899 100644
 --- a/main/java/net/minecraft/server/AdvancementDataPlayer.java
 +++ b/main/java/net/minecraft/server/AdvancementDataPlayer.java
 @@ -183,7 +183,11 @@ public class AdvancementDataPlayer {
@@ -23,7 +23,7 @@ index 80063e3..1dd5489 100644
              AdvancementDataPlayer.a.error("Couldn\'t save player advancements to " + this.e, ioexception);
          }
 diff --git a/main/java/net/minecraft/server/PersistentCollection.java b/main/java/net/minecraft/server/PersistentCollection.java
-index 50056f4..6f0ac53 100644
+index 50056f49..6f0ac532 100644
 --- a/main/java/net/minecraft/server/PersistentCollection.java
 +++ b/main/java/net/minecraft/server/PersistentCollection.java
 @@ -46,10 +46,10 @@ public class PersistentCollection {
@@ -85,7 +85,7 @@ index 50056f4..6f0ac53 100644
              } catch (Exception exception) {
                  exception.printStackTrace();
 diff --git a/main/java/net/minecraft/server/ServerStatisticManager.java b/main/java/net/minecraft/server/ServerStatisticManager.java
-index e3d2c0f..b070d95 100644
+index e3d2c0ff..b070d95f 100644
 --- a/main/java/net/minecraft/server/ServerStatisticManager.java
 +++ b/main/java/net/minecraft/server/ServerStatisticManager.java
 @@ -44,7 +44,7 @@ public class ServerStatisticManager extends StatisticManager {
@@ -111,7 +111,7 @@ index e3d2c0f..b070d95 100644
              ServerStatisticManager.b.error("Couldn\'t save stats", ioexception);
          }
 diff --git a/main/java/net/minecraft/server/WorldNBTStorage.java b/main/java/net/minecraft/server/WorldNBTStorage.java
-index 5ca1a02..dd05d87 100644
+index 5ca1a02f..dd05d87a 100644
 --- a/main/java/net/minecraft/server/WorldNBTStorage.java
 +++ b/main/java/net/minecraft/server/WorldNBTStorage.java
 @@ -189,26 +189,15 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
@@ -260,7 +260,7 @@ index 5ca1a02..dd05d87 100644
      }
 diff --git a/test/java/net/minecraft/server/AtomicStoragePersistenceTest.java b/test/java/net/minecraft/server/AtomicStoragePersistenceTest.java
 new file mode 100644
-index 0000000..605b9b5
+index 00000000..605b9b54
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AtomicStoragePersistenceTest.java
 @@ -0,0 +1,296 @@

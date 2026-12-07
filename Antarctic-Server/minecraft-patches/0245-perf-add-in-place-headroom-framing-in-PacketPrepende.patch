@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 19:32:47 +0700
-Subject: [PATCH 245/270] perf: add in-place headroom framing in
+Subject: [PATCH 245/280] perf: add in-place headroom framing in
  PacketPrepender and pre-size PacketCompressor
 
 
 diff --git a/main/java/net/minecraft/server/PacketCompressor.java b/main/java/net/minecraft/server/PacketCompressor.java
-index f30d46a..14416bb 100644
+index f30d46ac..14416bb3 100644
 --- a/main/java/net/minecraft/server/PacketCompressor.java
 +++ b/main/java/net/minecraft/server/PacketCompressor.java
 @@ -9,7 +9,7 @@ import java.util.zip.Deflater;
@@ -70,7 +70,7 @@ index f30d46a..14416bb 100644
  
      @Override
 diff --git a/main/java/net/minecraft/server/PacketEncoder.java b/main/java/net/minecraft/server/PacketEncoder.java
-index 4e263aa..745f7e6 100644
+index 4e263aa8..745f7e6d 100644
 --- a/main/java/net/minecraft/server/PacketEncoder.java
 +++ b/main/java/net/minecraft/server/PacketEncoder.java
 @@ -19,6 +19,13 @@ public class PacketEncoder extends MessageToByteEncoder<Packet<?>> {
@@ -88,7 +88,7 @@ index 4e263aa..745f7e6 100644
          EnumProtocol enumprotocol = (EnumProtocol) channelhandlercontext.channel().attr(NetworkManager.c).get();
  
 diff --git a/main/java/net/minecraft/server/PacketPrepender.java b/main/java/net/minecraft/server/PacketPrepender.java
-index 28443f5..1613a39 100644
+index 28443f56..1613a39e 100644
 --- a/main/java/net/minecraft/server/PacketPrepender.java
 +++ b/main/java/net/minecraft/server/PacketPrepender.java
 @@ -3,6 +3,7 @@ package net.minecraft.server;
@@ -160,7 +160,7 @@ index 28443f5..1613a39 100644
              // Antarctic end
          }
 diff --git a/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java b/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
-index fe83eaf..baabeac 100644
+index fe83eafd..baabeac2 100644
 --- a/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
 +++ b/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
 @@ -129,4 +129,110 @@ public class PacketCompressorLifecycleTest {

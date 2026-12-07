@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 09:29:56 +0700
-Subject: [PATCH 102/270] fix: ref-count region file cache eviction and honor
+Subject: [PATCH 102/280] fix: ref-count region file cache eviction and honor
  configured cache size
 
 
 diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
-index 320903a..dc14567 100644
+index 320903a9..dc145673 100644
 --- a/main/java/net/minecraft/server/RegionFile.java
 +++ b/main/java/net/minecraft/server/RegionFile.java
 @@ -35,6 +35,53 @@ public class RegionFile {
@@ -79,7 +79,7 @@ index 320903a..dc14567 100644
  
      // Paper start
 diff --git a/main/java/net/minecraft/server/RegionFileCache.java b/main/java/net/minecraft/server/RegionFileCache.java
-index daa7e99..232b2f3 100644
+index daa7e997..232b2f3a 100644
 --- a/main/java/net/minecraft/server/RegionFileCache.java
 +++ b/main/java/net/minecraft/server/RegionFileCache.java
 @@ -28,7 +28,7 @@ public class RegionFileCache {
@@ -267,7 +267,7 @@ index daa7e99..232b2f3 100644
  }
 diff --git a/test/java/net/minecraft/server/RegionFileCacheConcurrencyTest.java b/test/java/net/minecraft/server/RegionFileCacheConcurrencyTest.java
 new file mode 100644
-index 0000000..84c030a
+index 00000000..84c030ae
 --- /dev/null
 +++ b/test/java/net/minecraft/server/RegionFileCacheConcurrencyTest.java
 @@ -0,0 +1,141 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:55:00 +0700
-Subject: [PATCH 135/270] fix: re-read block state in BlockMinecartDetector
+Subject: [PATCH 135/280] fix: re-read block state in BlockMinecartDetector
  onPlace
 
 
 diff --git a/main/java/net/minecraft/server/BlockMinecartDetector.java b/main/java/net/minecraft/server/BlockMinecartDetector.java
-index ebabf82..79ca3cc 100644
+index ebabf820..79ca3cc9 100644
 --- a/main/java/net/minecraft/server/BlockMinecartDetector.java
 +++ b/main/java/net/minecraft/server/BlockMinecartDetector.java
 @@ -59,11 +59,14 @@ public class BlockMinecartDetector extends BlockMinecartTrackAbstract {
@@ -46,7 +46,7 @@ index ebabf82..79ca3cc 100644
                  return ((EntityMinecartCommandBlock) list.get(0)).getCommandBlock().k();
 diff --git a/test/java/net/minecraft/server/BlockMinecartDetectorOnPlaceTest.java b/test/java/net/minecraft/server/BlockMinecartDetectorOnPlaceTest.java
 new file mode 100644
-index 0000000..d3c8e7c
+index 00000000..d3c8e7c1
 --- /dev/null
 +++ b/test/java/net/minecraft/server/BlockMinecartDetectorOnPlaceTest.java
 @@ -0,0 +1,82 @@

@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 30 Nov 2026 10:15:21 +0700
-Subject: [PATCH 227/270] feat: add colored startup banner on server load
+Subject: [PATCH 227/280] feat: add colored startup banner on server load
 
 
 diff --git a/main/java/net/minecraft/server/AntarcticVersion.java b/main/java/net/minecraft/server/AntarcticVersion.java
-index 73e6ef8..09e0242 100644
+index 73e6ef8e..09e0242a 100644
 --- a/main/java/net/minecraft/server/AntarcticVersion.java
 +++ b/main/java/net/minecraft/server/AntarcticVersion.java
 @@ -16,6 +16,78 @@ public final class AntarcticVersion {
@@ -88,7 +88,7 @@ index 73e6ef8..09e0242 100644
 +    }
  }
 diff --git a/main/java/net/minecraft/server/DedicatedServer.java b/main/java/net/minecraft/server/DedicatedServer.java
-index f39a13a..4bdfa93 100644
+index f39a13af..4bdfa930 100644
 --- a/main/java/net/minecraft/server/DedicatedServer.java
 +++ b/main/java/net/minecraft/server/DedicatedServer.java
 @@ -133,6 +133,11 @@ public class DedicatedServer extends MinecraftServer implements IMinecraftServer
@@ -105,7 +105,7 @@ index f39a13a..4bdfa93 100644
              DedicatedServer.LOGGER.warn("To start the server with more ram, launch it as \"java -Xmx1024M -Xms1024M -jar minecraft_server.jar\"");
 diff --git a/test/java/net/minecraft/server/AntarcticStartupBannerTest.java b/test/java/net/minecraft/server/AntarcticStartupBannerTest.java
 new file mode 100644
-index 0000000..0e6b357
+index 00000000..0e6b357a
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AntarcticStartupBannerTest.java
 @@ -0,0 +1,70 @@

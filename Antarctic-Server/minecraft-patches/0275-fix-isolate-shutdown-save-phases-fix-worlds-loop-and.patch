@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 7 Dec 2026 11:57:26 +0700
-Subject: [PATCH 275/275] fix: isolate shutdown save phases, fix worlds loop,
+Subject: [PATCH 275/280] fix: isolate shutdown save phases, fix worlds loop,
  and add OOM reserve
 
 
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index d238c7f..54b35d3 100644
+index d238c7fc..54b35d39 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -444,26 +444,86 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
@@ -309,7 +309,7 @@ index d238c7f..54b35d3 100644
              try {
                  org.spigotmc.WatchdogThread.doStop();
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index beb1600..56f804e 100644
+index beb16005..56f804e8 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -1345,16 +1345,23 @@ public abstract class PlayerList {
@@ -398,7 +398,7 @@ index beb1600..56f804e 100644
  
 diff --git a/test/java/net/minecraft/server/ShutdownAndCrashResilienceTest.java b/test/java/net/minecraft/server/ShutdownAndCrashResilienceTest.java
 new file mode 100644
-index 0000000..8514fa5
+index 00000000..8514fa58
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ShutdownAndCrashResilienceTest.java
 @@ -0,0 +1,261 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 10:47:41 +0700
-Subject: [PATCH 232/270] perf: share copy-on-write uniform NibbleArray light
+Subject: [PATCH 232/280] perf: share copy-on-write uniform NibbleArray light
  buffers
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
-index 6daa12c..691c47f 100644
+index 6daa12c5..691c47f0 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/ChunkMemory.java
 @@ -31,6 +31,12 @@ public class ChunkMemory implements IConfigModule {
@@ -23,7 +23,7 @@ index 6daa12c..691c47f 100644
      public EnumConfigCategory getCategory() {
          return EnumConfigCategory.OPTIMIZATIONS;
 diff --git a/main/java/net/minecraft/server/ChunkRegionLoader.java b/main/java/net/minecraft/server/ChunkRegionLoader.java
-index 8adb3b3..196fe25 100644
+index 8adb3b38..196fe254 100644
 --- a/main/java/net/minecraft/server/ChunkRegionLoader.java
 +++ b/main/java/net/minecraft/server/ChunkRegionLoader.java
 @@ -378,11 +378,11 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
@@ -53,7 +53,7 @@ index 8adb3b3..196fe25 100644
              byte[] abyte = nbttagcompound1.getByteArray("Blocks");
              NibbleArray nibblearray = new NibbleArray(nbttagcompound1.getByteArray("Data"));
 diff --git a/main/java/net/minecraft/server/NibbleArray.java b/main/java/net/minecraft/server/NibbleArray.java
-index 79c5bc4..886c6cb 100644
+index 79c5bc42..886c6cb1 100644
 --- a/main/java/net/minecraft/server/NibbleArray.java
 +++ b/main/java/net/minecraft/server/NibbleArray.java
 @@ -1,11 +1,35 @@
@@ -173,7 +173,7 @@ index 79c5bc4..886c6cb 100644
 +    }
  }
 diff --git a/main/java/net/minecraft/server/PacketPlayOutMapChunk.java b/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
-index 1d0e2f8..ae0f83b 100644
+index 1d0e2f84..ae0f83ba 100644
 --- a/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
 +++ b/main/java/net/minecraft/server/PacketPlayOutMapChunk.java
 @@ -238,9 +238,9 @@ public class PacketPlayOutMapChunk implements Packet<PacketListenerPlayOut> {
@@ -201,7 +201,7 @@ index 1d0e2f8..ae0f83b 100644
              }
          }
 diff --git a/main/java/net/minecraft/server/RelightService.java b/main/java/net/minecraft/server/RelightService.java
-index 7ad604d..8cb20f9 100644
+index 7ad604de..8cb20f9a 100644
 --- a/main/java/net/minecraft/server/RelightService.java
 +++ b/main/java/net/minecraft/server/RelightService.java
 @@ -332,8 +332,8 @@ public final class RelightService {
@@ -253,7 +253,7 @@ index 7ad604d..8cb20f9 100644
          }
 diff --git a/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
 new file mode 100644
-index 0000000..5818f6c
+index 00000000..5818f6cf
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ChunkMemoryAndNibbleParityIntegrityTest.java
 @@ -0,0 +1,271 @@

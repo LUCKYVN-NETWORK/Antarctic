@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 00:37:32 +0700
-Subject: [PATCH 129/270] fix: guard null socket addresses during login and
+Subject: [PATCH 129/280] fix: guard null socket addresses during login and
  error logging
 
 
 diff --git a/main/java/net/minecraft/server/LoginListener.java b/main/java/net/minecraft/server/LoginListener.java
-index d6d2a69..e9ee8f1 100644
+index d6d2a69a..e9ee8f14 100644
 --- a/main/java/net/minecraft/server/LoginListener.java
 +++ b/main/java/net/minecraft/server/LoginListener.java
 @@ -197,10 +197,9 @@ public class LoginListener implements PacketLoginInListener, ITickable {
@@ -24,7 +24,7 @@ index d6d2a69..e9ee8f1 100644
      }
  
 diff --git a/main/java/net/minecraft/server/ServerConnection.java b/main/java/net/minecraft/server/ServerConnection.java
-index 8ef701e..c4016e3 100644
+index 8ef701e8..c4016e3e 100644
 --- a/main/java/net/minecraft/server/ServerConnection.java
 +++ b/main/java/net/minecraft/server/ServerConnection.java
 @@ -165,10 +165,9 @@ public class ServerConnection {
@@ -43,7 +43,7 @@ index 8ef701e..c4016e3 100644
  
 diff --git a/test/java/net/minecraft/server/NullSocketAddressLoggingTest.java b/test/java/net/minecraft/server/NullSocketAddressLoggingTest.java
 new file mode 100644
-index 0000000..4e595dd
+index 00000000..4e595dd1
 --- /dev/null
 +++ b/test/java/net/minecraft/server/NullSocketAddressLoggingTest.java
 @@ -0,0 +1,34 @@

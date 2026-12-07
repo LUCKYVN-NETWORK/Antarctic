@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: nopjmp <kthompson@hey.com>
 Date: Fri, 5 Mar 2021 19:13:11 -0600
-Subject: [PATCH 050/270] Configurable server mod name
+Subject: [PATCH 050/280] Configurable server mod name
 
 - Backport Dionysus server/0029-Configurable-server-mod-name.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
@@ -9,7 +9,7 @@ Subject: [PATCH 050/270] Configurable server mod name
 - Return AntarcticConfig.serverModName in MinecraftServer.getServerModName
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
-index 6891a80..f54dbd6 100644
+index 6891a809..f54dbd69 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -177,4 +177,10 @@ public class AntarcticConfig {
@@ -24,7 +24,7 @@ index 6891a80..f54dbd6 100644
 +
  }
 diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
-index b79003e..9ece4a6 100644
+index b79003e1..9ece4a6c 100644
 --- a/main/java/net/minecraft/server/MinecraftServer.java
 +++ b/main/java/net/minecraft/server/MinecraftServer.java
 @@ -1,5 +1,7 @@

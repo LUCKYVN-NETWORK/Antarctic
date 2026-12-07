@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 17:10:15 +0700
-Subject: [PATCH 184/270] perf: optimize EnumProtocol dispatch, PlayerList
+Subject: [PATCH 184/280] perf: optimize EnumProtocol dispatch, PlayerList
  latency broadcast, MultiBlockChange, and ChunkProviderServer.isLoaded
 
 
 diff --git a/main/java/net/minecraft/server/ChunkProviderServer.java b/main/java/net/minecraft/server/ChunkProviderServer.java
-index 3026741..d949bb6 100644
+index 3026741d..d949bb63 100644
 --- a/main/java/net/minecraft/server/ChunkProviderServer.java
 +++ b/main/java/net/minecraft/server/ChunkProviderServer.java
 @@ -46,7 +46,27 @@ public class ChunkProviderServer implements IChunkProvider {
@@ -53,7 +53,7 @@ index 3026741..d949bb6 100644
      public final WorldServer world;
 diff --git a/main/java/net/minecraft/server/EnumProtocol.java b/main/java/net/minecraft/server/EnumProtocol.java
 new file mode 100644
-index 0000000..8d4486f
+index 00000000..8d4486fd
 --- /dev/null
 +++ b/main/java/net/minecraft/server/EnumProtocol.java
 @@ -0,0 +1,397 @@
@@ -455,7 +455,7 @@ index 0000000..8d4486f
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/NetworkManager.java b/main/java/net/minecraft/server/NetworkManager.java
-index ce51f44..59afa2a 100644
+index ce51f44c..59afa2a9 100644
 --- a/main/java/net/minecraft/server/NetworkManager.java
 +++ b/main/java/net/minecraft/server/NetworkManager.java
 @@ -31,6 +31,7 @@ import org.apache.logging.log4j.MarkerManager;
@@ -477,7 +477,7 @@ index ce51f44..59afa2a 100644
              }
 diff --git a/main/java/net/minecraft/server/PacketPlayOutMultiBlockChange.java b/main/java/net/minecraft/server/PacketPlayOutMultiBlockChange.java
 new file mode 100644
-index 0000000..eccca15
+index 00000000..eccca156
 --- /dev/null
 +++ b/main/java/net/minecraft/server/PacketPlayOutMultiBlockChange.java
 @@ -0,0 +1,79 @@
@@ -561,7 +561,7 @@ index 0000000..eccca15
 +    }
 +}
 diff --git a/main/java/net/minecraft/server/PlayerChunk.java b/main/java/net/minecraft/server/PlayerChunk.java
-index ab8da8f..10cdf4d 100644
+index ab8da8fb..10cdf4d9 100644
 --- a/main/java/net/minecraft/server/PlayerChunk.java
 +++ b/main/java/net/minecraft/server/PlayerChunk.java
 @@ -244,10 +244,9 @@ public class PlayerChunk {
@@ -578,7 +578,7 @@ index ab8da8f..10cdf4d 100644
                      }
                  }
 diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
-index 473656c..beb1600 100644
+index 473656c7..beb16005 100644
 --- a/main/java/net/minecraft/server/PlayerList.java
 +++ b/main/java/net/minecraft/server/PlayerList.java
 @@ -1079,15 +1079,26 @@ public abstract class PlayerList {
@@ -614,7 +614,7 @@ index 473656c..beb1600 100644
              // CraftBukkit end
              this.v = 0;
 diff --git a/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java b/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
-index d59d86e..b813cf9 100644
+index d59d86ef..b813cf99 100644
 --- a/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
 +++ b/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
 @@ -85,6 +85,10 @@ public class CraftPlayer extends CraftHumanEntity implements Player {
@@ -630,7 +630,7 @@ index d59d86e..b813cf9 100644
      private double health = 20;
 diff --git a/test/java/net/minecraft/server/ProtocolAndChunkLookupPerfTest.java b/test/java/net/minecraft/server/ProtocolAndChunkLookupPerfTest.java
 new file mode 100644
-index 0000000..f86653a
+index 00000000..f86653ad
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ProtocolAndChunkLookupPerfTest.java
 @@ -0,0 +1,297 @@

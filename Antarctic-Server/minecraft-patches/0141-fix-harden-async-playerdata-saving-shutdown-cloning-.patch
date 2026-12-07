@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:15:23 +0700
-Subject: [PATCH 141/270] fix: harden async playerdata saving shutdown, cloning
+Subject: [PATCH 141/280] fix: harden async playerdata saving shutdown, cloning
  and reload
 
 
 diff --git a/main/java/net/minecraft/server/EntityHuman.java b/main/java/net/minecraft/server/EntityHuman.java
-index aa0b27f..2f01ed4 100644
+index aa0b27f0..2f01ed41 100644
 --- a/main/java/net/minecraft/server/EntityHuman.java
 +++ b/main/java/net/minecraft/server/EntityHuman.java
 @@ -730,11 +730,11 @@ public abstract class EntityHuman extends EntityLiving {
@@ -24,7 +24,7 @@ index aa0b27f..2f01ed4 100644
          nbttagcompound.setString("SpawnWorld", spawnWorld); // CraftBukkit - fixes bed spawns for multiworld worlds
  
 diff --git a/main/java/net/minecraft/server/WorldNBTStorage.java b/main/java/net/minecraft/server/WorldNBTStorage.java
-index f3f8e79..5ca1a02 100644
+index f3f8e791..5ca1a02f 100644
 --- a/main/java/net/minecraft/server/WorldNBTStorage.java
 +++ b/main/java/net/minecraft/server/WorldNBTStorage.java
 @@ -72,12 +72,28 @@ public class WorldNBTStorage implements IDataManager, IPlayerFileData {
@@ -134,7 +134,7 @@ index f3f8e79..5ca1a02 100644
              });
 diff --git a/test/java/net/minecraft/server/AsyncPlayerDataHardeningTest.java b/test/java/net/minecraft/server/AsyncPlayerDataHardeningTest.java
 new file mode 100644
-index 0000000..25a53ee
+index 00000000..25a53ee6
 --- /dev/null
 +++ b/test/java/net/minecraft/server/AsyncPlayerDataHardeningTest.java
 @@ -0,0 +1,69 @@

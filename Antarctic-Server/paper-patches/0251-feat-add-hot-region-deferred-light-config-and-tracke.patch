@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Thu, 3 Dec 2026 23:21:33 +0700
-Subject: [PATCH 251/270] feat: add hot-region deferred light config and
+Subject: [PATCH 251/280] feat: add hot-region deferred light config and
  tracker primitives
 
 
 diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Lighting.java b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Lighting.java
-index e90aaca..a444e82 100644
+index e90aacaa..a444e820 100644
 --- a/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Lighting.java
 +++ b/main/java/com/destroystokyo/paper/config/toml/modules/optimizations/Lighting.java
 @@ -39,6 +39,33 @@ public class Lighting implements IConfigModule {
@@ -72,7 +72,7 @@ index e90aaca..a444e82 100644
  }
 diff --git a/main/java/me/stella/antarctic/light/HotLightTracker.java b/main/java/me/stella/antarctic/light/HotLightTracker.java
 new file mode 100644
-index 0000000..03c271c
+index 00000000..03c271cd
 --- /dev/null
 +++ b/main/java/me/stella/antarctic/light/HotLightTracker.java
 @@ -0,0 +1,432 @@
@@ -510,7 +510,7 @@ index 0000000..03c271c
 +}
 diff --git a/test/java/me/stella/antarctic/light/HotLightTrackerTest.java b/test/java/me/stella/antarctic/light/HotLightTrackerTest.java
 new file mode 100644
-index 0000000..14c8ffd
+index 00000000..14c8ffde
 --- /dev/null
 +++ b/test/java/me/stella/antarctic/light/HotLightTrackerTest.java
 @@ -0,0 +1,210 @@

@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 20:57:29 +0700
-Subject: [PATCH 249/270] fix: restore vanilla MessageToByteEncoder and zero
+Subject: [PATCH 249/280] fix: restore vanilla MessageToByteEncoder and zero
  readerIndex pipeline contracts
 
 
 diff --git a/main/java/net/minecraft/server/PacketCompressor.java b/main/java/net/minecraft/server/PacketCompressor.java
-index 14416bb..20cfdc2 100644
+index 14416bb3..20cfdc27 100644
 --- a/main/java/net/minecraft/server/PacketCompressor.java
 +++ b/main/java/net/minecraft/server/PacketCompressor.java
 @@ -23,11 +23,9 @@ public class PacketCompressor extends MessageToByteEncoder<ByteBuf> {
@@ -25,7 +25,7 @@ index 14416bb..20cfdc2 100644
  
      protected void a(ChannelHandlerContext channelhandlercontext, ByteBuf bytebuf, ByteBuf bytebuf1) throws Exception {
 diff --git a/main/java/net/minecraft/server/PacketDecompressor.java b/main/java/net/minecraft/server/PacketDecompressor.java
-index 6cbc45e..9712290 100644
+index 6cbc45e1..9712290c 100644
 --- a/main/java/net/minecraft/server/PacketDecompressor.java
 +++ b/main/java/net/minecraft/server/PacketDecompressor.java
 @@ -104,7 +104,7 @@ public class PacketDecompressor extends ByteToMessageDecoder {
@@ -38,7 +38,7 @@ index 6cbc45e..9712290 100644
                      }
  
 diff --git a/main/java/net/minecraft/server/PacketEncoder.java b/main/java/net/minecraft/server/PacketEncoder.java
-index 745f7e6..4e263aa 100644
+index 745f7e6d..4e263aa8 100644
 --- a/main/java/net/minecraft/server/PacketEncoder.java
 +++ b/main/java/net/minecraft/server/PacketEncoder.java
 @@ -19,13 +19,6 @@ public class PacketEncoder extends MessageToByteEncoder<Packet<?>> {
@@ -56,7 +56,7 @@ index 745f7e6..4e263aa 100644
          EnumProtocol enumprotocol = (EnumProtocol) channelhandlercontext.channel().attr(NetworkManager.c).get();
  
 diff --git a/main/java/net/minecraft/server/PacketPrepender.java b/main/java/net/minecraft/server/PacketPrepender.java
-index 1613a39..bd39b87 100644
+index 1613a39e..bd39b87c 100644
 --- a/main/java/net/minecraft/server/PacketPrepender.java
 +++ b/main/java/net/minecraft/server/PacketPrepender.java
 @@ -3,7 +3,6 @@ package net.minecraft.server;
@@ -96,7 +96,7 @@ index 1613a39..bd39b87 100644
          if (varIntLen == 1) {
              buf.setByte(idx, val);
 diff --git a/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java b/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java
-index ff834f5..18ea3ef 100644
+index ff834f53..18ea3ef1 100644
 --- a/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java
 +++ b/test/java/net/minecraft/server/NetworkCodecSecurityParityTest.java
 @@ -66,6 +66,26 @@ public class NetworkCodecSecurityParityTest {
@@ -127,7 +127,7 @@ index ff834f5..18ea3ef 100644
              channel.finishAndReleaseAll();
          }
 diff --git a/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java b/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
-index baabeac..579a4f4 100644
+index baabeac2..579a4f4a 100644
 --- a/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
 +++ b/test/java/net/minecraft/server/PacketCompressorLifecycleTest.java
 @@ -131,17 +131,51 @@ public class PacketCompressorLifecycleTest {

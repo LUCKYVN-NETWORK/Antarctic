@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 01:52:52 +0700
-Subject: [PATCH 149/270] perf: add ChunkSection fluid counters and lock-free
+Subject: [PATCH 149/280] perf: add ChunkSection fluid counters and lock-free
  World fluid sweeps
 
 
 diff --git a/main/java/net/minecraft/server/ChunkSection.java b/main/java/net/minecraft/server/ChunkSection.java
-index aae227f..f5194fe 100644
+index aae227fd..f5194fe9 100644
 --- a/main/java/net/minecraft/server/ChunkSection.java
 +++ b/main/java/net/minecraft/server/ChunkSection.java
 @@ -5,6 +5,8 @@ public class ChunkSection {
@@ -90,7 +90,7 @@ index aae227f..f5194fe 100644
                  }
              }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 50b3256..3220da7 100644
+index 50b32562..3220da7d 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -2219,7 +2219,7 @@ public abstract class World implements IBlockAccess {
@@ -371,7 +371,7 @@ index 50b3256..3220da7 100644
      public Explosion explode(@Nullable Entity entity, double d0, double d1, double d2, float f, boolean flag) {
 diff --git a/test/java/net/minecraft/server/WorldFluidSweepOptimizationTest.java b/test/java/net/minecraft/server/WorldFluidSweepOptimizationTest.java
 new file mode 100644
-index 0000000..b048998
+index 00000000..b0489982
 --- /dev/null
 +++ b/test/java/net/minecraft/server/WorldFluidSweepOptimizationTest.java
 @@ -0,0 +1,283 @@

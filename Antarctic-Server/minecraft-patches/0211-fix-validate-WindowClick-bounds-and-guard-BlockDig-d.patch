@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 11:11:13 +0700
-Subject: [PATCH 211/270] fix: validate WindowClick bounds and guard BlockDig
+Subject: [PATCH 211/280] fix: validate WindowClick bounds and guard BlockDig
  drop or swap in containers
 
 
 diff --git a/main/java/net/minecraft/server/Container.java b/main/java/net/minecraft/server/Container.java
-index 3a488ce..fbbc5dd 100644
+index 3a488ce2..fbbc5dd4 100644
 --- a/main/java/net/minecraft/server/Container.java
 +++ b/main/java/net/minecraft/server/Container.java
 @@ -141,7 +141,7 @@ public abstract class Container {
@@ -71,7 +71,7 @@ index 3a488ce..fbbc5dd 100644
                  itemstack2 = playerinventory.getCarried();
                  if (!itemstack2.isEmpty() && (slot2 == null || !slot2.hasItem() || !slot2.isAllowed(entityhuman))) {
 diff --git a/main/java/net/minecraft/server/PlayerConnection.java b/main/java/net/minecraft/server/PlayerConnection.java
-index 14f9456..0cd42ca 100644
+index 14f9456a..0cd42cae 100644
 --- a/main/java/net/minecraft/server/PlayerConnection.java
 +++ b/main/java/net/minecraft/server/PlayerConnection.java
 @@ -948,6 +948,16 @@ public class PlayerConnection implements PacketListenerPlayIn, ITickable {
@@ -171,7 +171,7 @@ index 14f9456..0cd42ca 100644
  
 diff --git a/test/java/net/minecraft/server/WindowClickAndBlockDigGuardTest.java b/test/java/net/minecraft/server/WindowClickAndBlockDigGuardTest.java
 new file mode 100644
-index 0000000..6b2c525
+index 00000000..6b2c5259
 --- /dev/null
 +++ b/test/java/net/minecraft/server/WindowClickAndBlockDigGuardTest.java
 @@ -0,0 +1,453 @@

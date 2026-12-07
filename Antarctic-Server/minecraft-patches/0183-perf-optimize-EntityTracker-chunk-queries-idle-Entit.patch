@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 17:02:11 +0700
-Subject: [PATCH 183/270] perf: optimize EntityTracker chunk queries, idle
+Subject: [PATCH 183/280] perf: optimize EntityTracker chunk queries, idle
  EntityTrackerEntry, and EntityPlayer.removeQueue
 
 
 diff --git a/main/java/net/minecraft/server/EntityPlayer.java b/main/java/net/minecraft/server/EntityPlayer.java
-index c2c0fe1..fe6da1e 100644
+index c2c0fe1a..fe6da1ed 100644
 --- a/main/java/net/minecraft/server/EntityPlayer.java
 +++ b/main/java/net/minecraft/server/EntityPlayer.java
 @@ -314,7 +314,6 @@ public class EntityPlayer extends EntityHuman implements ICrafting {
@@ -18,7 +18,7 @@ index c2c0fe1..fe6da1e 100644
  
              // Paper start
 diff --git a/main/java/net/minecraft/server/EntityTracker.java b/main/java/net/minecraft/server/EntityTracker.java
-index a60f946..4ae10df 100644
+index a60f9460..4ae10df0 100644
 --- a/main/java/net/minecraft/server/EntityTracker.java
 +++ b/main/java/net/minecraft/server/EntityTracker.java
 @@ -4,6 +4,7 @@ import com.google.common.collect.Lists;
@@ -134,7 +134,7 @@ index a60f946..4ae10df 100644
  
      public void a(int i) {
 diff --git a/main/java/net/minecraft/server/EntityTrackerEntry.java b/main/java/net/minecraft/server/EntityTrackerEntry.java
-index 951b3a1..e8f9b74 100644
+index 951b3a1a..e8f9b749 100644
 --- a/main/java/net/minecraft/server/EntityTrackerEntry.java
 +++ b/main/java/net/minecraft/server/EntityTrackerEntry.java
 @@ -85,6 +85,29 @@ public class EntityTrackerEntry {
@@ -187,7 +187,7 @@ index 951b3a1..e8f9b74 100644
                      this.p = this.tracker.motZ;
 diff --git a/test/java/net/minecraft/server/EntityTrackerPerfTest.java b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
 new file mode 100644
-index 0000000..58f7644
+index 00000000..58f7644f
 --- /dev/null
 +++ b/test/java/net/minecraft/server/EntityTrackerPerfTest.java
 @@ -0,0 +1,285 @@

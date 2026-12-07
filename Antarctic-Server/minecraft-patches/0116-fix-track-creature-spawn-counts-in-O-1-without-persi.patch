@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Mon, 23 Nov 2026 13:40:29 +0700
-Subject: [PATCH 116/270] fix: track creature spawn counts in O(1) without
+Subject: [PATCH 116/280] fix: track creature spawn counts in O(1) without
  persistence drift
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index 4c59040..6d3f535 100644
+index 4c590401..6d3f5350 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -85,6 +85,83 @@ public class Chunk {
@@ -244,7 +244,7 @@ index 4c59040..6d3f535 100644
      }
  
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 8a9305e..de1c82a 100644
+index 8a9305ed..de1c82a8 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -61,6 +61,7 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -265,7 +265,7 @@ index 8a9305e..de1c82a 100644
              }
              // CraftBukkit end
 diff --git a/main/java/net/minecraft/server/EntityChicken.java b/main/java/net/minecraft/server/EntityChicken.java
-index 55f0263..c01b936 100644
+index 55f02638..c01b9361 100644
 --- a/main/java/net/minecraft/server/EntityChicken.java
 +++ b/main/java/net/minecraft/server/EntityChicken.java
 @@ -46,7 +46,7 @@ public class EntityChicken extends EntityAnimal {
@@ -278,7 +278,7 @@ index 55f0263..c01b936 100644
          // CraftBukkit end
          super.n();
 diff --git a/main/java/net/minecraft/server/EntityInsentient.java b/main/java/net/minecraft/server/EntityInsentient.java
-index d6a1933..d2cfd7c 100644
+index d6a1933a..d2cfd7c9 100644
 --- a/main/java/net/minecraft/server/EntityInsentient.java
 +++ b/main/java/net/minecraft/server/EntityInsentient.java
 @@ -397,7 +397,7 @@ public abstract class EntityInsentient extends EntityLiving {
@@ -336,7 +336,7 @@ index d6a1933..d2cfd7c 100644
      public void a(EnumItemSlot enumitemslot, float f) {
          switch (enumitemslot.a()) {
 diff --git a/main/java/net/minecraft/server/PathfinderGoalBreed.java b/main/java/net/minecraft/server/PathfinderGoalBreed.java
-index 444792e..8e60731 100644
+index 444792ea..8e607318 100644
 --- a/main/java/net/minecraft/server/PathfinderGoalBreed.java
 +++ b/main/java/net/minecraft/server/PathfinderGoalBreed.java
 @@ -77,7 +77,7 @@ public class PathfinderGoalBreed extends PathfinderGoal {
@@ -349,7 +349,7 @@ index 444792e..8e60731 100644
              // CraftBukkit end
              EntityPlayer entityplayer = this.animal.getBreedCause();
 diff --git a/main/java/net/minecraft/server/SpawnerCreature.java b/main/java/net/minecraft/server/SpawnerCreature.java
-index 8741629..441fda6 100644
+index 87416297..441fda63 100644
 --- a/main/java/net/minecraft/server/SpawnerCreature.java
 +++ b/main/java/net/minecraft/server/SpawnerCreature.java
 @@ -23,6 +23,17 @@ public final class SpawnerCreature {
@@ -380,7 +380,7 @@ index 8741629..441fda6 100644
                          Iterator iterator1 = this.b.iterator();
  
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 055a0da..670d24c 100644
+index 055a0da5..670d24c5 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -114,6 +114,24 @@ public abstract class World implements IBlockAccess {
@@ -409,7 +409,7 @@ index 055a0da..670d24c 100644
  
      // CraftBukkit start Added the following
 diff --git a/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java b/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
-index 5121e38..8812484 100644
+index 5121e389..88124842 100644
 --- a/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
 +++ b/main/java/org/bukkit/craftbukkit/entity/CraftLivingEntity.java
 @@ -414,7 +414,7 @@ public class CraftLivingEntity extends CraftEntity implements LivingEntity {
@@ -422,7 +422,7 @@ index 5121e38..8812484 100644
      }
  
 diff --git a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
-index cc00742..42fe61d 100644
+index cc007421..42fe61d1 100644
 --- a/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 +++ b/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
 @@ -294,7 +294,7 @@ public class CraftEventFactory {
@@ -436,7 +436,7 @@ index cc00742..42fe61d 100644
          craftServer.getPluginManager().callEvent(event);
 diff --git a/test/java/net/minecraft/server/MobSpawnCountAccountingTest.java b/test/java/net/minecraft/server/MobSpawnCountAccountingTest.java
 new file mode 100644
-index 0000000..c4f1f4f
+index 00000000..c4f1f4f6
 --- /dev/null
 +++ b/test/java/net/minecraft/server/MobSpawnCountAccountingTest.java
 @@ -0,0 +1,434 @@

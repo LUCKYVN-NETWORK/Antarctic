@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 27 Nov 2026 10:02:14 +0700
-Subject: [PATCH 207/270] perf: optimize Chunk item merge pre-filtering and
+Subject: [PATCH 207/280] perf: optimize Chunk item merge pre-filtering and
  Item/XP BlockPosition churn
 
 
 diff --git a/main/java/net/minecraft/server/Chunk.java b/main/java/net/minecraft/server/Chunk.java
-index c45dece..5ac550a 100644
+index c45dece8..5ac550ac 100644
 --- a/main/java/net/minecraft/server/Chunk.java
 +++ b/main/java/net/minecraft/server/Chunk.java
 @@ -1357,6 +1357,14 @@ public class Chunk {
@@ -53,7 +53,7 @@ index c45dece..5ac550a 100644
                  }
              }
 diff --git a/main/java/net/minecraft/server/Entity.java b/main/java/net/minecraft/server/Entity.java
-index 8c6657f..582425f 100644
+index 8c6657f6..582425f2 100644
 --- a/main/java/net/minecraft/server/Entity.java
 +++ b/main/java/net/minecraft/server/Entity.java
 @@ -2446,14 +2446,13 @@ public abstract class Entity implements ICommandListener, KeyedObject { // Paper
@@ -76,7 +76,7 @@ index 8c6657f..582425f 100644
              double d6 = Double.MAX_VALUE;
  
 diff --git a/main/java/net/minecraft/server/EntityExperienceOrb.java b/main/java/net/minecraft/server/EntityExperienceOrb.java
-index becb102..c8d1495 100644
+index becb102c..c8d1495d 100644
 --- a/main/java/net/minecraft/server/EntityExperienceOrb.java
 +++ b/main/java/net/minecraft/server/EntityExperienceOrb.java
 @@ -97,7 +97,7 @@ public class EntityExperienceOrb extends Entity {
@@ -98,7 +98,7 @@ index becb102..c8d1495 100644
  
          this.motX *= (double) f;
 diff --git a/main/java/net/minecraft/server/EntityItem.java b/main/java/net/minecraft/server/EntityItem.java
-index 7a19508..682032b 100644
+index 7a195087..682032b2 100644
 --- a/main/java/net/minecraft/server/EntityItem.java
 +++ b/main/java/net/minecraft/server/EntityItem.java
 @@ -98,7 +98,7 @@ public class EntityItem extends Entity implements HopperPusher {
@@ -131,7 +131,7 @@ index 7a19508..682032b 100644
          return this.a(other);
      }
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index d9060a7..4650437 100644
+index d9060a78..46504375 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1790,27 +1790,7 @@ public abstract class World implements IBlockAccess {
@@ -258,7 +258,7 @@ index d9060a7..4650437 100644
          }
 diff --git a/test/java/net/minecraft/server/ItemXpMergeParityTest.java b/test/java/net/minecraft/server/ItemXpMergeParityTest.java
 new file mode 100644
-index 0000000..779590b
+index 00000000..779590ba
 --- /dev/null
 +++ b/test/java/net/minecraft/server/ItemXpMergeParityTest.java
 @@ -0,0 +1,248 @@

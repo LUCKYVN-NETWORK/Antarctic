@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: RemainingToast <remainingtoast@gmail.com>
 Date: Wed, 12 Jan 2022 21:30:45 +1000
-Subject: [PATCH 059/270] optimize armour stands
+Subject: [PATCH 059/280] optimize armour stands
 
 - Backport Dionysus server/0043-optimize-armour-stands.patch
 - Source: https://github.com/nopjmp/Dionysus at b5c71b62f6f1f555b22bd52f5751e33be4690b6e
@@ -10,7 +10,7 @@ Subject: [PATCH 059/270] optimize armour stands
 - EntityArmorStand: skip move processing when optimize-armourstands is enabled
 
 diff --git a/main/java/com/destroystokyo/paper/AntarcticConfig.java b/main/java/com/destroystokyo/paper/AntarcticConfig.java
-index e2f4ca7..cf54cb0 100644
+index e2f4ca7e..cf54cb0a 100644
 --- a/main/java/com/destroystokyo/paper/AntarcticConfig.java
 +++ b/main/java/com/destroystokyo/paper/AntarcticConfig.java
 @@ -217,4 +217,12 @@ public class AntarcticConfig {
@@ -27,7 +27,7 @@ index e2f4ca7..cf54cb0 100644
 +
  }
 diff --git a/main/java/net/minecraft/server/EntityArmorStand.java b/main/java/net/minecraft/server/EntityArmorStand.java
-index 9074992..cfd50e1 100644
+index 90749924..cfd50e11 100644
 --- a/main/java/net/minecraft/server/EntityArmorStand.java
 +++ b/main/java/net/minecraft/server/EntityArmorStand.java
 @@ -784,6 +784,7 @@ public class EntityArmorStand extends EntityLiving {

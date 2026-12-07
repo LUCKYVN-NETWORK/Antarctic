@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Tue, 24 Nov 2026 13:08:07 +0700
-Subject: [PATCH 172/270] perf: add primitive World.getType and remove
+Subject: [PATCH 172/280] perf: add primitive World.getType and remove
  EntityLiving.m_ allocation
 
 
 diff --git a/main/java/net/minecraft/server/EntityLiving.java b/main/java/net/minecraft/server/EntityLiving.java
-index 2a23264..587373d 100644
+index 2a23264f..587373dc 100644
 --- a/main/java/net/minecraft/server/EntityLiving.java
 +++ b/main/java/net/minecraft/server/EntityLiving.java
 @@ -1278,24 +1278,22 @@ public abstract class EntityLiving extends Entity {
@@ -52,7 +52,7 @@ index 2a23264..587373d 100644
  
                  f4 = 0.16277136F / (f9 * f9 * f9);
 diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
-index 31cec06..028669e 100644
+index 31cec06e..028669e5 100644
 --- a/main/java/net/minecraft/server/World.java
 +++ b/main/java/net/minecraft/server/World.java
 @@ -1007,11 +1007,12 @@ public abstract class World implements IBlockAccess {
@@ -72,7 +72,7 @@ index 31cec06..028669e 100644
              final IBlockData previous = getCapturedBlockType(x, y, z);
              if (previous != null) {
 diff --git a/test/java/net/minecraft/server/EntityMicroWastePerfTest.java b/test/java/net/minecraft/server/EntityMicroWastePerfTest.java
-index 74d0b09..d7be4db 100644
+index 74d0b09c..d7be4dbf 100644
 --- a/test/java/net/minecraft/server/EntityMicroWastePerfTest.java
 +++ b/test/java/net/minecraft/server/EntityMicroWastePerfTest.java
 @@ -74,12 +74,17 @@ public class EntityMicroWastePerfTest {
