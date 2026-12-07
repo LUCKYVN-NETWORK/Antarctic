@@ -32,3 +32,6 @@ Thumbs.db
 .idea/workspace.xml
 .idea/jdk.table.xml
 .cptr
+
+# local SFTP deploy tool (holds credentials)
+/.sftp/
