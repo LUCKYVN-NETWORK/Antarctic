@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 23:02:26 +0700
+Subject: [PATCH 284/284] fix: guard null Chunk.tileEntities in HopperPusher
+
+
+diff --git a/main/java/com/destroystokyo/paper/HopperPusher.java b/main/java/com/destroystokyo/paper/HopperPusher.java
+index 847dba06..d4508900 100644
+--- a/main/java/com/destroystokyo/paper/HopperPusher.java
++++ b/main/java/com/destroystokyo/paper/HopperPusher.java
+@@ -27,7 +27,7 @@ public interface HopperPusher {
+         World world = getWorld();
+         Chunk origin = world.getChunkIfLoaded(cx >> 4, cz >> 4);
+         if ((startX >> 4) == (endX >> 4) && (startZ >> 4) == (endZ >> 4) && (startY >> 4) == (endY >> 4)) {
+-            if (origin == null || origin.getTileEntities().isEmpty()) {
++            if (origin == null || origin.getTileEntities() == null || origin.getTileEntities().isEmpty()) {
+                 return null;
+             }
+             ChunkSection sec = origin.getSections()[startY >> 4];
+@@ -62,7 +62,7 @@ public interface HopperPusher {
+                             cachedChunkX = chunkX;
+                             cachedChunkZ = chunkZ;
+                             cachedChunk = origin != null ? origin.getChunkForBlock(world, x, z) : world.getChunkIfLoaded(chunkX, chunkZ);
+-                            chunkHasTiles = cachedChunk != null && !cachedChunk.getTileEntities().isEmpty();
++                            chunkHasTiles = cachedChunk != null && cachedChunk.getTileEntities() != null && !cachedChunk.getTileEntities().isEmpty();
+                             sections = chunkHasTiles ? cachedChunk.getSections() : null;
+                         }
+                         if (!chunkHasTiles) {

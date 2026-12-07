@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Fri, 4 Dec 2026 10:13:23 +0700
-Subject: [PATCH 258/283] fix: relight mismatched unedited neighbor chunks via
+Subject: [PATCH 258/284] fix: relight mismatched unedited neighbor chunks via
  LightEngine
 
 
