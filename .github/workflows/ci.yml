@@ -79,7 +79,7 @@ jobs:
         run: ./gradlew :Antarctic-Clip:test
 
       - name: Targeted server regression tests
-        run: ./gradlew :Antarctic-Server:cleanTest :Antarctic-Server:test --tests "com.destroystokyo.paper.*" --tests "me.stella.antarctic.*" --tests "net.minecraft.server.*" --tests "org.bukkit.event.EventShortCircuitTest"
+        run: ./gradlew :Antarctic-Server:cleanTest :Antarctic-Server:test --tests "com.destroystokyo.paper.*" --tests "me.stella.antarctic.*" --tests "net.minecraft.server.*" --tests "org.bukkit.event.EventShortCircuitTest" --tests "org.spigotmc.WatchdogEmergencyShutdownTest"
 
       - name: Patch integrity
         run: |
