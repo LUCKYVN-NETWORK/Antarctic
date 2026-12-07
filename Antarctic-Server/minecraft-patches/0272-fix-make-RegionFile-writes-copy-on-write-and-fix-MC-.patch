@@ -1,0 +1,871 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 11:35:29 +0700
+Subject: [PATCH 272/272] fix: make RegionFile writes copy-on-write and fix
+ MC-92916 header wipe
+
+
+diff --git a/main/java/net/minecraft/server/RegionFile.java b/main/java/net/minecraft/server/RegionFile.java
+index 9674e12..d780167 100644
+--- a/main/java/net/minecraft/server/RegionFile.java
++++ b/main/java/net/minecraft/server/RegionFile.java
+@@ -25,6 +25,7 @@ import javax.annotation.Nullable;
+ 
+ public class RegionFile {
+ 
++    private static final org.apache.logging.log4j.Logger LOGGER = org.apache.logging.log4j.LogManager.getLogger();
+     // Spigot start
+     // Minecraft is limited to 256 sections per chunk. So 1MB. This can easily be overriden.
+     // So we extend this to use the REAL size when the count is maxed by seeking to that section and reading the length.
+@@ -37,6 +38,7 @@ public class RegionFile {
+     private final int[] e = new int[1024];private int[] timestamps = e; // Paper - OBFHELPER
+     private BitSet sectorFreeBits; // Antarctic - 1 bit per sector instead of boxed ArrayList<Boolean>
+     private int sectorCount;
++    private int freeSectorCount; // Antarctic - O(1) fast-path skip when free sectors < needed
+     private List<Boolean> f; // Antarctic - preserved live List<Boolean> view over sectorFreeBits
+     private int g;
+ 
+@@ -60,13 +62,24 @@ public class RegionFile {
+                 throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + RegionFile.this.sectorCount);
+             }
+             boolean prev = RegionFile.this.sectorFreeBits.get(index);
+-            RegionFile.this.sectorFreeBits.set(index, element.booleanValue());
++            boolean next = element.booleanValue();
++            if (prev != next) {
++                RegionFile.this.sectorFreeBits.set(index, next);
++                if (index >= 2) {
++                    RegionFile.this.freeSectorCount += next ? 1 : -1;
++                }
++            }
+             return Boolean.valueOf(prev);
+         }
+ 
+         @Override
+         public boolean add(Boolean element) {
+-            RegionFile.this.sectorFreeBits.set(RegionFile.this.sectorCount++, element.booleanValue());
++            boolean next = element.booleanValue();
++            int idx = RegionFile.this.sectorCount++;
++            RegionFile.this.sectorFreeBits.set(idx, next);
++            if (next && idx >= 2) {
++                RegionFile.this.freeSectorCount++;
++            }
+             return true;
+         }
+ 
+@@ -141,25 +154,34 @@ public class RegionFile {
+ 
+ 
+             this.c = new RandomAccessFile(file, "rw");
+-            if (this.c.length() < 8192L) { // Paper - headers should be 8192
++            long initialLength = this.c.length();
++            if (initialLength < 8192L) { // Paper - headers should be 8192
++                if (initialLength > 0L) {
++                    backup(); // Antarctic - preserve truncated non-empty region file before reinitializing headers
++                }
++                this.c.seek(0L);
+                 this.c.write(a);
+                 this.c.write(a);
+                 this.g += 8192;
+             }
+ 
+-            int i;
+-
+-            if ((this.c.length() & 4095L) != 0L) {
+-                for (i = 0; (long) i < (this.c.length() & 4095L); ++i) {
+-                    this.c.write(0);
+-                }
++            long alignedLen = this.c.length();
++            long rem = alignedLen & 4095L;
++            if (rem != 0L) {
++                // Antarctic - fix MC-92916: seek to EOF and pad to next 4096-byte boundary instead of overwriting offset 0
++                int pad = (int) (4096L - rem);
++                this.c.seek(alignedLen);
++                this.c.write(RegionFile.a, 0, pad);
+             }
+ 
+-            i = (int) this.c.length() / 4096;
++            int i = (int) (this.c.length() / 4096L);
+             this.sectorCount = i;
+             this.sectorFreeBits = new BitSet(i);
+             if (i > 2) {
+                 this.sectorFreeBits.set(2, i);
++                this.freeSectorCount = i - 2;
++            } else {
++                this.freeSectorCount = 0;
+             }
+             this.f = new SectorFreeListView();
+ 
+@@ -182,20 +204,21 @@ public class RegionFile {
+                 this.d[j] = k;
+                 // Spigot start
+                 int length = k & 255;
++                int sectorStart = k >> 8;
+                 if (length == 255) {
+-                    if ((k >> 8) <= this.sectorCount) {
++                    if (sectorStart >= 2 && sectorStart < this.sectorCount) {
+                          // We're maxed out, so we need to read the proper length from the section
+-                        this.c.seek((k >> 8) * 4096);
++                        this.c.seek((long) sectorStart * 4096L);
+                         length = (this.c.readInt() + 4) / 4096 + 1;
+-                        this.c.seek(j * 4 + 4); // Go back to where we were
++                        this.c.seek((long) (j * 4 + 4)); // Go back to where we were
+                     }
+                 }
+-                if (k > 0 && (k >> 8) > 1 && (k >> 8) + (length) <= this.sectorCount) { // Paper >= 1 as 0/1 are the headers, and negative isnt valid
+-                    this.sectorFreeBits.clear((k >> 8), (k >> 8) + length);
++                if (k > 0 && sectorStart > 1 && length > 0 && sectorStart + length <= this.sectorCount) { // Paper >= 1 as 0/1 are the headers, and negative isnt valid
++                    this.markSectorsUsed(sectorStart, length);
+                 }
+                 // Spigot start
+                 else if (k != 0) { // Paper
+-                    org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING, "Invalid chunk: ({0}, {1}) Offset: {2} Length: {3} runs off end file. {4}", new Object[]{j % 32, (int) (j / 32), k >> 8, length, file});
++                    LOGGER.warn("Invalid chunk: ({}, {}) Offset: {} Length: {} runs off end file. {}", j % 32, (int) (j / 32), k >> 8, length, file);
+                     deleteChunk(j); // Paper
+                 }
+                 // Spigot end
+@@ -227,22 +250,25 @@ public class RegionFile {
+                     int i1 = k & 255;
+                     // Spigot start
+                     if (i1 == 255) {
+-                        this.c.seek(l * 4096);
++                        if (l < 2 || l >= this.sectorCount) {
++                            return null;
++                        }
++                        this.c.seek((long) l * 4096L);
+                         i1 = (this.c.readInt() + 4) / 4096 + 1;
+                     }
+                     // Spigot end
+ 
+-                    if (l + i1 > this.sectorCount) {
++                    if (l < 2 || i1 <= 0 || l + i1 > this.sectorCount) {
+                         return null;
+                     } else {
+-                        this.c.seek((long) (l * 4096));
++                        this.c.seek((long) l * 4096L);
+                         int j1 = this.c.readInt();
+ 
+-                        if (j1 > 4096 * i1) {
+-                            org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING, "Invalid chunk: ({0}, {1}) Offset: {2} Invalid Size: {3}>{4} {5}", new Object[]{i, j, l, j1, i1 * 4096, this.b}); // Spigot
++                        if (j1 > 4096 * i1 - 4) {
++                            LOGGER.warn("Invalid chunk: ({}, {}) Offset: {} Invalid Size: {}>{} {}", i, j, l, j1, i1 * 4096 - 4, this.b); // Spigot
+                             return null;
+-                        } else if (j1 <= 0) {
+-                            org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING, "Invalid chunk: ({0}, {1}) Offset: {2} Invalid Size: {3} {4}", new Object[]{i, j, l, j1, this.b}); // Spigot
++                        } else if (j1 <= 1) {
++                            LOGGER.warn("Invalid chunk: ({}, {}) Offset: {} Invalid Size: {} {}", i, j, l, j1, this.b); // Spigot
+                             return null;
+                         } else {
+                             byte b0 = this.c.readByte();
+@@ -250,11 +276,11 @@ public class RegionFile {
+ 
+                             if (b0 == 1) {
+                                 abyte = new byte[j1 - 1];
+-                                this.c.read(abyte);
++                                this.c.readFully(abyte);
+                                 return new DataInputStream(new BufferedInputStream(new GZIPInputStream(new ByteArrayInputStream(abyte))));
+                             } else if (b0 == 2) {
+                                 abyte = new byte[j1 - 1];
+-                                this.c.read(abyte);
++                                this.c.readFully(abyte);
+                                 return inflateZlib(abyte);
+                             } else {
+                                 return null;
+@@ -276,12 +302,12 @@ public class RegionFile {
+     protected synchronized void a(int i, int j, byte[] abyte, int k) {
+         try {
+             int l = this.getOffset(i, j);
+-            int i1 = l >> 8;
+-            int j1 = l & 255;
++            int oldStart = l >> 8;
++            int oldSectors = l & 255;
+             // Spigot start
+-            if (j1 == 255) {
+-                this.c.seek(i1 * 4096);
+-                j1 = (this.c.readInt() + 4) / 4096 + 1;
++            if (oldSectors == 255 && oldStart >= 2 && oldStart < this.sectorCount) {
++                this.c.seek((long) oldStart * 4096L);
++                oldSectors = (this.c.readInt() + 4) / 4096 + 1;
+             }
+             // Spigot end
+             int k1 = (k + 5) / 4096 + 1;
+@@ -290,84 +316,125 @@ public class RegionFile {
+                 // Dionysus start - chunk overload dupe
+                 if (com.destroystokyo.paper.config.toml.modules.gameplay.ChunkOverloadDupe.allow) {
+                     if (com.destroystokyo.paper.config.toml.modules.gameplay.ChunkOverloadDupe.log) {
+-                        org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.INFO, "Chunk dupe detected: ({0}, {1}) {2}", new Object[]{i, j, this.b});
++                        LOGGER.info("Chunk dupe detected: ({}, {}) {}", i, j, this.b);
+                     }
+                     return;
+                 }
+                 // Dionysus end
+                 // Spigot start
+                 if (!USE_SPIGOT_OVERSIZED_METHOD && !RegionFileCache.isOverzealous()) throw new ChunkTooLargeException(i, j, k1); // Paper - throw error instead
+-                org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING,"Large Chunk Detected: ({0}, {1}) Size: {2} {3}", new Object[]{i, j, k1, this.b});
++                LOGGER.warn("Large Chunk Detected: ({}, {}) Size: {} {}", i, j, k1, this.b);
+                 if (!ENABLE_EXTENDED_SAVE) return;
+                 // Spigot end
+             }
+ 
+-            if (i1 != 0 && j1 == k1) {
+-                this.a(i1, abyte, k);
+-            } else {
+-                int l1;
+-
+-                if (j1 > 0) {
+-                    this.sectorFreeBits.set(i1, i1 + j1);
++            // Antarctic start - Copy-on-Write sector allocation: write payload before updating header, never overwrite live copy in place
++            int newStart = this.findFreeRun(k1);
++            boolean fsync = com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.fsyncRegionFiles;
++            if (newStart != -1) {
++                this.writeSectorPayload(newStart, k1, abyte, k, false);
++                if (fsync) {
++                    this.c.getFD().sync();
+                 }
+-
+-                l1 = this.sectorFreeBits.nextSetBit(0);
+-                int i2 = 0;
+-                int j2;
+-
+-                if (l1 != -1 && l1 < this.sectorCount) {
+-                    for (j2 = l1; j2 < this.sectorCount; ++j2) {
+-                        if (i2 != 0) {
+-                            if (this.sectorFreeBits.get(j2)) {
+-                                ++i2;
+-                            } else {
+-                                i2 = 0;
+-                            }
+-                        } else if (this.sectorFreeBits.get(j2)) {
+-                            l1 = j2;
+-                            i2 = 1;
+-                        }
+-
+-                        if (i2 >= k1) {
+-                            break;
+-                        }
+-                    }
++                this.a(i, j, newStart << 8 | (k1 > 255 ? 255 : k1)); // Spigot
++                this.b(i, j, (int) (MinecraftServer.aw() / 1000L));
++                if (fsync) {
++                    this.c.getFD().sync();
+                 }
+-
+-                if (i2 >= k1) {
+-                    i1 = l1;
+-                    this.a(i, j, l1 << 8 | (k1 > 255 ? 255 : k1)); // Spigot
+-
+-                    this.sectorFreeBits.clear(i1, i1 + k1);
+-
+-                    this.a(i1, abyte, k);
+-                } else {
+-                    this.c.seek(this.c.length());
+-                    i1 = this.sectorCount;
+-
+-                    for (j2 = 0; j2 < k1; ++j2) {
+-                        this.c.write(RegionFile.a);
+-                        this.sectorCount++;
++                this.markSectorsUsed(newStart, k1);
++                if (oldStart >= 2 && oldSectors > 0) {
++                    this.markSectorsFree(oldStart, oldSectors);
++                }
++            } else {
++                newStart = this.sectorCount;
++                try {
++                    this.writeSectorPayload(newStart, k1, abyte, k, true);
++                } catch (IOException ex) {
++                    try {
++                        this.c.setLength((long) this.sectorCount * 4096L);
++                    } catch (IOException suppressed) {
++                        ex.addSuppressed(suppressed);
+                     }
+-
+-                    this.g += 4096 * k1;
+-                    this.a(i1, abyte, k);
+-                    this.a(i, j, i1 << 8 | (k1 > 255 ? 255 : k1)); // Spigot
++                    throw ex;
++                }
++                this.sectorCount += k1;
++                this.g += 4096 * k1;
++                if (fsync) {
++                    this.c.getFD().sync();
++                }
++                this.a(i, j, newStart << 8 | (k1 > 255 ? 255 : k1)); // Spigot
++                this.b(i, j, (int) (MinecraftServer.aw() / 1000L));
++                if (fsync) {
++                    this.c.getFD().sync();
++                }
++                if (oldStart >= 2 && oldSectors > 0) {
++                    this.markSectorsFree(oldStart, oldSectors);
+                 }
+             }
+-
+-            this.b(i, j, (int) (MinecraftServer.aw() / 1000L));
++            // Antarctic end
+         } catch (IOException ioexception) {
+             org.spigotmc.SneakyThrow.sneaky(ioexception); // Paper - we want the upper try/catch to retry this
+         }
+ 
+     }
+ 
+-    private void a(int i, byte[] abyte, int j) throws IOException {
+-        this.c.seek((long) (i * 4096));
+-        this.c.writeInt(j + 1);
++    private int findFreeRun(int needed) {
++        if (needed <= 0 || this.freeSectorCount < needed) {
++            return -1;
++        }
++        int pos = 2;
++        while (pos < this.sectorCount) {
++            int start = this.sectorFreeBits.nextSetBit(pos);
++            if (start < 0 || start >= this.sectorCount) {
++                return -1;
++            }
++            int end = this.sectorFreeBits.nextClearBit(start);
++            if (end < 0 || end > this.sectorCount) {
++                end = this.sectorCount;
++            }
++            if (end - start >= needed) {
++                return start;
++            }
++            pos = end + 1;
++        }
++        return -1;
++    }
++
++    private void markSectorsUsed(int start, int count) {
++        int from = Math.max(2, start);
++        int to = Math.min(this.sectorCount, start + count);
++        for (int s = from; s < to; s++) {
++            if (this.sectorFreeBits.get(s)) {
++                this.sectorFreeBits.clear(s);
++                this.freeSectorCount--;
++            }
++        }
++    }
++
++    private void markSectorsFree(int start, int count) {
++        int from = Math.max(2, start);
++        int to = Math.min(this.sectorCount, start + count);
++        for (int s = from; s < to; s++) {
++            if (!this.sectorFreeBits.get(s)) {
++                this.sectorFreeBits.set(s);
++                this.freeSectorCount++;
++            }
++        }
++    }
++
++    protected void writeSectorPayload(int sectorOffset, int sectors, byte[] data, int length, boolean padToSectorBoundary) throws IOException {
++        this.c.seek((long) sectorOffset * 4096L);
++        this.c.writeInt(length + 1);
+         this.c.writeByte(2);
+-        this.c.write(abyte, 0, j);
++        this.c.write(data, 0, length);
++        if (padToSectorBoundary) {
++            int remaining = sectors * 4096 - (length + 5);
++            while (remaining > 0) {
++                int chunk = Math.min(remaining, RegionFile.a.length);
++                this.c.write(RegionFile.a, 0, chunk);
++                remaining -= chunk;
++            }
++        }
+     }
+ 
+     private boolean d(int i, int j) {
+@@ -404,12 +471,12 @@ public class RegionFile {
+     public synchronized void deleteChunk(int j1) {
+         backup();
+         int k = offsets[j1];
+-        int x = j1 & 1024;
+-        int z = j1 >> 2;
++        int x = j1 & 31;
++        int z = j1 >> 5;
+         int offset = (k >> 8);
+         int len = (k & 255);
+         org.apache.logging.log4j.Logger logger = org.apache.logging.log4j.LogManager.getLogger();
+-        String debug = "idx:" + + j1 + " - " + x + "," + z + " - offset: " + offset + " - len: " + len;
++        String debug = "idx:" + j1 + " - " + x + "," + z + " - offset: " + offset + " - len: " + len;
+         try {
+             RandomAccessFile file = getDataFile();
+             file.seek(j1 * 4);
+@@ -419,7 +486,10 @@ public class RegionFile {
+             file.writeInt(0);
+             timestamps[j1] = 0;
+             offsets[j1] = 0;
+-            logger.error("Deleted corrupt chunk (" + debug + ") " + getFile().getAbsolutePath(), e);
++            if (offset >= 2 && len > 0 && len < 255) {
++                markSectorsFree(offset, len);
++            }
++            logger.error("Deleted corrupt chunk (" + debug + ") " + getFile().getAbsolutePath());
+         } catch (IOException e) {
+ 
+             logger.error("Error deleting corrupt chunk (" + debug + ") " + getFile().getAbsolutePath(), e);
+@@ -496,7 +566,11 @@ public class RegionFile {
+     }
+ 
+     private void writeOversizedMeta() throws IOException {
+-        java.nio.file.Files.write(getOversizedMetaFile().toPath(), oversized);
++        me.stella.antarctic.io.AtomicFileIO.writeAtomicBytes(
++                getOversizedMetaFile().toPath(),
++                null,
++                com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.fsyncRegionFiles,
++                oversized);
+     }
+ 
+     private File getOversizedMetaFile() {
+@@ -507,13 +581,22 @@ public class RegionFile {
+         return new File(this.getFile().getParentFile(), this.getFile().getName().replaceAll("\\.mca$", "") + "_oversized_" + x + "_" + z + ".nbt");
+     }
+ 
+-    void writeOversizedData(int x, int z, NBTTagCompound oversizedData) throws IOException {
++    void writeOversizedDataFile(int x, int z, NBTTagCompound oversizedData) throws IOException {
+         File file = getOversizedFile(x, z);
+-        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(new java.io.FileOutputStream(file), new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION), 32 * 1024), 32 * 1024))) {
+-            NBTCompressedStreamTools.writeNBT(oversizedData, out);
+-        }
+-        this.setOversized(x, z, true);
++        me.stella.antarctic.io.AtomicFileIO.writeAtomic(
++                file.toPath(),
++                null,
++                com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.fsyncRegionFiles,
++                out -> {
++                    try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(out, new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION), 32 * 1024), 32 * 1024))) {
++                        NBTCompressedStreamTools.writeNBT(oversizedData, dos);
++                    }
++                });
++    }
+ 
++    void writeOversizedData(int x, int z, NBTTagCompound oversizedData) throws IOException {
++        this.writeOversizedDataFile(x, z, oversizedData);
++        this.setOversized(x, z, true);
+     }
+ 
+     synchronized NBTTagCompound getOversizedData(int x, int z) throws IOException {
+diff --git a/main/java/net/minecraft/server/RegionFileCache.java b/main/java/net/minecraft/server/RegionFileCache.java
+index 2e89479..5d94382 100644
+--- a/main/java/net/minecraft/server/RegionFileCache.java
++++ b/main/java/net/minecraft/server/RegionFileCache.java
+@@ -162,6 +162,7 @@ public class RegionFileCache {
+             NBTTagCompound oversizedData = filterChunkData(nbttagcompound);
+             //noinspection SynchronizationOnLocalVariableOrMethodParameter
+             synchronized (regionfile) {
++                regionfile.writeOversizedDataFile(x, z, oversizedData);
+                 out = regionfile.getWriteStream(x & 31, z & 31);
+                 NBTCompressedStreamTools.writeNBT(nbttagcompound, out);
+                 try {
+@@ -177,7 +178,7 @@ public class RegionFileCache {
+                     throw e;
+                 }
+ 
+-                regionfile.writeOversizedData(x, z, oversizedData);
++                regionfile.setOversized(x, z, true);
+             }
+         } catch (Exception e) {
+             e.printStackTrace();
+diff --git a/test/java/net/minecraft/server/RegionFileIntegrityAndCowTest.java b/test/java/net/minecraft/server/RegionFileIntegrityAndCowTest.java
+new file mode 100644
+index 0000000..47a949f
+--- /dev/null
++++ b/test/java/net/minecraft/server/RegionFileIntegrityAndCowTest.java
+@@ -0,0 +1,403 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.TemporaryFolder;
++
++import java.io.ByteArrayInputStream;
++import java.io.DataInputStream;
++import java.io.DataOutputStream;
++import java.io.File;
++import java.io.IOException;
++import java.io.RandomAccessFile;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.Arrays;
++import java.util.Random;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.zip.DeflaterOutputStream;
++import java.util.zip.InflaterInputStream;
++
++import static org.junit.Assert.*;
++
++public class RegionFileIntegrityAndCowTest {
++
++    @Rule
++    public TemporaryFolder temporary = new TemporaryFolder();
++
++    private boolean prevFsyncRegionFiles;
++
++    @Before
++    public void saveGlobals() {
++        this.prevFsyncRegionFiles = DataIntegrity.fsyncRegionFiles;
++        DataIntegrity.fsyncRegionFiles = false;
++    }
++
++    @After
++    public void restoreGlobals() {
++        DataIntegrity.fsyncRegionFiles = this.prevFsyncRegionFiles;
++    }
++
++    private static NBTTagCompound makeChunkTag(int x, int z, int marker, int extraBytes) {
++        NBTTagCompound root = new NBTTagCompound();
++        NBTTagCompound level = new NBTTagCompound();
++        level.setInt("xPos", x);
++        level.setInt("zPos", z);
++        level.setInt("Marker", marker);
++        if (extraBytes > 0) {
++            byte[] payload = new byte[extraBytes];
++            new Random(marker * 31L + x * 17L + z).nextBytes(payload);
++            level.setByteArray("Payload", payload);
++        }
++        root.set("Level", level);
++        return root;
++    }
++
++    private static void writeChunk(RegionFile region, int x, int z, NBTTagCompound tag) throws IOException {
++        try (DataOutputStream out = region.b(x, z)) {
++            assertNotNull(out);
++            NBTCompressedStreamTools.writeNBT(tag, out);
++        }
++    }
++
++    private static NBTTagCompound readChunk(RegionFile region, int x, int z) throws IOException {
++        try (DataInputStream in = region.a(x, z)) {
++            if (in == null) {
++                return null;
++            }
++            return NBTCompressedStreamTools.readNBT(in);
++        }
++    }
++
++    @Test
++    public void unalignedRegionFilePadsAtEofWithoutWipingHeader() throws Exception {
++        File mca = new File(temporary.getRoot(), "r.0.0.mca");
++        RegionFile rf = new RegionFile(mca);
++        try {
++            writeChunk(rf, 0, 0, makeChunkTag(0, 0, 111, 512));
++            writeChunk(rf, 5, 7, makeChunkTag(5, 7, 222, 2048));
++            writeChunk(rf, 31, 31, makeChunkTag(31, 31, 333, 6000));
++        } finally {
++            rf.c();
++        }
++
++        // Simulate crash mid-append: 137 trailing garbage bytes making length unaligned to 4096
++        try (RandomAccessFile raf = new RandomAccessFile(mca, "rw")) {
++            raf.seek(raf.length());
++            byte[] garbage = new byte[137];
++            Arrays.fill(garbage, (byte) 0x5A);
++            raf.write(garbage);
++        }
++        assertNotEquals(0L, mca.length() & 4095L);
++
++        RegionFile reopened = new RegionFile(mca);
++        try {
++            assertEquals(0L, mca.length() & 4095L);
++            NBTTagCompound c0 = readChunk(reopened, 0, 0);
++            NBTTagCompound c1 = readChunk(reopened, 5, 7);
++            NBTTagCompound c2 = readChunk(reopened, 31, 31);
++            assertNotNull("Chunk (0,0) must survive unaligned reopen", c0);
++            assertNotNull("Chunk (5,7) must survive unaligned reopen", c1);
++            assertNotNull("Chunk (31,31) must survive unaligned reopen", c2);
++            assertEquals(111, c0.getCompound("Level").getInt("Marker"));
++            assertEquals(222, c1.getCompound("Level").getInt("Marker"));
++            assertEquals(333, c2.getCompound("Level").getInt("Marker"));
++        } finally {
++            reopened.c();
++        }
++    }
++
++    @Test
++    public void truncatedNonEmptyRegionFileIsBackedUpBeforeReinit() throws Exception {
++        File dir = temporary.newFolder("truncated");
++        File mca = new File(dir, "r.0.0.mca");
++        byte[] bad = new byte[128];
++        Arrays.fill(bad, (byte) 0x2A);
++        Files.write(mca.toPath(), bad);
++
++        RegionFile rf = new RegionFile(mca);
++        try {
++            assertEquals(8192L, mca.length());
++            File[] corruptFiles = dir.listFiles((d, name) -> name.startsWith("r.0.0.mca.") && name.endsWith(".corrupt"));
++            assertNotNull(corruptFiles);
++            assertEquals(1, corruptFiles.length);
++            assertArrayEquals(bad, Files.readAllBytes(corruptFiles[0].toPath()));
++        } finally {
++            rf.c();
++        }
++    }
++
++    @Test
++    public void cowMidWriteFailurePreservesPreviousChunkVersion() throws Exception {
++        File mca = new File(temporary.getRoot(), "cow-fail.mca");
++        AtomicBoolean failNextWrite = new AtomicBoolean(false);
++
++        RegionFile rf = new RegionFile(mca) {
++            @Override
++            protected void writeSectorPayload(int sectorOffset, int sectors, byte[] data, int length, boolean padToSectorBoundary) throws IOException {
++                if (failNextWrite.get()) {
++                    throw new IOException("simulated crash mid-sector write");
++                }
++                super.writeSectorPayload(sectorOffset, sectors, data, length, padToSectorBoundary);
++            }
++        };
++
++        try {
++            // 1) Same-size overwrite failure (append path -> fails on v2 append)
++            writeChunk(rf, 3, 4, makeChunkTag(3, 4, 1001, 500));
++            failNextWrite.set(true);
++            try {
++                writeChunk(rf, 3, 4, makeChunkTag(3, 4, 2002, 500));
++                fail("Expected IOException from simulated write failure");
++            } catch (IOException expected) {
++                assertTrue(expected.getMessage().contains("simulated crash"));
++            }
++            failNextWrite.set(false);
++        } finally {
++            rf.c();
++        }
++
++        RegionFile check1 = new RegionFile(mca);
++        try {
++            NBTTagCompound loaded = readChunk(check1, 3, 4);
++            assertNotNull(loaded);
++            assertEquals(1001, loaded.getCompound("Level").getInt("Marker"));
++        } finally {
++            check1.c();
++        }
++
++        // 2) Free-sector-reuse overwrite failure: write v3 (frees v1's sector), then fail v4 into freed sector
++        RegionFile rf2 = new RegionFile(mca) {
++            @Override
++            protected void writeSectorPayload(int sectorOffset, int sectors, byte[] data, int length, boolean padToSectorBoundary) throws IOException {
++                if (failNextWrite.get()) {
++                    throw new IOException("simulated crash during free-sector reuse");
++                }
++                super.writeSectorPayload(sectorOffset, sectors, data, length, padToSectorBoundary);
++            }
++        };
++        try {
++            writeChunk(rf2, 3, 4, makeChunkTag(3, 4, 3003, 500));
++            failNextWrite.set(true);
++            try {
++                writeChunk(rf2, 3, 4, makeChunkTag(3, 4, 4004, 500));
++                fail("Expected IOException from simulated free-sector reuse failure");
++            } catch (IOException expected) {
++                assertTrue(expected.getMessage().contains("simulated crash"));
++            }
++            failNextWrite.set(false);
++        } finally {
++            rf2.c();
++        }
++
++        RegionFile check2 = new RegionFile(mca);
++        try {
++            NBTTagCompound loaded = readChunk(check2, 3, 4);
++            assertNotNull(loaded);
++            assertEquals(3003, loaded.getCompound("Level").getInt("Marker"));
++        } finally {
++            check2.c();
++        }
++    }
++
++    @Test
++    public void cowRepeatedSameSizeOverwritesPingPongWithoutUnboundedGrowth() throws Exception {
++        File mca = new File(temporary.getRoot(), "pingpong.mca");
++        RegionFile rf = new RegionFile(mca);
++        try {
++            for (int v = 1; v <= 100; v++) {
++                writeChunk(rf, 1, 2, makeChunkTag(1, 2, v, 500));
++                NBTTagCompound loaded = readChunk(rf, 1, 2);
++                assertNotNull(loaded);
++                assertEquals(v, loaded.getCompound("Level").getInt("Marker"));
++            }
++        } finally {
++            rf.c();
++        }
++
++        // Header (8192) + ping-pong between 2 single-sector slots (2 * 4096) = 16384 bytes max
++        assertTrue("Expected bounded ping-pong file size <= 16384, got " + mca.length(), mca.length() <= 16384L);
++    }
++
++    @Test
++    public void readStreamRejectsTruncatedAndOutOfBoundsPayloadLength() throws Exception {
++        File mca = new File(temporary.getRoot(), "bounds.mca");
++        RegionFile rf = new RegionFile(mca);
++        rf.c();
++
++        // Write a 3-sector file: sectors 0..1 header, sector 2 chunk data
++        try (RandomAccessFile raf = new RandomAccessFile(mca, "rw")) {
++            raf.setLength(3L * 4096L);
++            // Point chunk (0,0) to sector 2, length 1 sector
++            raf.seek(0L);
++            raf.writeInt((2 << 8) | 1);
++
++            // Case 1: j1 = 0
++            raf.seek(2L * 4096L);
++            raf.writeInt(0);
++        }
++        RegionFile r1 = new RegionFile(mca);
++        try {
++            assertNull(r1.a(0, 0));
++        } finally {
++            r1.c();
++        }
++
++        // Case 2: j1 = 1 (no compression byte)
++        try (RandomAccessFile raf = new RandomAccessFile(mca, "rw")) {
++            raf.seek(2L * 4096L);
++            raf.writeInt(1);
++        }
++        RegionFile r2 = new RegionFile(mca);
++        try {
++            assertNull(r2.a(0, 0));
++        } finally {
++            r2.c();
++        }
++
++        // Case 3: j1 = 4096 (off-by-4 overflow past 1 sector because length prefix is 4 bytes)
++        try (RandomAccessFile raf = new RandomAccessFile(mca, "rw")) {
++            raf.seek(2L * 4096L);
++            raf.writeInt(4096);
++            raf.writeByte(2);
++        }
++        RegionFile r3 = new RegionFile(mca);
++        try {
++            assertNull(r3.a(0, 0));
++        } finally {
++            r3.c();
++        }
++    }
++
++    @Test
++    public void vanillaAnvilByteFormatParity() throws Exception {
++        File mca = new File(temporary.getRoot(), "format.mca");
++        NBTTagCompound tag = makeChunkTag(4, 9, 777, 1024);
++        RegionFile rf = new RegionFile(mca);
++        try {
++            writeChunk(rf, 4, 9, tag);
++        } finally {
++            rf.c();
++        }
++
++        assertEquals(0L, mca.length() & 4095L);
++        try (RandomAccessFile raf = new RandomAccessFile(mca, "r")) {
++            int idx = (4 & 31) + (9 & 31) * 32;
++            raf.seek((long) idx * 4L);
++            int entry = raf.readInt();
++            int offset = entry >> 8;
++            int sectorCount = entry & 255;
++            assertEquals(2, offset);
++            assertEquals(1, sectorCount);
++
++            raf.seek(4096L + (long) idx * 4L);
++            int timestamp = raf.readInt();
++            assertTrue(timestamp > 0);
++
++            raf.seek((long) offset * 4096L);
++            int payloadLen = raf.readInt();
++            byte compression = raf.readByte();
++            assertEquals(2, compression);
++            assertTrue(payloadLen > 1 && payloadLen <= 4096 * sectorCount - 4);
++
++            byte[] compressed = new byte[payloadLen - 1];
++            raf.readFully(compressed);
++            try (DataInputStream dis = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(compressed)))) {
++                NBTTagCompound decoded = NBTCompressedStreamTools.readNBT(dis);
++                assertEquals(777, decoded.getCompound("Level").getInt("Marker"));
++            }
++        }
++    }
++
++    @Test
++    public void oversizedChunkWriteUsesAtomicOrderingAndRoundTrips() throws Exception {
++        File worldDir = temporary.newFolder("oversized-world");
++        NBTTagCompound root = new NBTTagCompound();
++        NBTTagCompound level = new NBTTagCompound();
++        level.setInt("xPos", 0);
++        level.setInt("zPos", 0);
++        NBTTagList entities = new NBTTagList();
++        // Create 150 entities with >10 KB incompressible payloads each so chunk exceeds 255 sectors (1 MB)
++        Random rng = new Random(99L);
++        for (int i = 0; i < 150; i++) {
++            NBTTagCompound entity = new NBTTagCompound();
++            entity.setString("id", "minecraft:armor_stand");
++            byte[] blob = new byte[10240];
++            rng.nextBytes(blob);
++            entity.setByteArray("Blob", blob);
++            entities.add(entity);
++        }
++        level.set("Entities", entities);
++        level.set("TileEntities", new NBTTagList());
++        root.set("Level", level);
++
++        try {
++            RegionFileCache.e(worldDir, 0, 0, root);
++            NBTTagCompound reloaded = RegionFileCache.d(worldDir, 0, 0);
++            assertNotNull(reloaded);
++            assertEquals(150, reloaded.getCompound("Level").getList("Entities", 10).size());
++
++            Path regionDir = worldDir.toPath().resolve("region");
++            long tmpCount = Files.list(regionDir).filter(p -> p.getFileName().toString().endsWith(".tmp")).count();
++            assertEquals("No .tmp files may remain after oversized save", 0L, tmpCount);
++        } finally {
++            RegionFileCache.a();
++        }
++    }
++
++    @Test
++    public void cowWriteThroughputBenchmark() throws Exception {
++        File dir = temporary.newFolder("bench");
++        byte[] sampleCompressed = buildCompressedChunkBytes(1234, 4096);
++
++        for (boolean fsync : new boolean[]{false, true}) {
++            DataIntegrity.fsyncRegionFiles = fsync;
++            File mca = new File(dir, "r.bench." + fsync + ".mca");
++            RegionFile rf = new RegionFile(mca);
++            try {
++                // Cold appends: 128 chunks
++                int coldCount = 128;
++                long t0 = System.nanoTime();
++                for (int i = 0; i < coldCount; i++) {
++                    rf.a(i & 31, i >> 5, sampleCompressed, sampleCompressed.length);
++                }
++                long coldNs = System.nanoTime() - t0;
++
++                // Hot overwrites: 256 overwrites across 32 chunks
++                int hotCount = fsync ? 64 : 256;
++                long t1 = System.nanoTime();
++                for (int i = 0; i < hotCount; i++) {
++                    int cx = i & 31;
++                    rf.a(cx, 0, sampleCompressed, sampleCompressed.length);
++                }
++                long hotNs = System.nanoTime() - t1;
++
++                System.out.printf("[RegionFile CoW Bench fsync=%s] fileSize=%d B%n", fsync, mca.length());
++                printBench("Cold append", coldCount, coldNs);
++                printBench("Hot overwrite", hotCount, hotNs);
++            } finally {
++                rf.c();
++            }
++        }
++    }
++
++    private static byte[] buildCompressedChunkBytes(int marker, int extraBytes) throws IOException {
++        NBTTagCompound tag = makeChunkTag(0, 0, marker, extraBytes);
++        java.io.ByteArrayOutputStream raw = new java.io.ByteArrayOutputStream();
++        try (DataOutputStream dos = new DataOutputStream(new DeflaterOutputStream(raw))) {
++            NBTCompressedStreamTools.writeNBT(tag, dos);
++        }
++        return raw.toByteArray();
++    }
++
++    private static void printBench(String label, int ops, long elapsedNs) {
++        double totalMs = elapsedNs / 1_000_000.0;
++        double avgMs = totalMs / ops;
++        double opsPerSec = ops / (elapsedNs / 1_000_000_000.0);
++        System.out.printf("  %-20s %3d ops | %8.2f ms | %6.3f ms/op | %8.1f ops/s%n",
++                label, ops, totalMs, avgMs, opsPerSec);
++    }
++}
