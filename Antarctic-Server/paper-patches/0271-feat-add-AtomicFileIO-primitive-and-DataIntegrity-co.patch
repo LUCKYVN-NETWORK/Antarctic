@@ -1,0 +1,658 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 11:27:35 +0700
+Subject: [PATCH 271/271] feat: add AtomicFileIO primitive and DataIntegrity
+ config
+
+
+diff --git a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
+index 7b4763b..1e5d2d5 100644
+--- a/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
++++ b/main/java/com/destroystokyo/paper/config/toml/AntarcticTomlConfig.java
+@@ -7,6 +7,7 @@ import com.destroystokyo.paper.config.toml.modules.concurrency.AsyncPlayerDataSa
+ import com.destroystokyo.paper.config.toml.modules.concurrency.VirtualThreads;
+ import com.destroystokyo.paper.config.toml.modules.fixes.BlockTickExceptions;
+ import com.destroystokyo.paper.config.toml.modules.fixes.Books;
++import com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity;
+ import com.destroystokyo.paper.config.toml.modules.fixes.Log4jExploit;
+ import com.destroystokyo.paper.config.toml.modules.fixes.MapDecorations;
+ import com.destroystokyo.paper.config.toml.modules.fixes.PistonDuplication;
+@@ -81,7 +82,7 @@ public final class AntarcticTomlConfig {
+             new VirtualThreads(), new AsyncPlayerDataSaving(),
+             new Pathfinder(), new Suffocation(), new Projectiles(), new ArmourStands(), new WorldBorder(), new ChunkLoading(), new ChunkMemory(), new MobSpawning(), new Dab(), new FarmAiCulling(), new EntityPhysicsGuard(), new DontSaveEntity(), new EntityGoal(), new ReducePackets(), new Growth(), new Hopper(), new Inventory(), new SunBurn(), new Rails(), new Redstone(), new RedstoneGuard(), new Physics(), new Lighting(),
+             new MergeChecks(), new ChunkOverloadDupe(), new Collisions(), new Player(), new SpawnerSettings(), new Knockback(), new DeathItemDropKnockback(), new World(), new Tripwire(),
+-            new MapDecorations(), new Books(), new Log4jExploit(), new VanillaBugFix(), new PistonDuplication(), new BlockTickExceptions());
++            new MapDecorations(), new Books(), new Log4jExploit(), new VanillaBugFix(), new PistonDuplication(), new BlockTickExceptions(), new DataIntegrity());
+     private static final YamlConfiguration yamlFacade = new YamlConfiguration();
+     private static File configFile = new File("antarctic.toml");
+     private static CommentedFileConfig configFileInstance;
+diff --git a/main/java/com/destroystokyo/paper/config/toml/modules/fixes/DataIntegrity.java b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/DataIntegrity.java
+new file mode 100644
+index 0000000..413d1e6
+--- /dev/null
++++ b/main/java/com/destroystokyo/paper/config/toml/modules/fixes/DataIntegrity.java
+@@ -0,0 +1,76 @@
++package com.destroystokyo.paper.config.toml.modules.fixes;
++
++import com.destroystokyo.paper.config.toml.EnumConfigCategory;
++import com.destroystokyo.paper.config.toml.IConfigModule;
++import com.destroystokyo.paper.config.toml.annotations.ConfigInfo;
++
++public class DataIntegrity implements IConfigModule {
++
++    @ConfigInfo(
++        baseName = "fsync-level-dat",
++        comments = "Flush level.dat writes to disk before atomic rename. Protects world seed, gamerules, and border on power loss. Default true."
++    )
++    public static boolean fsyncLevelDat = true;
++
++    @ConfigInfo(
++        baseName = "fsync-player-data",
++        comments = "Flush playerdata writes to disk before atomic rename. Disabled by default to preserve autosave throughput on shared disks. Default false."
++    )
++    public static boolean fsyncPlayerData = false;
++
++    @ConfigInfo(
++        baseName = "fsync-region-files",
++        comments = "Flush region file sector writes to disk. Disabled by default because copy-on-write sector ordering already protects against JVM crashes. Default false."
++    )
++    public static boolean fsyncRegionFiles = false;
++
++    @ConfigInfo(
++        baseName = "playerdata-backup-old",
++        comments = "Keep a <uuid>.dat_old backup of the previous valid player data file before replacing it. Default true."
++    )
++    public static boolean playerdataBackupOld = true;
++
++    @ConfigInfo(
++        baseName = "kick-on-corrupt-player-data",
++        comments = "Disconnect a player if both <uuid>.dat and <uuid>.dat_old are unreadable instead of resetting and overwriting their inventory. Default true."
++    )
++    public static boolean kickOnCorruptPlayerData = true;
++
++    @ConfigInfo(
++        baseName = "kick-on-corrupt-player-data-message",
++        comments = "Disconnect message shown when kick-on-corrupt-player-data is enabled."
++    )
++    public static String kickOnCorruptPlayerDataMessage = "Your player data could not be loaded safely. Please contact an administrator.";
++
++    @ConfigInfo(
++        baseName = "oom-reserve-mb",
++        comments = "Pre-allocated emergency heap reserve in MiB released on OutOfMemoryError so crash reports and shutdown saves have headroom (0 to disable). Default 4."
++    )
++    public static int oomReserveMb = 4;
++
++    @ConfigInfo(
++        baseName = "watchdog-flush-timeout-seconds",
++        comments = "Maximum seconds to wait for pending FileIOThread and async playerdata saves during a watchdog-triggered shutdown. Default 10."
++    )
++    public static int watchdogFlushTimeoutSeconds = 10;
++
++    @Override
++    public EnumConfigCategory getCategory() {
++        return EnumConfigCategory.FIXES;
++    }
++
++    @Override
++    public String getBaseName() {
++        return "data-integrity";
++    }
++
++    @Override
++    public void onLoaded(com.electronwill.nightconfig.core.file.CommentedFileConfig config) {
++        if (oomReserveMb < 0 || oomReserveMb > 256) {
++            throw new IllegalArgumentException("fixes.data-integrity.oom-reserve-mb must be between 0 and 256");
++        }
++        if (watchdogFlushTimeoutSeconds < 1 || watchdogFlushTimeoutSeconds > 120) {
++            throw new IllegalArgumentException("fixes.data-integrity.watchdog-flush-timeout-seconds must be between 1 and 120");
++        }
++    }
++}
+diff --git a/main/java/me/stella/antarctic/io/AtomicFileIO.java b/main/java/me/stella/antarctic/io/AtomicFileIO.java
+new file mode 100644
+index 0000000..277ded2
+--- /dev/null
++++ b/main/java/me/stella/antarctic/io/AtomicFileIO.java
+@@ -0,0 +1,199 @@
++package me.stella.antarctic.io;
++
++import javax.annotation.Nullable;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.OutputStream;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.StandardCopyOption;
++import java.time.LocalDateTime;
++import java.time.format.DateTimeFormatter;
++import java.util.Objects;
++
++/**
++ * Crash-safe atomic file writer and non-destructive quarantine utilities.
++ */
++public final class AtomicFileIO {
++
++    private static final DateTimeFormatter QUARANTINE_STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
++
++    @FunctionalInterface
++    public interface OutputWriter {
++        void write(OutputStream out) throws IOException;
++    }
++
++    private static final class NonClosingOutputStream extends OutputStream {
++        private final FileOutputStream out;
++
++        NonClosingOutputStream(FileOutputStream out) {
++            this.out = out;
++        }
++
++        @Override
++        public void write(int b) throws IOException {
++            this.out.write(b);
++        }
++
++        @Override
++        public void write(byte[] b) throws IOException {
++            this.out.write(b);
++        }
++
++        @Override
++        public void write(byte[] b, int off, int len) throws IOException {
++            this.out.write(b, off, len);
++        }
++
++        @Override
++        public void flush() throws IOException {
++            this.out.flush();
++        }
++
++        @Override
++        public void close() throws IOException {
++            // Leave the underlying FileOutputStream open so writeAtomic can flush and fsync its FD.
++            this.out.flush();
++        }
++    }
++
++    private AtomicFileIO() {
++    }
++
++    public static void writeAtomic(File target, @Nullable File backup, boolean fsync, OutputWriter writer) throws IOException {
++        Objects.requireNonNull(target, "target");
++        writeAtomic(target.toPath(), backup != null ? backup.toPath() : null, fsync, writer);
++    }
++
++    public static void writeAtomic(Path target, @Nullable Path backup, boolean fsync, OutputWriter writer) throws IOException {
++        Objects.requireNonNull(target, "target");
++        Objects.requireNonNull(writer, "writer");
++
++        Path parent = target.getParent();
++        if (parent != null) {
++            Files.createDirectories(parent);
++        }
++
++        Path tmp = target.resolveSibling(target.getFileName().toString() + ".tmp");
++        try {
++            try (FileOutputStream fos = new FileOutputStream(tmp.toFile())) {
++                writer.write(new NonClosingOutputStream(fos));
++                fos.flush();
++                if (fsync) {
++                    fos.getFD().sync();
++                }
++            }
++
++            if (backup != null && Files.isRegularFile(target) && Files.size(target) > 0L) {
++                backupExisting(target, backup);
++            }
++
++            moveAtomic(tmp, target);
++        } catch (Throwable t) {
++            try {
++                Files.deleteIfExists(tmp);
++            } catch (IOException cleanupEx) {
++                t.addSuppressed(cleanupEx);
++            }
++            if (t instanceof IOException) {
++                throw (IOException) t;
++            }
++            if (t instanceof RuntimeException) {
++                throw (RuntimeException) t;
++            }
++            if (t instanceof Error) {
++                throw (Error) t;
++            }
++            throw new IOException(t);
++        }
++    }
++
++    public static void writeAtomicBytes(Path target, @Nullable Path backup, boolean fsync, byte[] data) throws IOException {
++        Objects.requireNonNull(data, "data");
++        writeAtomic(target, backup, fsync, out -> out.write(data));
++    }
++
++    public static void writeAtomicString(Path target, @Nullable Path backup, boolean fsync, String content) throws IOException {
++        Objects.requireNonNull(content, "content");
++        writeAtomicBytes(target, backup, fsync, content.getBytes(StandardCharsets.UTF_8));
++    }
++
++    @Nullable
++    public static Path quarantine(Path corruptFile) throws IOException {
++        Objects.requireNonNull(corruptFile, "corruptFile");
++        if (!Files.exists(corruptFile)) {
++            return null;
++        }
++
++        Path parent = corruptFile.getParent();
++        if (parent != null) {
++            Files.createDirectories(parent);
++        }
++
++        String baseName = corruptFile.getFileName().toString() + "." + QUARANTINE_STAMP.format(LocalDateTime.now());
++        Path dest = corruptFile.resolveSibling(baseName + ".corrupt");
++        int suffix = 1;
++        while (Files.exists(dest)) {
++            dest = corruptFile.resolveSibling(baseName + "-" + suffix + ".corrupt");
++            suffix++;
++        }
++
++        try {
++            Files.move(corruptFile, dest, StandardCopyOption.ATOMIC_MOVE);
++            return dest;
++        } catch (IOException ignored) {
++            // Fall through to standard move or copy.
++        }
++
++        try {
++            Files.move(corruptFile, dest);
++            return dest;
++        } catch (IOException moveEx) {
++            Files.copy(corruptFile, dest, StandardCopyOption.REPLACE_EXISTING);
++            return dest;
++        }
++    }
++
++    @Nullable
++    public static Path copyBackupOnce(Path source, Path dest) throws IOException {
++        Objects.requireNonNull(source, "source");
++        Objects.requireNonNull(dest, "dest");
++        if (Files.exists(dest)) {
++            return dest;
++        }
++        if (!Files.exists(source)) {
++            return null;
++        }
++        Path parent = dest.getParent();
++        if (parent != null) {
++            Files.createDirectories(parent);
++        }
++        Files.copy(source, dest);
++        return dest;
++    }
++
++    private static void backupExisting(Path target, Path backup) throws IOException {
++        Path backupParent = backup.getParent();
++        if (backupParent != null) {
++            Files.createDirectories(backupParent);
++        }
++        try {
++            Files.deleteIfExists(backup);
++            Files.createLink(backup, target);
++            return;
++        } catch (UnsupportedOperationException | IOException | SecurityException ignored) {
++            // Fall back to copy when hard links are unavailable on the target filesystem.
++        }
++        Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING);
++    }
++
++    private static void moveAtomic(Path source, Path target) throws IOException {
++        try {
++            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
++        } catch (IOException ignored) {
++            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
++        }
++    }
++}
+diff --git a/test/java/me/stella/antarctic/io/AtomicFileIOTest.java b/test/java/me/stella/antarctic/io/AtomicFileIOTest.java
+new file mode 100644
+index 0000000..3182548
+--- /dev/null
++++ b/test/java/me/stella/antarctic/io/AtomicFileIOTest.java
+@@ -0,0 +1,337 @@
++package me.stella.antarctic.io;
++
++import com.destroystokyo.paper.config.toml.AntarcticTomlConfig;
++import com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.TemporaryFolder;
++
++import java.io.ByteArrayInputStream;
++import java.io.ByteArrayOutputStream;
++import java.io.DataInputStream;
++import java.io.DataOutputStream;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.Arrays;
++import java.util.Random;
++import java.util.zip.GZIPInputStream;
++import java.util.zip.GZIPOutputStream;
++
++import static org.junit.Assert.*;
++
++public class AtomicFileIOTest {
++
++    @Rule
++    public TemporaryFolder temporary = new TemporaryFolder();
++
++    private boolean prevFsyncLevelDat;
++    private boolean prevFsyncPlayerData;
++    private boolean prevFsyncRegionFiles;
++    private boolean prevPlayerdataBackupOld;
++    private boolean prevKickOnCorruptPlayerData;
++    private String prevKickOnCorruptPlayerDataMessage;
++    private int prevOomReserveMb;
++    private int prevWatchdogFlushTimeoutSeconds;
++
++    @Before
++    public void saveConfigGlobals() {
++        this.prevFsyncLevelDat = DataIntegrity.fsyncLevelDat;
++        this.prevFsyncPlayerData = DataIntegrity.fsyncPlayerData;
++        this.prevFsyncRegionFiles = DataIntegrity.fsyncRegionFiles;
++        this.prevPlayerdataBackupOld = DataIntegrity.playerdataBackupOld;
++        this.prevKickOnCorruptPlayerData = DataIntegrity.kickOnCorruptPlayerData;
++        this.prevKickOnCorruptPlayerDataMessage = DataIntegrity.kickOnCorruptPlayerDataMessage;
++        this.prevOomReserveMb = DataIntegrity.oomReserveMb;
++        this.prevWatchdogFlushTimeoutSeconds = DataIntegrity.watchdogFlushTimeoutSeconds;
++    }
++
++    @After
++    public void restoreConfigGlobals() {
++        DataIntegrity.fsyncLevelDat = this.prevFsyncLevelDat;
++        DataIntegrity.fsyncPlayerData = this.prevFsyncPlayerData;
++        DataIntegrity.fsyncRegionFiles = this.prevFsyncRegionFiles;
++        DataIntegrity.playerdataBackupOld = this.prevPlayerdataBackupOld;
++        DataIntegrity.kickOnCorruptPlayerData = this.prevKickOnCorruptPlayerData;
++        DataIntegrity.kickOnCorruptPlayerDataMessage = this.prevKickOnCorruptPlayerDataMessage;
++        DataIntegrity.oomReserveMb = this.prevOomReserveMb;
++        DataIntegrity.watchdogFlushTimeoutSeconds = this.prevWatchdogFlushTimeoutSeconds;
++    }
++
++    @Test
++    public void firstWriteCreatesParentsAndLeavesNoTempFile() throws Exception {
++        Path target = temporary.getRoot().toPath().resolve("a/b/c/player.dat");
++        AtomicFileIO.writeAtomicString(target, null, false, "payload-v1");
++
++        assertTrue(Files.isRegularFile(target));
++        assertEquals("payload-v1", Files.readString(target, StandardCharsets.UTF_8));
++        assertFalse(Files.exists(target.resolveSibling("player.dat.tmp")));
++    }
++
++    @Test
++    public void repeatedOverwritesPreservePreviousVersionInBackup() throws Exception {
++        Path dir = temporary.newFolder("backup-test").toPath();
++        Path target = dir.resolve("player.dat");
++        Path backup = dir.resolve("player.dat_old");
++
++        AtomicFileIO.writeAtomicString(target, backup, false, "version-1");
++        assertEquals("version-1", Files.readString(target, StandardCharsets.UTF_8));
++        assertFalse(Files.exists(backup));
++
++        for (int v = 2; v <= 5; v++) {
++            AtomicFileIO.writeAtomicString(target, backup, false, "version-" + v);
++            assertEquals("version-" + v, Files.readString(target, StandardCharsets.UTF_8));
++            assertEquals("version-" + (v - 1), Files.readString(backup, StandardCharsets.UTF_8));
++            assertFalse(Files.exists(target.resolveSibling("player.dat.tmp")));
++        }
++    }
++
++    @Test
++    public void writerClosingStreamWorksWithFsyncEnabled() throws Exception {
++        Path dir = temporary.newFolder("gzip-fsync").toPath();
++        for (boolean fsync : new boolean[]{false, true}) {
++            Path target = dir.resolve("data-" + fsync + ".dat");
++            AtomicFileIO.writeAtomic(target, null, fsync, out -> {
++                try (DataOutputStream dos = new DataOutputStream(new GZIPOutputStream(out))) {
++                    dos.writeUTF("antarctic-nbt-check");
++                    dos.writeInt(1343);
++                }
++            });
++
++            byte[] raw = Files.readAllBytes(target);
++            try (DataInputStream dis = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(raw)))) {
++                assertEquals("antarctic-nbt-check", dis.readUTF());
++                assertEquals(1343, dis.readInt());
++            }
++        }
++    }
++
++    @Test
++    public void midWriteIOExceptionPreservesOriginalAndCleansTemp() throws Exception {
++        Path dir = temporary.newFolder("io-fail").toPath();
++        Path target = dir.resolve("level.dat");
++        Path backup = dir.resolve("level.dat_old");
++
++        AtomicFileIO.writeAtomicString(target, backup, false, "good-v1");
++        AtomicFileIO.writeAtomicString(target, backup, false, "good-v2");
++
++        try {
++            AtomicFileIO.writeAtomic(target, backup, true, out -> {
++                out.write("partial-corrupt".getBytes(StandardCharsets.UTF_8));
++                throw new IOException("simulated disk failure");
++            });
++            fail("Expected IOException");
++        } catch (IOException expected) {
++            assertEquals("simulated disk failure", expected.getMessage());
++        }
++
++        assertEquals("good-v2", Files.readString(target, StandardCharsets.UTF_8));
++        assertEquals("good-v1", Files.readString(backup, StandardCharsets.UTF_8));
++        assertFalse(Files.exists(target.resolveSibling("level.dat.tmp")));
++    }
++
++    @Test
++    public void midWriteRuntimeExceptionPreservesOriginalAndCleansTemp() throws Exception {
++        Path dir = temporary.newFolder("rt-fail").toPath();
++        Path target = dir.resolve("player.dat");
++        Path backup = dir.resolve("player.dat_old");
++
++        AtomicFileIO.writeAtomicString(target, backup, false, "good-v1");
++        AtomicFileIO.writeAtomicString(target, backup, false, "good-v2");
++
++        try {
++            AtomicFileIO.writeAtomic(target, backup, false, out -> {
++                out.write("partial".getBytes(StandardCharsets.UTF_8));
++                throw new IllegalStateException("simulated serialization crash");
++            });
++            fail("Expected IllegalStateException");
++        } catch (IllegalStateException expected) {
++            assertEquals("simulated serialization crash", expected.getMessage());
++        }
++
++        assertEquals("good-v2", Files.readString(target, StandardCharsets.UTF_8));
++        assertEquals("good-v1", Files.readString(backup, StandardCharsets.UTF_8));
++        assertFalse(Files.exists(target.resolveSibling("player.dat.tmp")));
++    }
++
++    @Test
++    public void zeroByteTargetDoesNotPoisonValidBackup() throws Exception {
++        Path dir = temporary.newFolder("zero-target").toPath();
++        Path target = dir.resolve("player.dat");
++        Path backup = dir.resolve("player.dat_old");
++
++        AtomicFileIO.writeAtomicString(target, backup, false, "valid-v1");
++        AtomicFileIO.writeAtomicString(target, backup, false, "valid-v2");
++        Files.write(target, new byte[0]);
++        assertEquals(0L, Files.size(target));
++
++        AtomicFileIO.writeAtomicString(target, backup, false, "valid-v3");
++        assertEquals("valid-v3", Files.readString(target, StandardCharsets.UTF_8));
++        assertEquals("valid-v1", Files.readString(backup, StandardCharsets.UTF_8));
++    }
++
++    @Test
++    public void quarantineMovesCorruptFileWithoutCollisions() throws Exception {
++        Path dir = temporary.newFolder("quarantine").toPath();
++        Path target = dir.resolve("bad.dat");
++
++        assertNull(AtomicFileIO.quarantine(target));
++
++        Files.writeString(target, "corrupt-1", StandardCharsets.UTF_8);
++        Path q1 = AtomicFileIO.quarantine(target);
++        assertNotNull(q1);
++        assertFalse(Files.exists(target));
++        assertEquals("corrupt-1", Files.readString(q1, StandardCharsets.UTF_8));
++
++        Files.writeString(target, "corrupt-2", StandardCharsets.UTF_8);
++        Path q2 = AtomicFileIO.quarantine(target);
++        assertNotNull(q2);
++        assertNotEquals(q1, q2);
++        assertFalse(Files.exists(target));
++        assertEquals("corrupt-1", Files.readString(q1, StandardCharsets.UTF_8));
++        assertEquals("corrupt-2", Files.readString(q2, StandardCharsets.UTF_8));
++    }
++
++    @Test
++    public void dataIntegrityConfigDefaultsReloadAndValidation() throws Exception {
++        File toml = new File(temporary.getRoot(), "integrity.toml");
++        AntarcticTomlConfig.load(toml);
++
++        assertTrue(DataIntegrity.fsyncLevelDat);
++        assertFalse(DataIntegrity.fsyncPlayerData);
++        assertFalse(DataIntegrity.fsyncRegionFiles);
++        assertTrue(DataIntegrity.playerdataBackupOld);
++        assertTrue(DataIntegrity.kickOnCorruptPlayerData);
++        assertEquals("Your player data could not be loaded safely. Please contact an administrator.", DataIntegrity.kickOnCorruptPlayerDataMessage);
++        assertEquals(4, DataIntegrity.oomReserveMb);
++        assertEquals(10, DataIntegrity.watchdogFlushTimeoutSeconds);
++
++        Files.writeString(toml.toPath(),
++                "[fixes.data-integrity]\n" +
++                "fsync-level-dat = false\n" +
++                "fsync-player-data = true\n" +
++                "fsync-region-files = true\n" +
++                "playerdata-backup-old = false\n" +
++                "kick-on-corrupt-player-data = false\n" +
++                "kick-on-corrupt-player-data-message = \"Custom corrupt message\"\n" +
++                "oom-reserve-mb = 8\n" +
++                "watchdog-flush-timeout-seconds = 25\n",
++                StandardCharsets.UTF_8);
++        AntarcticTomlConfig.load();
++
++        assertFalse(DataIntegrity.fsyncLevelDat);
++        assertTrue(DataIntegrity.fsyncPlayerData);
++        assertTrue(DataIntegrity.fsyncRegionFiles);
++        assertFalse(DataIntegrity.playerdataBackupOld);
++        assertFalse(DataIntegrity.kickOnCorruptPlayerData);
++        assertEquals("Custom corrupt message", DataIntegrity.kickOnCorruptPlayerDataMessage);
++        assertEquals(8, DataIntegrity.oomReserveMb);
++        assertEquals(25, DataIntegrity.watchdogFlushTimeoutSeconds);
++
++        Files.writeString(toml.toPath(), "[fixes.data-integrity]\noom-reserve-mb = -1\n", StandardCharsets.UTF_8);
++        try {
++            AntarcticTomlConfig.load();
++            fail("Negative oom-reserve-mb must fail validation");
++        } catch (IOException expected) {
++            assertNotNull(expected.getCause());
++        }
++        assertEquals(8, DataIntegrity.oomReserveMb);
++
++        Files.writeString(toml.toPath(), "[fixes.data-integrity]\nwatchdog-flush-timeout-seconds = 0\n", StandardCharsets.UTF_8);
++        try {
++            AntarcticTomlConfig.load();
++            fail("Zero watchdog-flush-timeout-seconds must fail validation");
++        } catch (IOException expected) {
++            assertNotNull(expected.getCause());
++        }
++        assertEquals(25, DataIntegrity.watchdogFlushTimeoutSeconds);
++    }
++
++    @Test
++    public void sustainedWriteThroughputBenchmark() throws Exception {
++        Path dir = temporary.newFolder("bench").toPath();
++        byte[] payload = new byte[8192];
++        new Random(42L).nextBytes(payload);
++        ByteArrayOutputStream gzOut = new ByteArrayOutputStream(8192);
++        try (GZIPOutputStream gz = new GZIPOutputStream(gzOut)) {
++            gz.write(payload);
++        }
++        byte[] compressed = gzOut.toByteArray();
++
++        final int warmup = 20;
++        final int iterations = 200;
++
++        Path directFile = dir.resolve("direct.dat");
++        for (int i = 0; i < warmup; i++) {
++            try (FileOutputStream fos = new FileOutputStream(directFile.toFile())) {
++                fos.write(compressed);
++            }
++        }
++        long t0 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            try (FileOutputStream fos = new FileOutputStream(directFile.toFile())) {
++                fos.write(compressed);
++            }
++        }
++        long directNs = System.nanoTime() - t0;
++
++        Path atomicNoBackup = dir.resolve("atomic-nobak.dat");
++        for (int i = 0; i < warmup; i++) {
++            AtomicFileIO.writeAtomicBytes(atomicNoBackup, null, false, compressed);
++        }
++        long t1 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            AtomicFileIO.writeAtomicBytes(atomicNoBackup, null, false, compressed);
++        }
++        long atomicNoBackupNs = System.nanoTime() - t1;
++
++        Path atomicBackup = dir.resolve("atomic-bak.dat");
++        Path atomicBackupOld = dir.resolve("atomic-bak.dat_old");
++        for (int i = 0; i < warmup; i++) {
++            AtomicFileIO.writeAtomicBytes(atomicBackup, atomicBackupOld, false, compressed);
++        }
++        long t2 = System.nanoTime();
++        for (int i = 0; i < iterations; i++) {
++            AtomicFileIO.writeAtomicBytes(atomicBackup, atomicBackupOld, false, compressed);
++        }
++        long atomicBackupNs = System.nanoTime() - t2;
++
++        final int fsyncIterations = 40;
++        Path atomicFsync = dir.resolve("atomic-fsync.dat");
++        Path atomicFsyncOld = dir.resolve("atomic-fsync.dat_old");
++        for (int i = 0; i < 5; i++) {
++            AtomicFileIO.writeAtomicBytes(atomicFsync, atomicFsyncOld, true, compressed);
++        }
++        long t3 = System.nanoTime();
++        for (int i = 0; i < fsyncIterations; i++) {
++            AtomicFileIO.writeAtomicBytes(atomicFsync, atomicFsyncOld, true, compressed);
++        }
++        long atomicFsyncNs = System.nanoTime() - t3;
++
++        assertTrue(Arrays.equals(compressed, Files.readAllBytes(directFile)));
++        assertTrue(Arrays.equals(compressed, Files.readAllBytes(atomicNoBackup)));
++        assertTrue(Arrays.equals(compressed, Files.readAllBytes(atomicBackup)));
++        assertTrue(Arrays.equals(compressed, Files.readAllBytes(atomicBackupOld)));
++        assertTrue(Arrays.equals(compressed, Files.readAllBytes(atomicFsync)));
++        assertTrue(Arrays.equals(compressed, Files.readAllBytes(atomicFsyncOld)));
++
++        System.out.printf("[AtomicFileIO Bench] payload=%dB%n", compressed.length);
++        printBenchRow("Direct FileOutputStream", iterations, directNs);
++        printBenchRow("AtomicFileIO (no backup, no fsync)", iterations, atomicNoBackupNs);
++        printBenchRow("AtomicFileIO (backup, no fsync)", iterations, atomicBackupNs);
++        printBenchRow("AtomicFileIO (backup + fsync)", fsyncIterations, atomicFsyncNs);
++    }
++
++    private static void printBenchRow(String label, int ops, long elapsedNs) {
++        double totalMs = elapsedNs / 1_000_000.0;
++        double avgMs = totalMs / ops;
++        double opsPerSec = ops / (elapsedNs / 1_000_000_000.0);
++        System.out.printf("  %-36s %3d ops | %8.2f ms | %6.3f ms/op | %8.1f ops/s%n",
++                label, ops, totalMs, avgMs, opsPerSec);
++    }
++}
