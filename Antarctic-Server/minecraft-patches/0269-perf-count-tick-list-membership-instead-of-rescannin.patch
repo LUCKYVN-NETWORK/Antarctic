@@ -1,0 +1,592 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:51:30 +0700
+Subject: [PATCH 269/270] perf: count tick list membership instead of
+ rescanning on removal
+
+TickableTileEntityList kept a membership flag per tile entity and, on
+every removal, rescanned the whole list to see whether another copy was
+left. Removing k ticking tiles from a list of n (island delete, chunk
+clear, Spigot's in-tick removal) cost O(k*n) on top of ArrayList's own
+shift: 5k removals from 20k tiles took 5.2x a plain ArrayList by index
+and 2.4x by object.
+
+Keep an occurrence count on the tile entity instead. Adds increment,
+removals decrement, bulk operations recount once. ArrayList's own
+iterators already route through the overridden methods, so the iterator
+wrappers (which would now count twice) are dropped. Membership is
+refs > 0, exact with duplicates; list order is untouched.
+
+Now 1.12x ArrayList by index and 0.98x by object. A 20k-step randomized
+model check compares the count with the real occurrence count after
+every list mutation path.
+
+diff --git a/main/java/net/minecraft/server/TileEntity.java b/main/java/net/minecraft/server/TileEntity.java
+index 04159b5..761db56 100644
+--- a/main/java/net/minecraft/server/TileEntity.java
++++ b/main/java/net/minecraft/server/TileEntity.java
+@@ -17,7 +17,8 @@ public abstract class TileEntity implements KeyedObject {
+     protected World world;
+     protected BlockPosition position;
+     protected boolean d;
+-    boolean antarcticInTickList; // Antarctic - O(1) World.a(TileEntity) membership check
++    int antarcticTickListRefs; // Antarctic - occurrences in World.tileEntityListTick: O(1) membership without rescanning on removal
++    boolean antarcticInTickList() { return this.antarcticTickListRefs > 0; } // Antarctic
+     boolean antarcticPendingUnload; // Antarctic - O(N) World.tickEntities unload compaction
+     private int g;
+     protected Block e;
+diff --git a/main/java/net/minecraft/server/World.java b/main/java/net/minecraft/server/World.java
+index 4290ded..f296929 100644
+--- a/main/java/net/minecraft/server/World.java
++++ b/main/java/net/minecraft/server/World.java
+@@ -78,7 +78,7 @@ public abstract class World implements IBlockAccess {
+         @Override
+         public boolean add(TileEntity te) {
+             if (te != null) {
+-                te.antarcticInTickList = true;
++                ++te.antarcticTickListRefs;
+             }
+             return super.add(te);
+         }
+@@ -87,7 +87,7 @@ public abstract class World implements IBlockAccess {
+         public void add(int index, TileEntity te) {
+             super.add(index, te);
+             if (te != null) {
+-                te.antarcticInTickList = true;
++                ++te.antarcticTickListRefs;
+             }
+         }
+ 
+@@ -108,7 +108,7 @@ public abstract class World implements IBlockAccess {
+             if (modified) {
+                 for (TileEntity te : c) {
+                     if (te != null) {
+-                        te.antarcticInTickList = true;
++                        ++te.antarcticTickListRefs;
+                     }
+                 }
+             }
+@@ -119,10 +119,10 @@ public abstract class World implements IBlockAccess {
+         public TileEntity set(int index, TileEntity element) {
+             TileEntity prev = super.set(index, element);
+             if (prev != null) {
+-                prev.antarcticInTickList = this.contains(prev);
++                --prev.antarcticTickListRefs;
+             }
+             if (element != null) {
+-                element.antarcticInTickList = true;
++                ++element.antarcticTickListRefs;
+             }
+             return prev;
+         }
+@@ -131,7 +131,7 @@ public abstract class World implements IBlockAccess {
+         public TileEntity remove(int index) {
+             TileEntity prev = super.remove(index);
+             if (prev != null) {
+-                prev.antarcticInTickList = this.contains(prev);
++                --prev.antarcticTickListRefs;
+             }
+             return prev;
+         }
+@@ -141,7 +141,7 @@ public abstract class World implements IBlockAccess {
+             boolean removed = super.remove(o);
+             if (removed && o instanceof TileEntity) {
+                 TileEntity te = (TileEntity) o;
+-                te.antarcticInTickList = this.contains(te);
++                --te.antarcticTickListRefs;
+             }
+             return removed;
+         }
+@@ -151,7 +151,7 @@ public abstract class World implements IBlockAccess {
+             for (int i = 0, s = this.size(); i < s; ++i) {
+                 TileEntity te = this.get(i);
+                 if (te != null) {
+-                    te.antarcticInTickList = false;
++                    --te.antarcticTickListRefs;
+                 }
+             }
+             super.clear();
+@@ -201,11 +201,10 @@ public abstract class World implements IBlockAccess {
+             for (int i = fromIndex; i < toIndex; ++i) {
+                 TileEntity te = this.get(i);
+                 if (te != null) {
+-                    te.antarcticInTickList = false;
++                    --te.antarcticTickListRefs;
+                 }
+             }
+             super.removeRange(fromIndex, toIndex);
+-            this.recomputeMembership();
+         }
+ 
+         @Override
+@@ -221,115 +220,14 @@ public abstract class World implements IBlockAccess {
+             }
+         }
+ 
+-        @Override
+-        public java.util.ListIterator<TileEntity> listIterator() {
+-            return this.listIterator(0);
+-        }
+-
+-        @Override
+-        public java.util.ListIterator<TileEntity> listIterator(int index) {
+-            final java.util.ListIterator<TileEntity> it = super.listIterator(index);
+-            return new java.util.ListIterator<TileEntity>() {
+-                private TileEntity lastReturned;
+-
+-                @Override
+-                public boolean hasNext() {
+-                    return it.hasNext();
+-                }
+-
+-                @Override
+-                public TileEntity next() {
+-                    this.lastReturned = it.next();
+-                    return this.lastReturned;
+-                }
+-
+-                @Override
+-                public boolean hasPrevious() {
+-                    return it.hasPrevious();
+-                }
+-
+-                @Override
+-                public TileEntity previous() {
+-                    this.lastReturned = it.previous();
+-                    return this.lastReturned;
+-                }
+-
+-                @Override
+-                public int nextIndex() {
+-                    return it.nextIndex();
+-                }
+-
+-                @Override
+-                public int previousIndex() {
+-                    return it.previousIndex();
+-                }
+-
+-                @Override
+-                public void remove() {
+-                    it.remove();
+-                    if (this.lastReturned != null) {
+-                        this.lastReturned.antarcticInTickList = TickableTileEntityList.this.contains(this.lastReturned);
+-                        this.lastReturned = null;
+-                    }
+-                }
+-
+-                @Override
+-                public void set(TileEntity e) {
+-                    TileEntity prev = this.lastReturned;
+-                    it.set(e);
+-                    if (prev != null) {
+-                        prev.antarcticInTickList = TickableTileEntityList.this.contains(prev);
+-                    }
+-                    if (e != null) {
+-                        e.antarcticInTickList = true;
+-                    }
+-                    this.lastReturned = e;
+-                }
+-
+-                @Override
+-                public void add(TileEntity e) {
+-                    it.add(e);
+-                    if (e != null) {
+-                        e.antarcticInTickList = true;
+-                    }
+-                    this.lastReturned = null;
+-                }
+-            };
+-        }
+-
+-        @Override
+-        public Iterator<TileEntity> iterator() {
+-            final Iterator<TileEntity> it = super.iterator();
+-            return new Iterator<TileEntity>() {
+-                private TileEntity lastReturned;
+-
+-                @Override
+-                public boolean hasNext() {
+-                    return it.hasNext();
+-                }
+-
+-                @Override
+-                public TileEntity next() {
+-                    this.lastReturned = it.next();
+-                    return this.lastReturned;
+-                }
+-
+-                @Override
+-                public void remove() {
+-                    it.remove();
+-                    if (this.lastReturned != null) {
+-                        this.lastReturned.antarcticInTickList = TickableTileEntityList.this.contains(this.lastReturned);
+-                        this.lastReturned = null;
+-                    }
+-                }
+-            };
+-        }
++        // ArrayList's iterators and list iterators remove, set and add through the overridden methods above,
++        // so they keep the counts without wrappers (TickableTileEntityListRefcountTest checks every path).
+ 
+         private void clearMembershipFlags() {
+             for (int i = 0, s = this.size(); i < s; ++i) {
+                 TileEntity te = this.get(i);
+                 if (te != null) {
+-                    te.antarcticInTickList = false;
++                    te.antarcticTickListRefs = 0;
+                 }
+             }
+         }
+@@ -338,7 +236,7 @@ public abstract class World implements IBlockAccess {
+             for (int i = 0, s = this.size(); i < s; ++i) {
+                 TileEntity te = this.get(i);
+                 if (te != null) {
+-                    te.antarcticInTickList = true;
++                    ++te.antarcticTickListRefs;
+                 }
+             }
+         }
+@@ -349,7 +247,7 @@ public abstract class World implements IBlockAccess {
+             for (int read = 0; read < size; ++read) {
+                 TileEntity te = this.get(read);
+                 if (te != null && te.antarcticPendingUnload) {
+-                    te.antarcticInTickList = false;
++                    --te.antarcticTickListRefs;
+                 } else {
+                     if (write != read) {
+                         this.setRaw(write, te);
+@@ -3007,7 +2905,7 @@ public abstract class World implements IBlockAccess {
+     public boolean a(TileEntity tileentity) {
+         boolean flag = true; // Paper - remove unused list
+ 
+-        if (flag && tileentity instanceof ITickable && !tileentity.antarcticInTickList) { // Antarctic - O(1) membership check
++        if (flag && tileentity instanceof ITickable && !tileentity.antarcticInTickList()) { // Antarctic - O(1) membership check
+             this.tileEntityListTick.add(tileentity);
+         }
+ 
+diff --git a/test/java/net/minecraft/server/TickableTileEntityListRefcountTest.java b/test/java/net/minecraft/server/TickableTileEntityListRefcountTest.java
+new file mode 100644
+index 0000000..ab06468
+--- /dev/null
++++ b/test/java/net/minecraft/server/TickableTileEntityListRefcountTest.java
+@@ -0,0 +1,200 @@
++package net.minecraft.server;
++
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Iterator;
++import java.util.List;
++import java.util.ListIterator;
++import java.util.Random;
++
++import static org.junit.Assert.*;
++
++/**
++ * World.tileEntityListTick tracks each tile entity's membership as an occurrence count, so removals no longer rescan
++ * the list. The count must equal the real number of occurrences after every kind of mutation.
++ */
++public class TickableTileEntityListRefcountTest {
++
++    @BeforeClass
++    public static void init() {
++        DispenserRegistry.c();
++    }
++
++    private static void assertCountsMatch(String step, List<TileEntity> list, List<TileEntity> pool) {
++        for (TileEntity te : pool) {
++            int occurrences = Collections.frequency(list, te);
++            assertEquals(step + ": refs", occurrences, te.antarcticTickListRefs);
++            assertEquals(step + ": membership", occurrences > 0, te.antarcticInTickList());
++        }
++    }
++
++    /** Simulation: 20k random mutations through every list API, checked against a recount after each one. */
++    @Test
++    public void randomMutationsKeepRefsEqualToOccurrences() {
++        Random r = new Random(20261206L);
++        List<TileEntity> pool = new ArrayList<>();
++        for (int i = 0; i < 24; ++i) {
++            pool.add(new TileEntityHopper());
++        }
++        World.TickableTileEntityList list = new World.TickableTileEntityList();
++        for (int op = 0; op < 20_000; ++op) {
++            TileEntity te = pool.get(r.nextInt(pool.size()));
++            int size = list.size();
++            String step = "op " + op;
++            switch (r.nextInt(17)) {
++                case 0: case 1: case 2:
++                    list.add(te); // duplicates allowed, as with a plain ArrayList
++                    break;
++                case 3:
++                    list.add(size == 0 ? 0 : r.nextInt(size + 1), te);
++                    break;
++                case 4:
++                    if (size > 0) list.remove(r.nextInt(size));
++                    break;
++                case 5:
++                    list.remove(te);
++                    break;
++                case 6:
++                    if (size > 0) list.set(r.nextInt(size), te);
++                    break;
++                case 7: {
++                    Iterator<TileEntity> it = list.iterator();
++                    while (it.hasNext()) {
++                        if (it.next() == te) {
++                            it.remove();
++                        }
++                    }
++                    break;
++                }
++                case 8: {
++                    ListIterator<TileEntity> it = list.listIterator();
++                    while (it.hasNext()) {
++                        TileEntity cur = it.next();
++                        int roll = r.nextInt(6);
++                        if (roll == 0) {
++                            it.set(pool.get(r.nextInt(pool.size())));
++                        } else if (roll == 1) {
++                            it.add(pool.get(r.nextInt(pool.size())));
++                        } else if (roll == 2 && cur == te) {
++                            it.remove();
++                        }
++                    }
++                    break;
++                }
++                case 9:
++                    if (size > 1) {
++                        int from = r.nextInt(size);
++                        list.subList(from, from + r.nextInt(size - from) + 1).clear();
++                    }
++                    break;
++                case 10:
++                    list.removeIf(x -> x == te);
++                    break;
++                case 11:
++                    list.removeAll(List.of(te, pool.get(r.nextInt(pool.size()))));
++                    break;
++                case 12:
++                    if (r.nextInt(4) == 0) list.retainAll(pool.subList(0, 1 + r.nextInt(pool.size())));
++                    break;
++                case 13:
++                    if (r.nextInt(8) == 0) list.clear();
++                    break;
++                case 14: {
++                    for (TileEntity p : pool) {
++                        p.antarcticPendingUnload = r.nextInt(5) == 0;
++                    }
++                    list.compactPendingUnloads();
++                    for (TileEntity p : pool) {
++                        p.antarcticPendingUnload = false;
++                    }
++                    break;
++                }
++                case 15:
++                    list.addAll(List.of(te, pool.get(r.nextInt(pool.size()))));
++                    break;
++                case 16:
++                    if (size > 0) {
++                        list.addAll(r.nextInt(size + 1), List.of(te, te));
++                    } else {
++                        list.replaceAll(x -> x);
++                    }
++                    break;
++                default:
++                    throw new AssertionError();
++            }
++            assertCountsMatch(step, list, pool);
++        }
++        list.clear();
++        assertCountsMatch("final clear", list, pool);
++    }
++
++    @Test
++    public void duplicateOccurrenceKeepsMembershipUntilTheLastIsRemoved() {
++        TileEntity te = new TileEntityHopper();
++        World.TickableTileEntityList list = new World.TickableTileEntityList();
++        list.add(te);
++        list.add(new TileEntityHopper());
++        list.add(te);
++        list.remove(te);
++        assertTrue("one occurrence is still in the list", te.antarcticInTickList());
++        list.remove(1);
++        assertFalse(te.antarcticInTickList());
++        assertEquals(0, te.antarcticTickListRefs);
++    }
++
++    private static long removeByIndex(List<TileEntity> list, List<TileEntity> src, int removals) {
++        list.addAll(src);
++        long t = System.nanoTime();
++        for (int i = 0; i < removals; ++i) {
++            list.remove(list.size() / 3);
++        }
++        return System.nanoTime() - t;
++    }
++
++    private static long removeByObject(List<TileEntity> list, List<TileEntity> src, int removals) {
++        list.addAll(src);
++        long t = System.nanoTime();
++        for (int i = 0; i < removals; ++i) {
++            list.remove(src.get(src.size() / 2 + i));
++        }
++        return System.nanoTime() - t;
++    }
++
++    /**
++     * 5k removals from 20k ticking tiles in one tick (island delete, chunk clear). Each removal used to rescan the
++     * list for remaining occurrences: 5.2x a plain ArrayList by index and 2.4x by object on the dev machine. With the
++     * count it should cost about what ArrayList itself does.
++     */
++    @Test
++    public void bulkRemovalCostsAboutWhatArrayListDoes() {
++        List<TileEntity> src = new ArrayList<>();
++        for (int i = 0; i < 20_000; ++i) {
++            src.add(new TileEntityHopper());
++        }
++        long list = 0L;
++        long plain = 0L;
++        long listObj = 0L;
++        long plainObj = 0L;
++        for (int round = 0; round < 15; ++round) {
++            long a = removeByIndex(new World.TickableTileEntityList(), src, 5_000);
++            long b = removeByIndex(new ArrayList<>(), src, 5_000);
++            long c = removeByObject(new World.TickableTileEntityList(), src, 5_000);
++            long d = removeByObject(new ArrayList<>(), src, 5_000);
++            if (round >= 5) {
++                list += a;
++                plain += b;
++                listObj += c;
++                plainObj += d;
++            }
++        }
++        double byIndex = (double) list / plain;
++        double byObject = (double) listObj / plainObj;
++        System.out.printf("[perf] tick list 5k/20k removals: byIndex=%dus (ArrayList %dus, %.2fx) byObject=%dus (ArrayList %dus, %.2fx)%n",
++                list / 10_000, plain / 10_000, byIndex, listObj / 10_000, plainObj / 10_000, byObject);
++        assertTrue("removal by index no longer rescans the list: " + byIndex, byIndex < 2.5);
++        assertTrue("removal by object no longer rescans the list: " + byObject, byObject < 1.8);
++    }
++}
+diff --git a/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java b/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java
+index ea6d57f..7eca04d 100644
+--- a/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java
++++ b/test/java/net/minecraft/server/TileTickListAndChunkRelightParityTest.java
+@@ -46,43 +46,43 @@ public class TileTickListAndChunkRelightParityTest {
+         list.add(a);
+         list.add(b);
+         Assert.assertTrue(list.removeAll(Collections.singletonList(a)));
+-        Assert.assertFalse(a.antarcticInTickList);
+-        Assert.assertTrue(b.antarcticInTickList);
++        Assert.assertFalse(a.antarcticInTickList());
++        Assert.assertTrue(b.antarcticInTickList());
+         Assert.assertTrue(list.add(a));
+ 
+         // retainAll
+         Assert.assertTrue(list.retainAll(Collections.singletonList(a)));
+-        Assert.assertFalse(b.antarcticInTickList);
+-        Assert.assertTrue(a.antarcticInTickList);
++        Assert.assertFalse(b.antarcticInTickList());
++        Assert.assertTrue(a.antarcticInTickList());
+ 
+         // removeIf
+         list.add(b);
+         Assert.assertTrue(list.removeIf(te -> te == b));
+-        Assert.assertFalse(b.antarcticInTickList);
++        Assert.assertFalse(b.antarcticInTickList());
+         Assert.assertTrue(list.add(b));
+ 
+         // subList().clear() -> removeRange
+         list.add(c);
+         list.subList(1, 3).clear();
+-        Assert.assertFalse(b.antarcticInTickList);
+-        Assert.assertFalse(c.antarcticInTickList);
+-        Assert.assertTrue(a.antarcticInTickList);
++        Assert.assertFalse(b.antarcticInTickList());
++        Assert.assertFalse(c.antarcticInTickList());
++        Assert.assertTrue(a.antarcticInTickList());
+ 
+         // replaceAll
+         list.replaceAll(te -> d);
+-        Assert.assertFalse(a.antarcticInTickList);
+-        Assert.assertTrue(d.antarcticInTickList);
++        Assert.assertFalse(a.antarcticInTickList());
++        Assert.assertTrue(d.antarcticInTickList());
+         Assert.assertTrue(list.add(a));
+ 
+         // listIterator().remove() and set()
+         ListIterator<TileEntity> it = list.listIterator();
+         Assert.assertSame(d, it.next());
+         it.set(b);
+-        Assert.assertFalse(d.antarcticInTickList);
+-        Assert.assertTrue(b.antarcticInTickList);
++        Assert.assertFalse(d.antarcticInTickList());
++        Assert.assertTrue(b.antarcticInTickList());
+         Assert.assertSame(a, it.next());
+         it.remove();
+-        Assert.assertFalse(a.antarcticInTickList);
++        Assert.assertFalse(a.antarcticInTickList());
+         Assert.assertTrue(list.add(a));
+     }
+ 
+diff --git a/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java b/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
+index 18367fe..5897056 100644
+--- a/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
++++ b/test/java/net/minecraft/server/WorldTickAndLightingPerfTest.java
+@@ -202,14 +202,14 @@ public class WorldTickAndLightingPerfTest {
+         }
+         Assert.assertEquals(40, world.tileEntityListTick.size());
+         for (TileEntity te : tes) {
+-            Assert.assertTrue(te.antarcticInTickList);
++            Assert.assertTrue(te.antarcticInTickList());
+         }
+ 
+         // Non-tickable TE added to unload queue must not break or retain antarcticPendingUnload
+         TileEntityChest chest = new TileEntityChest();
+         chest.a(world);
+         world.a(chest);
+-        Assert.assertFalse(chest.antarcticInTickList);
++        Assert.assertFalse(chest.antarcticInTickList());
+         world.b(chest);
+ 
+         // Unload even indices
+@@ -240,22 +240,22 @@ public class WorldTickAndLightingPerfTest {
+         Assert.assertFalse(chest.antarcticPendingUnload);
+         for (int i = 0; i < 40; i++) {
+             Assert.assertFalse(tes.get(i).antarcticPendingUnload);
+-            Assert.assertEquals((i & 1) != 0, tes.get(i).antarcticInTickList);
++            Assert.assertEquals((i & 1) != 0, tes.get(i).antarcticInTickList());
+         }
+ 
+         // Direct plugin mutation via List.remove(0) and iterator().remove()
+         TileEntity first = world.tileEntityListTick.remove(0);
+-        Assert.assertFalse(first.antarcticInTickList);
++        Assert.assertFalse(first.antarcticInTickList());
+         world.a(first);
+-        Assert.assertTrue(first.antarcticInTickList);
++        Assert.assertTrue(first.antarcticInTickList());
+ 
+         Iterator<TileEntity> it = world.tileEntityListTick.iterator();
+         TileEntity second = it.next();
+         it.remove();
+-        Assert.assertFalse(second.antarcticInTickList);
++        Assert.assertFalse(second.antarcticInTickList());
+         world.tileEntityListTick.clear();
+         for (TileEntity te : tes) {
+-            Assert.assertFalse(te.antarcticInTickList);
++            Assert.assertFalse(te.antarcticInTickList());
+         }
+     }
+ 
+@@ -423,7 +423,7 @@ public class WorldTickAndLightingPerfTest {
+                 toUnload.get(k).antarcticPendingUnload = true;
+             }
+             optList.compactPendingUnloads();
+-            if (allTes.get(teCount - 1).antarcticInTickList) {
++            if (allTes.get(teCount - 1).antarcticInTickList()) {
+                 sink++;
+             }
+             sink += optList.size();
