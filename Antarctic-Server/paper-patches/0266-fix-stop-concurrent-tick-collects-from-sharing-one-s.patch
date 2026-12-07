@@ -1,0 +1,175 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Sun, 6 Dec 2026 22:39:27 +0700
+Subject: [PATCH 266/270] fix: stop concurrent tick collects from sharing one
+ scratch list
+
+ChunkIndexedTreeSet.collect gathered matches into a shared scratch list.
+CraftWorld#save() has no main-thread check, so a backup plugin saving
+async collects a chunk's pending ticks while the main thread collects
+for an unload save; the shared list mixes or loses both results (the
+new simulation throws inside the sort), which can write the wrong
+TileTicks to disk.
+
+Claim the scratch with an uncontended compare-and-set; a collect that
+finds it taken uses a fresh list. Results and order are unchanged, and
+the uncontended path still allocates nothing extra.
+
+diff --git a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
+index c5a746a..4dd89d7 100644
+--- a/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
++++ b/main/java/me/stella/antarctic/collection/ChunkIndexedTreeSet.java
+@@ -10,6 +10,7 @@ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
+ import java.util.NoSuchElementException;
++import java.util.concurrent.atomic.AtomicBoolean;
+ 
+ /**
+  * An ordered, hash-deduplicated set that additionally indexes its elements by the 16x16 chunk column that
+@@ -48,6 +49,8 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
+     private int heapSize = 0;
+     private final Long2ObjectOpenHashMap<ObjectArrayList<E>> buckets = new Long2ObjectOpenHashMap<ObjectArrayList<E>>();
+     private final ObjectArrayList<E> scratch = new ObjectArrayList<E>();
++    // Claimed by one collect() at a time: an async World#save() may collect while the main thread does.
++    private final AtomicBoolean scratchInUse = new AtomicBoolean();
+ 
+     public ChunkIndexedTreeSet(Locator<E> locator) {
+         this.locator = locator;
+@@ -232,8 +235,19 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
+         if (maxX <= minX || maxZ <= minZ || this.buckets.isEmpty()) {
+             return null;
+         }
+-        ObjectArrayList<E> found = this.scratch;
+-        found.clear();
++        boolean ownsScratch = this.scratchInUse.compareAndSet(false, true);
++        ObjectArrayList<E> found = ownsScratch ? this.scratch : new ObjectArrayList<E>();
++        try {
++            return this.collectInto(found, minX, minZ, maxX, maxZ, remove);
++        } finally {
++            if (ownsScratch) {
++                found.clear();
++                this.scratchInUse.set(false);
++            }
++        }
++    }
++
++    private List<E> collectInto(ObjectArrayList<E> found, int minX, int minZ, int maxX, int maxZ, boolean remove) {
+         int chunkMinX = minX >> 4;
+         int chunkMaxX = (maxX - 1) >> 4;
+         int chunkMinZ = minZ >> 4;
+@@ -245,7 +259,7 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
+                 for (int cz = chunkMinZ; cz <= chunkMaxZ; ++cz) {
+                     ObjectArrayList<E> bucket = this.buckets.get(chunkKey(cx, cz));
+                     if (bucket != null) {
+-                        this.gather(bucket, minX, minZ, maxX, maxZ);
++                        gather(found, bucket, minX, minZ, maxX, maxZ);
+                     }
+                 }
+             }
+@@ -258,7 +272,7 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
+                 int cx = (int) key;
+                 int cz = (int) (key >>> 32);
+                 if (cx >= chunkMinX && cx <= chunkMaxX && cz >= chunkMinZ && cz <= chunkMaxZ) {
+-                    this.gather(entry.getValue(), minX, minZ, maxX, maxZ);
++                    gather(found, entry.getValue(), minX, minZ, maxX, maxZ);
+                 }
+             }
+         }
+@@ -278,18 +292,17 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
+                 this.remove(element);
+             }
+         }
+-        found.clear();
+         return result;
+     }
+ 
+-    private void gather(ObjectArrayList<E> bucket, int minX, int minZ, int maxX, int maxZ) {
++    private void gather(ObjectArrayList<E> found, ObjectArrayList<E> bucket, int minX, int minZ, int maxX, int maxZ) {
+         for (int i = 0, len = bucket.size(); i < len; ++i) {
+             E element = bucket.get(i);
+             int x = this.locator.blockX(element);
+             if (x >= minX && x < maxX) {
+                 int z = this.locator.blockZ(element);
+                 if (z >= minZ && z < maxZ) {
+-                    this.scratch.add(element);
++                    found.add(element);
+                 }
+             }
+         }
+diff --git a/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java b/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
+index a6e44c1..6753b6d 100644
+--- a/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
++++ b/test/java/me/stella/antarctic/collection/ChunkIndexedTreeSetTest.java
+@@ -289,4 +289,71 @@ public class ChunkIndexedTreeSetTest {
+         }
+         assertTrue(set.isConsistent());
+     }
++
++    /**
++     * Simulation of an async World#save() collecting a chunk's pending ticks while the main thread collects another
++     * chunk's (unload save): both read-only, run concurrently. Each must get exactly its own region, in order.
++     */
++    @Test(timeout = 120_000L)
++    public void concurrentReadOnlyCollectsDoNotShareResults() throws Exception {
++        ChunkIndexedTreeSet<Entry> set = newSet();
++        java.util.List<Entry> regionA = new java.util.ArrayList<>();
++        java.util.List<Entry> regionB = new java.util.ArrayList<>();
++        java.util.Random r = new java.util.Random(77L);
++        for (int i = 0; i < 4000; ++i) {
++            Entry a = new Entry(r.nextInt(16), 64, r.nextInt(16), "a" + i, r.nextInt(1000));
++            Entry b = new Entry(160 + r.nextInt(16), 64, 160 + r.nextInt(16), "b" + i, r.nextInt(1000));
++            if (set.add(a)) {
++                regionA.add(a);
++            }
++            if (set.add(b)) {
++                regionB.add(b);
++            }
++        }
++        regionA.sort(null);
++        regionB.sort(null);
++        java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
++        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
++        Thread other = new Thread(() -> {
++            try {
++                start.await();
++                for (int i = 0; i < 300 && failure.get() == null; ++i) {
++                    assertEquals(regionB, set.collect(160, 160, 176, 176, false));
++                }
++            } catch (Throwable th) {
++                failure.compareAndSet(null, th);
++            }
++        }, "async-save");
++        other.start();
++        start.countDown();
++        try {
++            for (int i = 0; i < 300 && failure.get() == null; ++i) {
++                assertEquals(regionA, set.collect(0, 0, 16, 16, false));
++            }
++        } finally {
++            other.join(60_000L);
++        }
++        if (failure.get() != null) {
++            throw new AssertionError("async collect saw wrong results", failure.get());
++        }
++        assertEquals(regionA.size() + regionB.size(), set.size());
++        assertTrue(set.isConsistent());
++    }
++
++    @Test
++    public void collectStillReusesItsScratchWhenUncontended() throws Exception {
++        ChunkIndexedTreeSet<Entry> set = newSet();
++        for (int i = 0; i < 50; ++i) {
++            set.add(new Entry(i & 15, 64, i >> 4, "e" + i, i));
++        }
++        java.lang.reflect.Field f = ChunkIndexedTreeSet.class.getDeclaredField("scratch");
++        f.setAccessible(true);
++        it.unimi.dsi.fastutil.objects.ObjectArrayList<?> scratch = (it.unimi.dsi.fastutil.objects.ObjectArrayList<?>) f.get(set);
++        assertEquals(50, set.collect(0, 0, 16, 16, false).size());
++        assertTrue("scratch grew, so it was used", scratch.elements().length >= 50);
++        assertTrue("and left empty", scratch.isEmpty());
++        assertEquals(50, set.collect(0, 0, 16, 16, true).size());
++        assertTrue(set.isEmpty());
++        assertNull(set.collect(0, 0, 16, 16, false));
++    }
+ }

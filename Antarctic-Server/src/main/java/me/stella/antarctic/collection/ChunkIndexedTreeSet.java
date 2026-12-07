@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * An ordered, hash-deduplicated set that additionally indexes its elements by the 16x16 chunk column that
@@ -48,6 +49,8 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
     private int heapSize = 0;
     private final Long2ObjectOpenHashMap<ObjectArrayList<E>> buckets = new Long2ObjectOpenHashMap<ObjectArrayList<E>>();
     private final ObjectArrayList<E> scratch = new ObjectArrayList<E>();
+    // Claimed by one collect() at a time: an async World#save() may collect while the main thread does.
+    private final AtomicBoolean scratchInUse = new AtomicBoolean();
 
     public ChunkIndexedTreeSet(Locator<E> locator) {
         this.locator = locator;
@@ -232,8 +235,19 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
         if (maxX <= minX || maxZ <= minZ || this.buckets.isEmpty()) {
             return null;
         }
-        ObjectArrayList<E> found = this.scratch;
-        found.clear();
+        boolean ownsScratch = this.scratchInUse.compareAndSet(false, true);
+        ObjectArrayList<E> found = ownsScratch ? this.scratch : new ObjectArrayList<E>();
+        try {
+            return this.collectInto(found, minX, minZ, maxX, maxZ, remove);
+        } finally {
+            if (ownsScratch) {
+                found.clear();
+                this.scratchInUse.set(false);
+            }
+        }
+    }
+
+    private List<E> collectInto(ObjectArrayList<E> found, int minX, int minZ, int maxX, int maxZ, boolean remove) {
         int chunkMinX = minX >> 4;
         int chunkMaxX = (maxX - 1) >> 4;
         int chunkMinZ = minZ >> 4;
@@ -245,7 +259,7 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
                 for (int cz = chunkMinZ; cz <= chunkMaxZ; ++cz) {
                     ObjectArrayList<E> bucket = this.buckets.get(chunkKey(cx, cz));
                     if (bucket != null) {
-                        this.gather(bucket, minX, minZ, maxX, maxZ);
+                        gather(found, bucket, minX, minZ, maxX, maxZ);
                     }
                 }
             }
@@ -258,7 +272,7 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
                 int cx = (int) key;
                 int cz = (int) (key >>> 32);
                 if (cx >= chunkMinX && cx <= chunkMaxX && cz >= chunkMinZ && cz <= chunkMaxZ) {
-                    this.gather(entry.getValue(), minX, minZ, maxX, maxZ);
+                    gather(found, entry.getValue(), minX, minZ, maxX, maxZ);
                 }
             }
         }
@@ -278,18 +292,17 @@ public final class ChunkIndexedTreeSet<E extends Comparable<? super E>> {
                 this.remove(element);
             }
         }
-        found.clear();
         return result;
     }
 
-    private void gather(ObjectArrayList<E> bucket, int minX, int minZ, int maxX, int maxZ) {
+    private void gather(ObjectArrayList<E> found, ObjectArrayList<E> bucket, int minX, int minZ, int maxX, int maxZ) {
         for (int i = 0, len = bucket.size(); i < len; ++i) {
             E element = bucket.get(i);
             int x = this.locator.blockX(element);
             if (x >= minX && x < maxX) {
                 int z = this.locator.blockZ(element);
                 if (z >= minZ && z < maxZ) {
-                    this.scratch.add(element);
+                    found.add(element);
                 }
             }
         }
