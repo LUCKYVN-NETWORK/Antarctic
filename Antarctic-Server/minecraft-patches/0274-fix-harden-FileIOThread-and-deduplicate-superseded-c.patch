@@ -1,0 +1,449 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 11:47:35 +0700
+Subject: [PATCH 274/274] fix: harden FileIOThread and deduplicate superseded
+ chunk saves
+
+
+diff --git a/main/java/net/minecraft/server/ChunkRegionLoader.java b/main/java/net/minecraft/server/ChunkRegionLoader.java
+index 49600b7..68fbb6e 100644
+--- a/main/java/net/minecraft/server/ChunkRegionLoader.java
++++ b/main/java/net/minecraft/server/ChunkRegionLoader.java
+@@ -42,9 +42,11 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
+     // Paper start
+     private long queuedSaves = 0;
+     private final java.util.concurrent.atomic.AtomicLong processedSaves = new java.util.concurrent.atomic.AtomicLong(0L);
++    private final java.util.concurrent.atomic.AtomicLong skippedSupersededSaves = new java.util.concurrent.atomic.AtomicLong(0L);
+     public int getQueueSize() { return queue.size(); }
+     public long getQueuedSaves() { return queuedSaves; }
+     public long getProcessedSaves() { return processedSaves.longValue(); }
++    long getSkippedSupersededSaves() { return skippedSupersededSaves.longValue(); }
+     // Paper end
+ 
+     // CraftBukkit start - Add async variant, provide compatibility
+@@ -186,9 +188,9 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
+         // if (!this.c.contains(chunkcoordintpair))
+         synchronized (lock) {  // Paper - Chunk queue improvements
+             this.b.put(chunkcoordintpair, nbttagcompound);
++            queuedSaves++; // Paper
++            queue.add(new QueuedChunk(chunkcoordintpair, nbttagcompound)); // Paper - Chunk queue improvements
+         }
+-        queuedSaves++; // Paper
+-        queue.add(new QueuedChunk(chunkcoordintpair, nbttagcompound)); // Paper - Chunk queue improvements
+ 
+         FileIOThread.a().a(this);
+     }
+@@ -212,35 +214,52 @@ public class ChunkRegionLoader implements IChunkLoader, IAsyncChunkSaver {
+             return false;
+         } else {
+             ChunkCoordIntPair chunkcoordintpair = chunk.coords; // Paper - Chunk queue improvements
++            synchronized (lock) {
++                if (this.b.get(chunkcoordintpair) != chunk.compoundSupplier) {
++                    // Antarctic - skip stale snapshot when a newer save for the same chunk is already queued
++                    this.skippedSupersededSaves.incrementAndGet();
++                    return true;
++                }
++            }
+             processedSaves.incrementAndGet(); // Paper
+ 
+-            boolean flag;
+-
+             try {
+-                // this.c.add(chunkcoordintpair);
+-                NBTTagCompound nbttagcompound = SupplierUtils.getIfExists(chunk.compoundSupplier); // Spigot // Paper
+-                // CraftBukkit
++                NBTTagCompound nbttagcompound;
++                try {
++                    nbttagcompound = SupplierUtils.getIfExists(chunk.compoundSupplier); // Spigot // Paper
++                } catch (Throwable serializeError) {
++                    ChunkRegionLoader.a.error("Failed to serialize chunk ({}, {}) in {}", chunkcoordintpair.x, chunkcoordintpair.z, this.d, serializeError);
++                    if (org.bukkit.Bukkit.getServer() != null) {
++                        com.destroystokyo.paper.exception.ServerInternalException.reportInternalException(serializeError);
++                    }
++                    return true;
++                }
+ 
+                 if (nbttagcompound != null) {
+-                    int attempts = 0; Exception laste = null; while (attempts++ < 5) { // Paper
++                    int attempts = 0; Throwable laste = null; while (attempts++ < 5) { // Paper
+                     try {
+                         this.b(chunkcoordintpair, nbttagcompound);
+                         laste = null; break; // Paper
+                     } catch (Exception exception) {
+                         //ChunkRegionLoader.a.error("Failed to save chunk", exception); // Paper
+                         laste = exception; // Paper
++                    } catch (Throwable fatalWrite) {
++                        laste = fatalWrite;
++                        break;
+                     }
+                     try {Thread.sleep(10);} catch (InterruptedException e) {e.printStackTrace();} } // Paper
+-                    if (laste != null) { com.destroystokyo.paper.exception.ServerInternalException.reportInternalException(laste); MinecraftServer.LOGGER.error("Failed to save chunk", laste); } // Paper
++                    if (laste != null) {
++                        if (org.bukkit.Bukkit.getServer() != null) {
++                            com.destroystokyo.paper.exception.ServerInternalException.reportInternalException(laste);
++                        }
++                        MinecraftServer.LOGGER.error("Failed to save chunk ({}, {}) in {}", chunkcoordintpair.x, chunkcoordintpair.z, this.d, laste);
++                    } // Paper
+                 }
+-                synchronized (lock) { if (this.b.get(chunkcoordintpair) == chunk.compoundSupplier) { this.b.remove(chunkcoordintpair); } }// Paper - This will not equal if a newer version is still pending
+-
+-                flag = true;
+             } finally {
+-                //this.b.remove(chunkcoordintpair, value); // CraftBukkit // Spigot // Paper
++                synchronized (lock) { if (this.b.get(chunkcoordintpair) == chunk.compoundSupplier) { this.b.remove(chunkcoordintpair); } }// Paper - This will not equal if a newer version is still pending
+             }
+ 
+-            return flag;
++            return true;
+         }
+     }
+ 
+diff --git a/main/java/net/minecraft/server/FileIOThread.java b/main/java/net/minecraft/server/FileIOThread.java
+index 1650400..7730411 100644
+--- a/main/java/net/minecraft/server/FileIOThread.java
++++ b/main/java/net/minecraft/server/FileIOThread.java
+@@ -6,10 +6,12 @@ import java.util.List;
+ 
+ public class FileIOThread implements Runnable {
+ 
++    private static final org.apache.logging.log4j.Logger LOGGER = org.apache.logging.log4j.LogManager.getLogger();
+     private static final FileIOThread a = new FileIOThread();
+     private final Object queueLock = new Object();
+     private final List<IAsyncChunkSaver> b = Lists.newArrayList(); private List<IAsyncChunkSaver> getThreadedIOQueue() { return b; } // Paper - OBFHELPER
+     private final java.util.Set<IAsyncChunkSaver> requeued = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<IAsyncChunkSaver, Boolean>());
++    private final Thread workerThread;
+     private volatile long c; // Antarctic - preserve base NMS queued counter
+     private volatile long d; // Antarctic - preserve base NMS completed counter
+     private volatile boolean e;
+@@ -18,6 +20,7 @@ public class FileIOThread implements Runnable {
+         Thread thread = new Thread(this, "File IO Thread");
+ 
+         thread.setPriority(1);
++        this.workerThread = thread;
+         thread.start();
+     }
+ 
+@@ -25,9 +28,17 @@ public class FileIOThread implements Runnable {
+         return FileIOThread.a;
+     }
+ 
++    public boolean isWorkerAlive() {
++        return this.workerThread.isAlive();
++    }
++
+     public void run() {
+         while (true) {
+-            this.c();
++            try {
++                this.c();
++            } catch (Throwable t) {
++                LOGGER.error("Unexpected error in FileIOThread loop", t);
++            }
+         }
+     }
+ 
+@@ -44,7 +55,16 @@ public class FileIOThread implements Runnable {
+                 this.requeued.remove(iasyncchunksaver);
+             }
+ 
+-            boolean flag = iasyncchunksaver.a();
++            boolean flag;
++            try {
++                flag = iasyncchunksaver.a();
++            } catch (Throwable t) {
++                LOGGER.error("Uncaught exception in FileIOThread saver {}; removing faulty saver to keep FileIOThread alive", iasyncchunksaver, t);
++                if (org.bukkit.Bukkit.getServer() != null) {
++                    com.destroystokyo.paper.exception.ServerInternalException.reportInternalException(t);
++                }
++                flag = false;
++            }
+ 
+             if (!flag) {
+                 synchronized (this.queueLock) {
+@@ -102,14 +122,36 @@ public class FileIOThread implements Runnable {
+     }
+ 
+     public void b() throws InterruptedException {
+-        this.e = true;
++        this.waitForFinish(Long.MAX_VALUE);
++    }
+ 
+-        synchronized (this.queueLock) {
+-            while (!this.getThreadedIOQueue().isEmpty()) { // Paper - check actual list size
+-                this.queueLock.wait(10L);
++    public boolean waitForFinish(long timeoutMs) throws InterruptedException {
++        this.e = true;
++        final long deadlineNs = timeoutMs == Long.MAX_VALUE
++                ? Long.MAX_VALUE
++                : System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
++        try {
++            synchronized (this.queueLock) {
++                while (!this.getThreadedIOQueue().isEmpty()) { // Paper - check actual list size
++                    if (!this.workerThread.isAlive()) {
++                        LOGGER.error("FileIOThread worker is not alive while {} saver(s) remain queued", this.getThreadedIOQueue().size());
++                        return false;
++                    }
++                    if (deadlineNs == Long.MAX_VALUE) {
++                        this.queueLock.wait(10L);
++                    } else {
++                        long remainingNs = deadlineNs - System.nanoTime();
++                        if (remainingNs <= 0L) {
++                            return false;
++                        }
++                        long waitMs = Math.max(1L, Math.min(10L, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(remainingNs)));
++                        this.queueLock.wait(waitMs);
++                    }
++                }
++                return true;
+             }
++        } finally {
++            this.e = false;
+         }
+-
+-        this.e = false;
+     }
+ }
+diff --git a/test/java/net/minecraft/server/FileIOAndChunkQueueResilienceTest.java b/test/java/net/minecraft/server/FileIOAndChunkQueueResilienceTest.java
+new file mode 100644
+index 0000000..6f2ba0f
+--- /dev/null
++++ b/test/java/net/minecraft/server/FileIOAndChunkQueueResilienceTest.java
+@@ -0,0 +1,238 @@
++package net.minecraft.server;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.TemporaryFolder;
++
++import java.io.File;
++import java.util.Random;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicInteger;
++
++import static org.junit.Assert.*;
++
++public class FileIOAndChunkQueueResilienceTest {
++
++    @Rule
++    public TemporaryFolder temporary = new TemporaryFolder();
++
++    @BeforeClass
++    public static void initRegistries() {
++        DispenserRegistry.c();
++    }
++
++    @Before
++    public void setUp() {
++        RegionFileCache.a();
++    }
++
++    @After
++    public void tearDown() {
++        RegionFileCache.a();
++    }
++
++    private static NBTTagCompound makeChunkTag(int x, int z, int marker, byte[] payload) {
++        NBTTagCompound root = new NBTTagCompound();
++        NBTTagCompound level = new NBTTagCompound();
++        level.setInt("xPos", x);
++        level.setInt("zPos", z);
++        level.setInt("Marker", marker);
++        if (payload != null) {
++            level.setByteArray("Payload", payload);
++        }
++        root.set("Level", level);
++        return root;
++    }
++
++    @Test
++    public void throwingSaverDoesNotKillFileIOThreadAndSubsequentSaversDrain() throws Exception {
++        FileIOThread io = FileIOThread.a();
++        AtomicBoolean healthyRan = new AtomicBoolean(false);
++
++        IAsyncChunkSaver faultySaver = () -> {
++            throw new IllegalStateException("simulated FileIOThread saver crash");
++        };
++        IAsyncChunkSaver healthySaver = () -> {
++            healthyRan.set(true);
++            return false;
++        };
++
++        io.a(faultySaver);
++        io.a(healthySaver);
++
++        assertTrue("waitForFinish must complete within timeout", io.waitForFinish(5000L));
++        assertTrue("FileIOThread worker must remain alive after saver exception", io.isWorkerAlive());
++        assertTrue("Healthy saver queued after faulty saver must still run", healthyRan.get());
++    }
++
++    @Test
++    public void waitForFinishRespectsTimeoutWhenSaverStalls() throws Exception {
++        FileIOThread io = FileIOThread.a();
++        CountDownLatch entered = new CountDownLatch(1);
++        CountDownLatch release = new CountDownLatch(1);
++
++        IAsyncChunkSaver stallingSaver = () -> {
++            entered.countDown();
++            try {
++                release.await(5, TimeUnit.SECONDS);
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            }
++            return false;
++        };
++
++        io.a(stallingSaver);
++        assertTrue(entered.await(5, TimeUnit.SECONDS));
++
++        long startNs = System.nanoTime();
++        boolean finished = io.waitForFinish(150L);
++        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
++
++        assertFalse("waitForFinish(150) must return false while saver is stalled", finished);
++        assertTrue("waitForFinish(150) should return promptly, took " + elapsedMs + " ms", elapsedMs < 1500L);
++
++        release.countDown();
++        assertTrue("waitForFinish must succeed once stalled saver releases", io.waitForFinish(5000L));
++    }
++
++    @Test
++    public void chunkRegionLoaderSurvivesThrowingSupplierAndSavesFollowingChunks() throws Exception {
++        File worldDir = temporary.newFolder("crl-resilience");
++        ChunkRegionLoader loader = new ChunkRegionLoader(worldDir, DataConverterRegistry.a());
++
++        CountDownLatch pauseStarted = new CountDownLatch(1);
++        CountDownLatch pauseRelease = new CountDownLatch(1);
++        FileIOThread io = FileIOThread.a();
++        io.a(() -> {
++            pauseStarted.countDown();
++            try {
++                pauseRelease.await(5, TimeUnit.SECONDS);
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            }
++            return false;
++        });
++        assertTrue(pauseStarted.await(5, TimeUnit.SECONDS));
++
++        loader.a(new ChunkCoordIntPair(0, 0), () -> {
++            throw new RuntimeException("simulated saveBody crash");
++        });
++        loader.a(new ChunkCoordIntPair(1, 0), () -> makeChunkTag(1, 0, 909, null));
++
++        // Drain synchronously via c() while FileIOThread is paused, then release pause
++        loader.c();
++        pauseRelease.countDown();
++        assertTrue(io.waitForFinish(5000L));
++
++        assertEquals(0, loader.getQueueSize());
++        assertFalse("Faulty chunk (0,0) must not remain stuck in pending map", loader.chunkExists(0, 0));
++        NBTTagCompound saved = RegionFileCache.d(worldDir, 1, 0);
++        assertNotNull("Chunk (1,0) after throwing chunk must be saved", saved);
++        assertEquals(909, saved.getCompound("Level").getInt("Marker"));
++    }
++
++    @Test
++    public void supersededChunkSavesAreSkippedAndLatestSnapshotWins() throws Exception {
++        File worldDir = temporary.newFolder("crl-dedup");
++        ChunkRegionLoader loader = new ChunkRegionLoader(worldDir, DataConverterRegistry.a());
++
++        CountDownLatch pauseStarted = new CountDownLatch(1);
++        CountDownLatch pauseRelease = new CountDownLatch(1);
++        FileIOThread io = FileIOThread.a();
++        io.a(() -> {
++            pauseStarted.countDown();
++            try {
++                pauseRelease.await(5, TimeUnit.SECONDS);
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            }
++            return false;
++        });
++        assertTrue(pauseStarted.await(5, TimeUnit.SECONDS));
++
++        ChunkCoordIntPair coords = new ChunkCoordIntPair(2, 3);
++        for (int v = 1; v <= 50; v++) {
++            final int version = v;
++            loader.a(coords, () -> makeChunkTag(2, 3, version, null));
++        }
++
++        loader.c();
++        pauseRelease.countDown();
++        assertTrue(io.waitForFinish(5000L));
++
++        assertEquals(49L, loader.getSkippedSupersededSaves());
++        assertEquals(1L, loader.getProcessedSaves());
++        NBTTagCompound loaded = RegionFileCache.d(worldDir, 2, 3);
++        assertNotNull(loaded);
++        assertEquals(50, loaded.getCompound("Level").getInt("Marker"));
++    }
++
++    @Test
++    public void hotChunkBurstDedupBenchmark() throws Exception {
++        byte[] payload = new byte[2048];
++        new Random(123L).nextBytes(payload);
++        final int hotChunks = 8;
++        final int versionsPerChunk = 25;
++
++        // Baseline: 200 un-deduplicated RegionFileCache.e writes
++        File baselineDir = temporary.newFolder("bench-baseline");
++        long t0 = System.nanoTime();
++        for (int v = 1; v <= versionsPerChunk; v++) {
++            for (int c = 0; c < hotChunks; c++) {
++                RegionFileCache.e(baselineDir, c, 0, makeChunkTag(c, 0, v, payload));
++            }
++        }
++        long baselineNs = System.nanoTime() - t0;
++
++        // Deduplicated ChunkRegionLoader burst: 200 queued saves -> 8 actual writes
++        File dedupDir = temporary.newFolder("bench-dedup");
++        ChunkRegionLoader loader = new ChunkRegionLoader(dedupDir, DataConverterRegistry.a());
++        CountDownLatch pauseStarted = new CountDownLatch(1);
++        CountDownLatch pauseRelease = new CountDownLatch(1);
++        FileIOThread io = FileIOThread.a();
++        io.a(() -> {
++            pauseStarted.countDown();
++            try {
++                pauseRelease.await(5, TimeUnit.SECONDS);
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            }
++            return false;
++        });
++        assertTrue(pauseStarted.await(5, TimeUnit.SECONDS));
++
++        long t1 = System.nanoTime();
++        for (int v = 1; v <= versionsPerChunk; v++) {
++            final int version = v;
++            for (int c = 0; c < hotChunks; c++) {
++                final int cx = c;
++                loader.a(new ChunkCoordIntPair(cx, 0), () -> makeChunkTag(cx, 0, version, payload));
++            }
++        }
++        loader.c();
++        long dedupNs = System.nanoTime() - t1;
++
++        pauseRelease.countDown();
++        assertTrue(io.waitForFinish(5000L));
++
++        assertEquals((long) (hotChunks * (versionsPerChunk - 1)), loader.getSkippedSupersededSaves());
++        assertEquals((long) hotChunks, loader.getProcessedSaves());
++        for (int c = 0; c < hotChunks; c++) {
++            NBTTagCompound tag = RegionFileCache.d(dedupDir, c, 0);
++            assertNotNull(tag);
++            assertEquals(versionsPerChunk, tag.getCompound("Level").getInt("Marker"));
++        }
++
++        double baseMs = baselineNs / 1_000_000.0;
++        double dedupMs = dedupNs / 1_000_000.0;
++        System.out.printf("[Hot Chunk Burst Dedup Bench (8 chunks x 25 versions = 200 saves)]%n");
++        System.out.printf("  Un-deduplicated RegionFileCache.e : %7.2f ms (%d disk writes)%n", baseMs, hotChunks * versionsPerChunk);
++        System.out.printf("  ChunkRegionLoader dedup           : %7.2f ms (%d disk writes, %d skipped, %.1fx faster)%n",
++                dedupMs, loader.getProcessedSaves(), loader.getSkippedSupersededSaves(), baseMs / Math.max(0.01, dedupMs));
++    }
++}
