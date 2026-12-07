@@ -1,0 +1,197 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 12:01:59 +0700
+Subject: [PATCH 276/276] fix: honor maxPlayerAutoSavePerTick instead of
+ stopping after one player
+
+
+diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
+index 56f804e..001aa8b 100644
+--- a/main/java/net/minecraft/server/PlayerList.java
++++ b/main/java/net/minecraft/server/PlayerList.java
+@@ -1345,6 +1345,7 @@ public abstract class PlayerList {
+         long now = MinecraftServer.currentTick;
+         MinecraftTimings.savePlayers.startTiming(); // Paper
+         int numSaved = 0; // Paper
++        final int maxSaves = com.destroystokyo.paper.PaperConfig.maxPlayerAutoSavePerTick;
+         try {
+             for (int i = 0; i < this.players.size(); ++i) {
+                 EntityPlayer entityplayer = this.players.get(i);
+@@ -1354,7 +1355,7 @@ public abstract class PlayerList {
+                     } catch (Throwable throwable) {
+                         PlayerList.f.error("Failed to save player data for {}", entityplayer != null ? entityplayer.getName() : "null", throwable);
+                     }
+-                    if (interval != null && ++numSaved <= com.destroystokyo.paper.PaperConfig.maxPlayerAutoSavePerTick) { break; } // Paper
++                    if (interval != null && maxSaves > 0 && ++numSaved >= maxSaves) { break; } // Paper // Antarctic - fix <= typo that capped incremental autosave to 1 player/tick
+                 }
+             }
+         } finally {
+diff --git a/test/java/net/minecraft/server/PlayerAutoSaveCapTest.java b/test/java/net/minecraft/server/PlayerAutoSaveCapTest.java
+new file mode 100644
+index 0000000..f1a475c
+--- /dev/null
++++ b/test/java/net/minecraft/server/PlayerAutoSaveCapTest.java
+@@ -0,0 +1,163 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.PaperConfig;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import sun.misc.Unsafe;
++
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.CopyOnWriteArrayList;
++
++import static org.junit.Assert.*;
++
++public class PlayerAutoSaveCapTest {
++
++    private static Unsafe unsafe;
++    private static Field serverField;
++    private static Field primaryThreadField;
++
++    private int prevMaxPlayerAutoSavePerTick;
++    private int prevCurrentTick;
++    private Object prevStaticServer;
++
++    @BeforeClass
++    public static void initReflection() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        unsafe = (Unsafe) f.get(null);
++        serverField = MinecraftServer.class.getDeclaredField("SERVER");
++        serverField.setAccessible(true);
++        primaryThreadField = MinecraftServer.class.getDeclaredField("primaryThread");
++        primaryThreadField.setAccessible(true);
++    }
++
++    @Before
++    public void saveGlobals() throws Exception {
++        this.prevMaxPlayerAutoSavePerTick = PaperConfig.maxPlayerAutoSavePerTick;
++        this.prevCurrentTick = MinecraftServer.currentTick;
++        this.prevStaticServer = serverField.get(null);
++    }
++
++    @After
++    public void restoreGlobals() throws Exception {
++        PaperConfig.maxPlayerAutoSavePerTick = this.prevMaxPlayerAutoSavePerTick;
++        MinecraftServer.currentTick = this.prevCurrentTick;
++        serverField.set(null, this.prevStaticServer);
++    }
++
++    private static final class CountingPlayerList extends PlayerList {
++        final List<String> savedBatch = new ArrayList<>();
++
++        private CountingPlayerList() {
++            super(null);
++        }
++
++        @Override
++        protected void savePlayerFile(EntityPlayer entityplayer) {
++            entityplayer.lastSave = MinecraftServer.currentTick;
++            this.savedBatch.add(entityplayer.getName());
++        }
++    }
++
++    private static final class StubEntityPlayer extends EntityPlayer {
++        private String stubName;
++
++        private StubEntityPlayer() {
++            super(null, null, null, null);
++        }
++
++        @Override
++        public String getName() {
++            return this.stubName;
++        }
++    }
++
++    private CountingPlayerList newPlayerListWithPlayers(int count, int initialLastSave) throws Exception {
++        DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
++        primaryThreadField.set(server, Thread.currentThread());
++        serverField.set(null, server);
++
++        CountingPlayerList playerList = (CountingPlayerList) unsafe.allocateInstance(CountingPlayerList.class);
++        Field playersField = PlayerList.class.getDeclaredField("players");
++        playersField.setAccessible(true);
++        List<EntityPlayer> players = new CopyOnWriteArrayList<>();
++        playersField.set(playerList, players);
++
++        Field savedBatchField = CountingPlayerList.class.getDeclaredField("savedBatch");
++        savedBatchField.setAccessible(true);
++        savedBatchField.set(playerList, new ArrayList<String>());
++
++        for (int i = 0; i < count; i++) {
++            StubEntityPlayer ep = (StubEntityPlayer) unsafe.allocateInstance(StubEntityPlayer.class);
++            ep.stubName = "p" + i;
++            ep.lastSave = initialLastSave;
++            players.add(ep);
++        }
++        return playerList;
++    }
++
++    @Test
++    public void incrementalAutosaveHonorsConfiguredCapPerTick() throws Exception {
++        PaperConfig.maxPlayerAutoSavePerTick = 10;
++        CountingPlayerList pl = newPlayerListWithPlayers(50, 0);
++
++        for (int tick = 0; tick < 5; tick++) {
++            MinecraftServer.currentTick = 1000 + tick;
++            pl.savedBatch.clear();
++            pl.savePlayers(600);
++            assertEquals("Each tick must save exactly 10 due players", 10, pl.savedBatch.size());
++        }
++
++        MinecraftServer.currentTick = 1005;
++        pl.savedBatch.clear();
++        pl.savePlayers(600);
++        assertEquals("All 50 players should now be up-to-date", 0, pl.savedBatch.size());
++    }
++
++    @Test
++    public void nonPositiveCapSavesAllDuePlayersInOneTick() throws Exception {
++        PaperConfig.maxPlayerAutoSavePerTick = 0;
++        CountingPlayerList pl = newPlayerListWithPlayers(25, 0);
++
++        MinecraftServer.currentTick = 1000;
++        pl.savePlayers(600);
++        assertEquals(25, pl.savedBatch.size());
++    }
++
++    @Test
++    public void fullSaveIgnoresCapAndSavesEveryPlayer() throws Exception {
++        PaperConfig.maxPlayerAutoSavePerTick = 5;
++        CountingPlayerList pl = newPlayerListWithPlayers(25, 999);
++
++        MinecraftServer.currentTick = 1000;
++        pl.savePlayers(null);
++        assertEquals(25, pl.savedBatch.size());
++    }
++
++    @Test
++    public void twoHundredPlayerAutosaveCycleSimulation() throws Exception {
++        PaperConfig.maxPlayerAutoSavePerTick = 10;
++        CountingPlayerList pl = newPlayerListWithPlayers(200, 0);
++
++        int ticksToDrain = 0;
++        int totalSaves = 0;
++        while (totalSaves < 200) {
++            MinecraftServer.currentTick = 1000 + ticksToDrain;
++            pl.savedBatch.clear();
++            pl.savePlayers(600);
++            totalSaves += pl.savedBatch.size();
++            ticksToDrain++;
++            assertTrue("Cycle took too many ticks: " + ticksToDrain, ticksToDrain <= 200);
++        }
++
++        assertEquals(20, ticksToDrain);
++        assertEquals(200, totalSaves);
++        System.out.printf("[200-Player Autosave Cycle Sim] cap=%d -> full cycle in %d ticks (%.2f s) vs 200 ticks (10.00 s) before fix%n",
++                PaperConfig.maxPlayerAutoSavePerTick, ticksToDrain, ticksToDrain / 20.0);
++    }
++}
