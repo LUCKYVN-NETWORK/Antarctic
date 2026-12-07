@@ -1,0 +1,665 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: StellarSeal <emnoigi1452@gmail.com>
+Date: Mon, 7 Dec 2026 11:57:26 +0700
+Subject: [PATCH 275/275] fix: isolate shutdown save phases, fix worlds loop,
+ and add OOM reserve
+
+
+diff --git a/main/java/net/minecraft/server/MinecraftServer.java b/main/java/net/minecraft/server/MinecraftServer.java
+index d238c7f..54b35d3 100644
+--- a/main/java/net/minecraft/server/MinecraftServer.java
++++ b/main/java/net/minecraft/server/MinecraftServer.java
+@@ -444,26 +444,86 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+         this.server.enablePlugins(org.bukkit.plugin.PluginLoadOrder.POSTWORLD); // CraftBukkit
+     }
+ 
+-    protected void saveChunks(boolean flag) {
+-        WorldServer[] aworldserver = this.worldServer;
+-        int i = aworldserver.length;
++    private static volatile byte[] antarcticOomReserve;
+ 
++    static void initOomReserve() {
++        int mb = com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.oomReserveMb;
++        if (mb <= 0) {
++            antarcticOomReserve = null;
++            return;
++        }
++        try {
++            antarcticOomReserve = new byte[mb * 1024 * 1024];
++        } catch (OutOfMemoryError ignored) {
++            antarcticOomReserve = null;
++        }
++    }
++
++    public static boolean releaseOomReserve() {
++        byte[] prev = antarcticOomReserve;
++        antarcticOomReserve = null;
++        return prev != null;
++    }
++
++    static boolean hasOomReserve() {
++        return antarcticOomReserve != null;
++    }
++
++    static boolean isOutOfMemory(@Nullable Throwable throwable) {
++        Throwable cur = throwable;
++        for (int depth = 0; cur != null && depth < 16; depth++) {
++            if (cur instanceof OutOfMemoryError) {
++                return true;
++            }
++            cur = cur.getCause();
++        }
++        return false;
++    }
++
++    protected void saveChunks(boolean flag) {
+         // CraftBukkit start
+-        for (int j = 0; j < worlds.size(); ++j) {
+-            WorldServer worldserver = worlds.get(j);
+-            // CraftBukkit end
++        if (this.worlds != null) {
++            for (int j = 0; j < worlds.size(); ++j) {
++                WorldServer worldserver = worlds.get(j);
++                // CraftBukkit end
+ 
+-            if (worldserver != null) {
+-                if (!flag) {
+-                    MinecraftServer.LOGGER.info("Saving chunks for level \'{}\'/{}", worldserver.getWorldData().getName(), worldserver.worldProvider.getDimensionManager().b());
++                if (worldserver != null) {
++                    String worldName = worldserver.getWorldData() != null ? worldserver.getWorldData().getName() : ("world#" + j);
++                    if (!flag) {
++                        String dim = worldserver.worldProvider != null ? worldserver.worldProvider.getDimensionManager().b() : "?";
++                        MinecraftServer.LOGGER.info("Saving chunks for level '{}'/{}", worldName, dim);
++                    }
++
++                    try {
++                        worldserver.save(true, (IProgressUpdate) null);
++                    } catch (ExceptionWorldConflict exceptionworldconflict) {
++                        MinecraftServer.LOGGER.warn(exceptionworldconflict.getMessage());
++                    } catch (Throwable throwable) {
++                        MinecraftServer.LOGGER.error("Failed to save chunks for level '{}'", worldName, throwable);
++                    }
++
++                    try {
++                        worldserver.saveLevel(); // CraftBukkit
++                    } catch (Throwable throwable) {
++                        MinecraftServer.LOGGER.error("Failed to flush level save for '{}'", worldName, throwable);
++                    }
+                 }
++            }
++        }
+ 
+-                try {
+-                    worldserver.save(true, (IProgressUpdate) null);
+-                    worldserver.saveLevel(); // CraftBukkit
+-                } catch (ExceptionWorldConflict exceptionworldconflict) {
+-                    MinecraftServer.LOGGER.warn(exceptionworldconflict.getMessage());
++        if (!flag) {
++            try {
++                long timeoutMs = Math.max(30_000L, com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity.watchdogFlushTimeoutSeconds * 1000L);
++                if (!FileIOThread.a().waitForFinish(timeoutMs)) {
++                    MinecraftServer.LOGGER.error("Timed out waiting for FileIOThread to flush remaining chunks during shutdown");
+                 }
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Failed to drain FileIOThread during shutdown", throwable);
++            }
++            try {
++                RegionFileCache.a();
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Failed to close RegionFileCache during shutdown", throwable);
+             }
+         }
+ 
+@@ -481,69 +541,103 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+             hasStopped = true;
+         }
+         // CraftBukkit end
++        releaseOomReserve();
+         MinecraftServer.LOGGER.info("Stopping server");
+-        MinecraftTimings.stopServer(); // Paper
++        try {
++            MinecraftTimings.stopServer(); // Paper
++        } catch (Throwable throwable) {
++            MinecraftServer.LOGGER.error("Exception stopping timings", throwable);
++        }
+         // CraftBukkit start
+         if (this.server != null) {
+-            this.server.disablePlugins();
+-            this.server.waitForAsyncTasksShutdown();
++            try {
++                this.server.disablePlugins();
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Exception disabling plugins during shutdown", throwable);
++            }
++            try {
++                this.server.waitForAsyncTasksShutdown();
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Exception waiting for async plugin tasks during shutdown", throwable);
++            }
+         }
+         // CraftBukkit end
+-        if (this.an() != null) {
+-            this.an().b();
++        try {
++            if (this.an() != null) {
++                this.an().b();
++            }
++        } catch (Throwable throwable) {
++            MinecraftServer.LOGGER.error("Exception closing server connection during shutdown", throwable);
+         }
+ 
+         if (this.v != null) {
+             MinecraftServer.LOGGER.info("Saving players");
+-            this.v.savePlayers();
+-            this.v.u(isRestarting);
++            try {
++                this.v.savePlayers();
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Exception saving players during shutdown", throwable);
++            }
++            try {
++                this.v.u(isRestarting);
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Exception disconnecting players during shutdown", throwable);
++            }
+             try { Thread.sleep(100); } catch (InterruptedException ex) {} // CraftBukkit - SPIGOT-625 - give server at least a chance to send packets
++            try {
++                WorldNBTStorage.awaitAllPendingSaves();
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Exception awaiting async player data saves during shutdown", throwable);
++            }
+         }
+ 
+-        if (this.worldServer != null) {
++        if (this.worlds != null) {
+             MinecraftServer.LOGGER.info("Saving worlds");
+-            WorldServer[] aworldserver = this.worldServer;
+-            int i = aworldserver.length;
+-
+-            int j;
+-            WorldServer worldserver;
+-
+-            for (j = 0; j < i; ++j) {
+-                worldserver = aworldserver[j];
++            for (int j = 0; j < this.worlds.size(); ++j) {
++                WorldServer worldserver = this.worlds.get(j);
+                 if (worldserver != null) {
+                     worldserver.savingDisabled = false;
+                 }
+             }
+ 
+-            this.saveChunks(false);
+-            aworldserver = this.worldServer;
+-            i = aworldserver.length;
+-            for (j = 0; j < i; ++j) { // Antarctic - shut down async relight workers after world saves complete
+-                worldserver = aworldserver[j];
+-                if (worldserver != null) {
+-                    worldserver.shutdownRelightService();
+-                }
++            try {
++                this.saveChunks(false);
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Exception saving worlds during shutdown", throwable);
+             }
+-            RelightService.shutdownSharedPool();
+ 
+-            /* CraftBukkit start - Handled in saveChunks
+-            for (j = 0; j < i; ++j) {
+-                worldserver = aworldserver[j];
++            for (int j = 0; j < this.worlds.size(); ++j) { // Antarctic - shut down async relight workers after world saves complete
++                WorldServer worldserver = this.worlds.get(j);
+                 if (worldserver != null) {
+-                    worldserver.saveLevel();
++                    try {
++                        worldserver.shutdownRelightService();
++                    } catch (Throwable throwable) {
++                        MinecraftServer.LOGGER.error("Exception shutting down relight service for world", throwable);
++                    }
+                 }
+             }
+-            // CraftBukkit end */
++            try {
++                RelightService.shutdownSharedPool();
++            } catch (Throwable throwable) {
++                MinecraftServer.LOGGER.error("Exception shutting down shared relight pool", throwable);
++            }
+         }
+ 
+-        if (this.m.d()) {
+-            this.m.e();
++        try {
++            if (this.m != null && this.m.d()) {
++                this.m.e();
++            }
++        } catch (Throwable throwable) {
++            MinecraftServer.LOGGER.error("Exception stopping snooper", throwable);
+         }
+ 
+         // Spigot start
+-        if (org.spigotmc.SpigotConfig.saveUserCacheOnStopOnly) {
+-            LOGGER.info("Saving usercache.json");
+-            this.Y.c(false); // Paper
++        try {
++            if (org.spigotmc.SpigotConfig.saveUserCacheOnStopOnly && this.Y != null) {
++                LOGGER.info("Saving usercache.json");
++                this.Y.c(false); // Paper
++            }
++        } catch (Throwable throwable) {
++            MinecraftServer.LOGGER.error("Exception saving usercache.json", throwable);
+         }
+         // Spigot end
+     }
+@@ -625,6 +719,7 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+     public void run() {
+         try {
+             if (this.init()) {
++                initOomReserve();
+                 this.ab = aw();
+                 long i = 0L;
+ 
+@@ -683,6 +778,9 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+                 this.a((CrashReport) null);
+             }
+         } catch (Throwable throwable) {
++            if (isOutOfMemory(throwable)) {
++                releaseOomReserve();
++            }
+             MinecraftServer.LOGGER.error("Encountered an unexpected exception", throwable);
+             // Spigot Start
+             if ( throwable.getCause() != null )
+@@ -690,23 +788,27 @@ public abstract class MinecraftServer implements ICommandListener, Runnable, IAs
+                 MinecraftServer.LOGGER.error( "\tCause of unexpected exception was", throwable.getCause() );
+             }
+             // Spigot End
+-            CrashReport crashreport = null;
++            try {
++                CrashReport crashreport = null;
+ 
+-            if (throwable instanceof ReportedException) {
+-                crashreport = this.b(((ReportedException) throwable).a());
+-            } else {
+-                crashreport = this.b(new CrashReport("Exception in server tick loop", throwable));
+-            }
++                if (throwable instanceof ReportedException) {
++                    crashreport = this.b(((ReportedException) throwable).a());
++                } else {
++                    crashreport = this.b(new CrashReport("Exception in server tick loop", throwable));
++                }
+ 
+-            File file = new File(new File(this.A(), "crash-reports"), "crash-" + (new SimpleDateFormat("yyyy-MM-dd_HH.mm.ss")).format(new Date()) + "-server.txt");
++                File file = new File(new File(this.A(), "crash-reports"), "crash-" + (new SimpleDateFormat("yyyy-MM-dd_HH.mm.ss")).format(new Date()) + "-server.txt");
+ 
+-            if (crashreport.a(file)) {
+-                MinecraftServer.LOGGER.error("This crash report has been saved to: {}", file.getAbsolutePath());
+-            } else {
+-                MinecraftServer.LOGGER.error("We were unable to save this crash report to disk.");
+-            }
++                if (crashreport.a(file)) {
++                    MinecraftServer.LOGGER.error("This crash report has been saved to: {}", file.getAbsolutePath());
++                } else {
++                    MinecraftServer.LOGGER.error("We were unable to save this crash report to disk.");
++                }
+ 
+-            this.a(crashreport);
++                this.a(crashreport);
++            } catch (Throwable reportError) {
++                MinecraftServer.LOGGER.error("Failed while generating or saving crash report", reportError);
++            }
+         } finally {
+             try {
+                 org.spigotmc.WatchdogThread.doStop();
+diff --git a/main/java/net/minecraft/server/PlayerList.java b/main/java/net/minecraft/server/PlayerList.java
+index beb1600..56f804e 100644
+--- a/main/java/net/minecraft/server/PlayerList.java
++++ b/main/java/net/minecraft/server/PlayerList.java
+@@ -1345,16 +1345,23 @@ public abstract class PlayerList {
+         long now = MinecraftServer.currentTick;
+         MinecraftTimings.savePlayers.startTiming(); // Paper
+         int numSaved = 0; // Paper
+-        for (int i = 0; i < this.players.size(); ++i) {
+-            EntityPlayer entityplayer = this.players.get(i);
+-            if (interval == null || now - entityplayer.lastSave >= interval) {
+-                this.savePlayerFile(entityplayer);
+-                if (interval != null && ++numSaved <= com.destroystokyo.paper.PaperConfig.maxPlayerAutoSavePerTick) { break; } // Paper
++        try {
++            for (int i = 0; i < this.players.size(); ++i) {
++                EntityPlayer entityplayer = this.players.get(i);
++                if (interval == null || now - entityplayer.lastSave >= interval) {
++                    try {
++                        this.savePlayerFile(entityplayer);
++                    } catch (Throwable throwable) {
++                        PlayerList.f.error("Failed to save player data for {}", entityplayer != null ? entityplayer.getName() : "null", throwable);
++                    }
++                    if (interval != null && ++numSaved <= com.destroystokyo.paper.PaperConfig.maxPlayerAutoSavePerTick) { break; } // Paper
++                }
++            }
++        } finally {
++            MinecraftTimings.savePlayers.stopTiming(); // Paper
++            if (interval == null) {
++                WorldNBTStorage.awaitAllPendingSaves();
+             }
+-        }
+-        MinecraftTimings.savePlayers.stopTiming(); // Paper
+-        if (interval == null) {
+-            WorldNBTStorage.awaitAllPendingSaves();
+         }
+         return null; }); // Paper - ensure main
+     }
+@@ -1476,19 +1483,38 @@ public abstract class PlayerList {
+     }
+ 
+     public void u(boolean isRestarting) {
+-        // CraftBukkit start - disconnect safely
+-        for (EntityPlayer player : this.players) {
+-            player.playerConnection.disconnect(!isRestarting ? this.server.server.getShutdownMessage() : org.spigotmc.SpigotConfig.restartMessage); // CraftBukkit - add custom shutdown message // Paper - add isRestarting flag
+-        }
+-        // CraftBukkit end
+-        // Paper start - Remove collideRule team if it exists
+-        if (this.collideRuleTeamName != null) {
+-            final Scoreboard scoreboard = this.getServer().getWorld().getScoreboard();
+-            final ScoreboardTeam team = scoreboard.getTeam(this.collideRuleTeamName);
+-            if (team != null) scoreboard.removeTeam(team);
++        try {
++            String shutdownMsg = "Server closed";
++            try {
++                if (isRestarting) {
++                    shutdownMsg = org.spigotmc.SpigotConfig.restartMessage;
++                } else if (this.server != null && this.server.server != null) {
++                    shutdownMsg = this.server.server.getShutdownMessage();
++                }
++            } catch (Throwable ignored) {
++            }
++            // CraftBukkit start - disconnect safely
++            for (EntityPlayer player : this.players) {
++                try {
++                    player.playerConnection.disconnect(shutdownMsg); // CraftBukkit - add custom shutdown message // Paper - add isRestarting flag
++                } catch (Throwable throwable) {
++                    PlayerList.f.error("Failed to disconnect player {} during shutdown", player != null ? player.getName() : "null", throwable);
++                }
++            }
++            // CraftBukkit end
++            // Paper start - Remove collideRule team if it exists
++            if (this.collideRuleTeamName != null) {
++                try {
++                    final Scoreboard scoreboard = this.getServer().getWorld().getScoreboard();
++                    final ScoreboardTeam team = scoreboard.getTeam(this.collideRuleTeamName);
++                    if (team != null) scoreboard.removeTeam(team);
++                } catch (Throwable ignored) {
++                }
++            }
++            // Paper end
++        } finally {
++            WorldNBTStorage.awaitAllPendingSaves();
+         }
+-        // Paper end
+-        WorldNBTStorage.awaitAllPendingSaves();
+     }
+     // Paper end
+ 
+diff --git a/test/java/net/minecraft/server/ShutdownAndCrashResilienceTest.java b/test/java/net/minecraft/server/ShutdownAndCrashResilienceTest.java
+new file mode 100644
+index 0000000..8514fa5
+--- /dev/null
++++ b/test/java/net/minecraft/server/ShutdownAndCrashResilienceTest.java
+@@ -0,0 +1,261 @@
++package net.minecraft.server;
++
++import com.destroystokyo.paper.config.toml.modules.fixes.DataIntegrity;
++import org.bukkit.craftbukkit.CraftServer;
++import org.junit.After;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import sun.misc.Unsafe;
++
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.CopyOnWriteArrayList;
++
++import static org.junit.Assert.*;
++
++public class ShutdownAndCrashResilienceTest {
++
++    private static Unsafe unsafe;
++    private static Field serverField;
++    private static Field primaryThreadField;
++    private int prevOomReserveMb;
++    private Object prevStaticServer;
++
++    @BeforeClass
++    public static void initReflection() throws Exception {
++        DispenserRegistry.c();
++        Field f = Unsafe.class.getDeclaredField("theUnsafe");
++        f.setAccessible(true);
++        unsafe = (Unsafe) f.get(null);
++        serverField = MinecraftServer.class.getDeclaredField("SERVER");
++        serverField.setAccessible(true);
++        primaryThreadField = MinecraftServer.class.getDeclaredField("primaryThread");
++        primaryThreadField.setAccessible(true);
++    }
++
++    @Before
++    public void saveGlobals() throws Exception {
++        this.prevOomReserveMb = DataIntegrity.oomReserveMb;
++        this.prevStaticServer = serverField.get(null);
++    }
++
++    @After
++    public void restoreGlobals() throws Exception {
++        DataIntegrity.oomReserveMb = this.prevOomReserveMb;
++        MinecraftServer.releaseOomReserve();
++        serverField.set(null, this.prevStaticServer);
++    }
++
++    private static final class StubWorldServer extends WorldServer {
++        boolean throwOnSave;
++        boolean saveCalled;
++        boolean saveLevelCalled;
++        boolean shutdownRelightCalled;
++        boolean savingDisabledAtSaveTime;
++
++        private StubWorldServer() {
++            super(null, null, null, 0, null, null, null);
++        }
++
++        @Override
++        public void save(boolean flag, IProgressUpdate iprogressupdate) {
++            this.savingDisabledAtSaveTime = this.savingDisabled;
++            this.saveCalled = true;
++            if (this.throwOnSave) {
++                throw new RuntimeException("simulated world save crash");
++            }
++        }
++
++        @Override
++        public void saveLevel() {
++            this.saveLevelCalled = true;
++        }
++
++        @Override
++        public void shutdownRelightService() {
++            this.shutdownRelightCalled = true;
++        }
++    }
++
++    private static final class RecordingPlayerList extends PlayerList {
++        boolean savePlayersCalled;
++        boolean disconnectAllCalled;
++        boolean throwOnSavePlayer1;
++        final List<String> savedPlayers = new ArrayList<>();
++
++        private RecordingPlayerList() {
++            super(null);
++        }
++
++        @Override
++        public void savePlayers() {
++            this.savePlayersCalled = true;
++        }
++
++        @Override
++        public void u(boolean isRestarting) {
++            this.disconnectAllCalled = true;
++        }
++
++        @Override
++        protected void savePlayerFile(EntityPlayer entityplayer) {
++            if (this.throwOnSavePlayer1 && "p1".equals(entityplayer.getName())) {
++                throw new RuntimeException("simulated player 1 save crash");
++            }
++            this.savedPlayers.add(entityplayer.getName());
++        }
++
++        void delegateRealSavePlayers() {
++            super.savePlayers();
++        }
++
++        void delegateRealDisconnectAll(boolean isRestarting) {
++            super.u(isRestarting);
++        }
++    }
++
++    private static final class StubEntityPlayer extends EntityPlayer {
++        private String stubName;
++
++        private StubEntityPlayer() {
++            super(null, null, null, null);
++        }
++
++        @Override
++        public String getName() {
++            return this.stubName;
++        }
++    }
++
++    private static final class StubPlayerConnection extends PlayerConnection {
++        private String ownerName;
++        private boolean throwOnDisconnect;
++        private List<String> disconnectLog;
++
++        private StubPlayerConnection() {
++            super(null, null, null);
++        }
++
++        @Override
++        public void disconnect(String s) {
++            if (this.throwOnDisconnect) {
++                throw new RuntimeException("simulated disconnect crash for " + this.ownerName);
++            }
++            this.disconnectLog.add(this.ownerName);
++        }
++    }
++
++    @Test
++    public void stopIsolatesPluginDisableFailureAndClearsSavingDisabledOnCustomWorlds() throws Exception {
++        DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
++        Field stopLockField = MinecraftServer.class.getDeclaredField("stopLock");
++        stopLockField.setAccessible(true);
++        stopLockField.set(server, new Object());
++        primaryThreadField.set(server, Thread.currentThread());
++        server.worlds = new ArrayList<>();
++        server.worldServer = new WorldServer[3]; // intentionally all-null, matching CraftBukkit runtime!
++        serverField.set(null, server);
++
++        // CraftServer with null pluginManager/scheduler throws NPE in disablePlugins() and waitForAsyncTasksShutdown()
++        server.server = (CraftServer) unsafe.allocateInstance(CraftServer.class);
++
++        RecordingPlayerList playerList = (RecordingPlayerList) unsafe.allocateInstance(RecordingPlayerList.class);
++        server.a(playerList);
++
++        StubWorldServer world0 = (StubWorldServer) unsafe.allocateInstance(StubWorldServer.class);
++        world0.savingDisabled = true;
++        world0.throwOnSave = true;
++
++        StubWorldServer world1 = (StubWorldServer) unsafe.allocateInstance(StubWorldServer.class);
++        world1.savingDisabled = true;
++        world1.throwOnSave = false;
++
++        server.worlds.add(world0);
++        server.worlds.add(world1);
++
++        DataIntegrity.oomReserveMb = 1;
++        MinecraftServer.initOomReserve();
++        assertTrue(MinecraftServer.hasOomReserve());
++
++        server.stop();
++
++        assertFalse("stop() must release OOM reserve", MinecraftServer.hasOomReserve());
++        assertTrue("savePlayers() must run despite disablePlugins() failure", playerList.savePlayersCalled);
++        assertTrue("disconnectAll u() must run despite disablePlugins() failure", playerList.disconnectAllCalled);
++
++        assertFalse("world0.savingDisabled must be cleared via this.worlds", world0.savingDisabled);
++        assertFalse("world0 must see savingDisabled=false during save()", world0.savingDisabledAtSaveTime);
++        assertTrue(world0.saveCalled);
++        assertTrue("world0.saveLevel() must still run when world0.save() throws", world0.saveLevelCalled);
++        assertTrue("world0.shutdownRelightService() must run via this.worlds", world0.shutdownRelightCalled);
++
++        assertFalse("world1.savingDisabled must be cleared via this.worlds", world1.savingDisabled);
++        assertFalse("world1 must see savingDisabled=false during save()", world1.savingDisabledAtSaveTime);
++        assertTrue("world1.save() must still run when world0.save() throws", world1.saveCalled);
++        assertTrue("world1.saveLevel() must still run when world0.save() throws", world1.saveLevelCalled);
++        assertTrue("world1.shutdownRelightService() must run via this.worlds", world1.shutdownRelightCalled);
++    }
++
++    @Test
++    public void playerListSavePlayersAndDisconnectIsolatePerPlayerFailures() throws Exception {
++        DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
++        primaryThreadField.set(server, Thread.currentThread());
++        server.server = (CraftServer) unsafe.allocateInstance(CraftServer.class);
++        serverField.set(null, server);
++
++        RecordingPlayerList playerList = (RecordingPlayerList) unsafe.allocateInstance(RecordingPlayerList.class);
++        Field playersField = PlayerList.class.getDeclaredField("players");
++        playersField.setAccessible(true);
++        List<EntityPlayer> players = new CopyOnWriteArrayList<>();
++        playersField.set(playerList, players);
++
++        Field serverRefField = PlayerList.class.getDeclaredField("server");
++        serverRefField.setAccessible(true);
++        serverRefField.set(playerList, server);
++
++        Field savedPlayersField = RecordingPlayerList.class.getDeclaredField("savedPlayers");
++        savedPlayersField.setAccessible(true);
++        savedPlayersField.set(playerList, new ArrayList<String>());
++
++        List<String> disconnectLog = new ArrayList<>();
++        playerList.throwOnSavePlayer1 = true;
++
++        for (String name : new String[]{"p1", "p2", "p3"}) {
++            StubEntityPlayer ep = (StubEntityPlayer) unsafe.allocateInstance(StubEntityPlayer.class);
++            ep.stubName = name;
++            StubPlayerConnection conn = (StubPlayerConnection) unsafe.allocateInstance(StubPlayerConnection.class);
++            conn.ownerName = name;
++            conn.throwOnDisconnect = "p2".equals(name);
++            conn.disconnectLog = disconnectLog;
++            ep.playerConnection = conn;
++            players.add(ep);
++        }
++
++        playerList.delegateRealSavePlayers();
++        assertEquals(List.of("p2", "p3"), playerList.savedPlayers);
++
++        playerList.delegateRealDisconnectAll(false);
++        assertEquals(List.of("p1", "p3"), disconnectLog);
++    }
++
++    @Test
++    public void oomReserveLifecycleAndCauseChainDetection() {
++        DataIntegrity.oomReserveMb = 1;
++        MinecraftServer.initOomReserve();
++        assertTrue(MinecraftServer.hasOomReserve());
++        assertTrue(MinecraftServer.releaseOomReserve());
++        assertFalse(MinecraftServer.hasOomReserve());
++        assertFalse(MinecraftServer.releaseOomReserve());
++
++        DataIntegrity.oomReserveMb = 0;
++        MinecraftServer.initOomReserve();
++        assertFalse(MinecraftServer.hasOomReserve());
++
++        Throwable wrappedOom = new ReportedException(new CrashReport("oom", new OutOfMemoryError("Java heap space")));
++        assertTrue(MinecraftServer.isOutOfMemory(wrappedOom));
++        assertFalse(MinecraftServer.isOutOfMemory(new RuntimeException("normal tick failure")));
++        assertFalse(MinecraftServer.isOutOfMemory(null));
++    }
++}
