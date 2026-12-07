@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: StellarSeal <emnoigi1452@gmail.com>
 Date: Wed, 2 Dec 2026 10:23:10 +0700
-Subject: [PATCH 228/282] fix: preserve base NMS fields and ChunkSection
+Subject: [PATCH 228/283] fix: preserve base NMS fields and ChunkSection
  subclass contract
 
 
